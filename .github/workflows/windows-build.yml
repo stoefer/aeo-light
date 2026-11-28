@@ -27,21 +27,20 @@ jobs:
       - name: Setup MSYS2
         uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
-          suppress-deprecation-warnings: msystem-mingw64
+          msystem: UCRT64
           update: true
           install: >-
             base-devel
             git
             make
-            mingw-w64-x86_64-toolchain
-            mingw-w64-x86_64-qt5-base
-            mingw-w64-x86_64-qt5-tools
-            mingw-w64-x86_64-qt5-multimedia
-            mingw-w64-x86_64-ffmpeg
-            mingw-w64-x86_64-libtiff
-            mingw-w64-x86_64-openexr
-            mingw-w64-x86_64-zlib
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-qt5-base
+            mingw-w64-ucrt-x86_64-qt5-tools
+            mingw-w64-ucrt-x86_64-qt5-multimedia
+            mingw-w64-ucrt-x86_64-ffmpeg
+            mingw-w64-ucrt-x86_64-libtiff
+            mingw-w64-ucrt-x86_64-openexr
+            mingw-w64-ucrt-x86_64-zlib
             zip
 
       - name: Build OpenDPX and DSPFilters static libs
@@ -95,7 +94,7 @@ jobs:
           cd build
           QMAKE_BIN="$(command -v qmake-qt5 || command -v qmake || true)"
           if [ -z "$QMAKE_BIN" ]; then
-            QMAKE_BIN="/mingw64/bin/qmake-qt5"
+            QMAKE_BIN="${MINGW_PREFIX:-/ucrt64}/bin/qmake-qt5"
           fi
           "$QMAKE_BIN" ../aeogui.pro "DEFINES+=AEO_DISABLE_LIBAV" "DEFINES+=AEO_DISABLE_MUX_HACK"
           make -j"$(nproc)"
@@ -113,14 +112,14 @@ jobs:
           cp "${exe_candidates[0]}" package/AEO-Light/AEO-Light.exe
           cp LICENSE.txt package/AEO-Light/
           cp logos2.png package/AEO-Light/
-          if [ -f /mingw64/bin/ffmpeg.exe ]; then
-            cp /mingw64/bin/ffmpeg.exe package/AEO-Light/
+          if [ -f ${MINGW_PREFIX:-/ucrt64}/bin/ffmpeg.exe ]; then
+            cp ${MINGW_PREFIX:-/ucrt64}/bin/ffmpeg.exe package/AEO-Light/
           fi
 
           # Use windeployqt from Qt5 package to bundle runtime DLLs/plugins
           WINDEPLOYQT_BIN="$(command -v windeployqt || command -v windeployqt-qt5 || true)"
           if [ -z "$WINDEPLOYQT_BIN" ]; then
-            for candidate in /mingw64/bin/windeployqt /mingw64/bin/windeployqt-qt5; do
+            for candidate in ${MINGW_PREFIX:-/ucrt64}/bin/windeployqt ${MINGW_PREFIX:-/ucrt64}/bin/windeployqt-qt5; do
               if [ -x "$candidate" ]; then
                 WINDEPLOYQT_BIN="$candidate"
                 break
@@ -165,8 +164,8 @@ jobs:
               [ -z "$dep" ] && continue
               if [ -f "$APP_DIR/$dep" ]; then
                 enqueue_dep_file "$APP_DIR/$dep"
-              elif [ -f "/mingw64/bin/$dep" ]; then
-                cp "/mingw64/bin/$dep" "$APP_DIR/$dep"
+              elif [ -f "${MINGW_PREFIX:-/ucrt64}/bin/$dep" ]; then
+                cp "${MINGW_PREFIX:-/ucrt64}/bin/$dep" "$APP_DIR/$dep"
                 enqueue_dep_file "$APP_DIR/$dep"
               fi
             done < <(objdump -p "$current_file" | awk '/DLL Name:/{print $3}')

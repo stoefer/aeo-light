@@ -53,6 +53,7 @@
 #include <QImageReader>
 #include <QMessageBox>
 #include <QDir>
+#include <QSettings>
 #include <QProcess>
 #include <QCoreApplication>
 #include <QUuid>
@@ -1274,7 +1275,18 @@ bool FilmScan::SourceLibAV(const std::string filename)
 		ffmpegProgram = "ffmpeg";
 		#endif
 
-		const QString outDirPath = QDir(QDir::tempPath()).filePath(
+		QString tempRoot = QDir::tempPath();
+		{
+			QSettings settings;
+			settings.beginGroup("extraction");
+			const QString configured = settings.value("temp-directory").toString().trimmed();
+			settings.endGroup();
+			const QFileInfo configuredInfo(configured);
+			if(!configured.isEmpty() && configuredInfo.exists() &&
+					configuredInfo.isDir() && configuredInfo.isWritable())
+				tempRoot = configuredInfo.absoluteFilePath();
+		}
+		const QString outDirPath = QDir(tempRoot).filePath(
 				QString("aeo-light-video-%1")
 				.arg(QUuid::createUuid().toString(QUuid::WithoutBraces)));
 		if(!QDir().mkpath(outDirPath))
