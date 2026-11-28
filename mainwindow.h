@@ -554,8 +554,12 @@ private:
 	void RunProjectHealthCheck();
 	void ResetWindowLayoutToStandard();
 	QString RunFfmpegSelfTest(QString *errorOut = nullptr) const;
+	QString ExportTempRoot() const;
+	void SetExportTempRoot(const QString &directory);
 	bool CheckExportDiskSpace(const QString &audioPath, const QString &videoPath,
 			long numFrames, QString *detailsOut = nullptr) const;
+	bool ConfirmExportDiskSpace(const QString &audioPath, const QString &videoPath,
+			long numFrames);
 	bool CheckExportIntegrity(const QString &audioPath, const QString &videoPath,
 			long numFrames, QString *detailsOut = nullptr) const;
 	bool AnalyzeCurrentFrameAutoStats(double &meanLuma, double &lumaLow,

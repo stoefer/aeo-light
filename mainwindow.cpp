@@ -8056,6 +8056,30 @@ QString MainWindow::RunFfmpegSelfTest(QString *errorOut) const
 #endif
 }
 
+QString MainWindow::ExportTempRoot() const
+{
+	QSettings settings;
+	settings.beginGroup("extraction");
+	const QString configured = settings.value("temp-directory").toString().trimmed();
+	settings.endGroup();
+	if(!configured.isEmpty())
+	{
+		const QFileInfo info(configured);
+		if(info.exists() && info.isDir() && info.isWritable())
+			return info.absoluteFilePath();
+	}
+	return QDir::tempPath();
+}
+
+void MainWindow::SetExportTempRoot(const QString &directory)
+{
+	QSettings settings;
+	settings.beginGroup("extraction");
+	settings.setValue("temp-directory", QFileInfo(directory).absoluteFilePath());
+	settings.endGroup();
+	settings.sync();
+}
+
 bool MainWindow::CheckExportDiskSpace(const QString &audioPath, const QString &videoPath,
 		long numFrames, QString *detailsOut) const
 {
@@ -8134,7 +8158,8 @@ bool MainWindow::CheckExportDiskSpace(const QString &audioPath, const QString &v
 #ifndef USELIBAV
 	if(!videoPath.trimmed().isEmpty() && tempBytes > 0)
 	{
-		const QString tempPlaceholder = QDir::temp().filePath("aeo-temp-space-check.tmp");
+		const QString tempPlaceholder = QDir(ExportTempRoot()).filePath(
+				"aeo-temp-space-check.tmp");
 		addNeed(tempPlaceholder, tempBytes);
 	}
 #endif
@@ -8146,6 +8171,11 @@ bool MainWindow::CheckExportDiskSpace(const QString &audioPath, const QString &v
 			.arg(FormatBytesHumanReadable(audioBytes))
 			.arg(FormatBytesHumanReadable(videoBytes))
 			.arg(FormatBytesHumanReadable(tempBytes));
+	if(tempBytes > 0)
+	{
+		lines << tr("Tijdelijke bestanden: %1")
+				.arg(QDir::toNativeSeparators(ExportTempRoot()));
+	}
 
 	for(auto it = neededByRoot.constBegin(); it != neededByRoot.constEnd(); ++it)
 	{
@@ -8175,6 +8205,93 @@ bool MainWindow::CheckExportDiskSpace(const QString &audioPath, const QString &v
 	if(detailsOut)
 		*detailsOut = lines.join("\n");
 	return enoughSpace;
+}
+
+bool MainWindow::ConfirmExportDiskSpace(const QString &audioPath,
+		const QString &videoPath, long numFrames)
+{
+	bool previewHidden = false;
+	auto restore = [this, &previewHidden]()
+	{
+		if(previewHidden && previewContainerWidget)
+		{
+			previewContainerWidget->setVisible(true);
+			previewHidden = false;
+		}
+	};
+
+	while(true)
+	{
+		QString details;
+		if(CheckExportDiskSpace(audioPath, videoPath, numFrames, &details))
+		{
+			restore();
+			return true;
+		}
+
+		if(!previewHidden && previewContainerWidget &&
+				previewContainerWidget->isVisible())
+		{
+			previewContainerWidget->setVisible(false);
+			previewHidden = true;
+		}
+
+		QMessageBox box(this);
+		box.setIcon(QMessageBox::Warning);
+		box.setWindowModality(Qt::ApplicationModal);
+		box.setWindowFlag(Qt::WindowStaysOnTopHint, true);
+		box.setWindowTitle(tr("Mogelijk te weinig schijfruimte"));
+		box.setText(tr("De export heeft mogelijk onvoldoende vrije schijfruimte.\n\n%1\n\n"
+				"Kies een andere schijf voor de tijdelijke bestanden. "
+				"Audio en video blijven op de gekozen exportlocatie.")
+				.arg(details));
+		QPushButton *proceed = box.addButton(
+				tr("Toch doorgaan"), QMessageBox::AcceptRole);
+		QPushButton *choose = box.addButton(
+				tr("Andere schijf voor tijdelijke bestanden…"),
+				QMessageBox::ActionRole);
+		box.addButton(tr("Annuleren"), QMessageBox::RejectRole);
+		box.setDefaultButton(choose);
+		box.exec();
+
+		if(box.clickedButton() == proceed)
+		{
+			restore();
+			return true;
+		}
+		if(box.clickedButton() != choose)
+		{
+			lastExtractFailureReason = tr("Export geannuleerd: onvoldoende schijfruimte.");
+			restore();
+			return false;
+		}
+
+		const QString outputHint = QFileInfo(
+				videoPath.trimmed().isEmpty() ? audioPath : videoPath).absolutePath();
+		const QString startDir = QFileInfo(outputHint).isDir() ?
+				outputHint : ExportTempRoot();
+		const QString chosen = QFileDialog::getExistingDirectory(
+				this,
+				tr("Map voor tijdelijke exportbestanden"),
+				startDir,
+				QFileDialog::ShowDirsOnly | QFileDialog::DontResolveSymlinks);
+		if(chosen.trimmed().isEmpty())
+			continue;
+
+		const QString chosenDir = QFileInfo(chosen).absoluteFilePath();
+		QFile probe(QDir(chosenDir).filePath(".aeo-write-test"));
+		if(!QFileInfo(chosenDir).isDir() || !probe.open(QIODevice::WriteOnly))
+		{
+			QMessageBox::warning(
+					this,
+					tr("Map niet bruikbaar"),
+					tr("Die map is niet schrijfbaar. Kies een andere schijf of map."));
+			continue;
+		}
+		probe.close();
+		probe.remove();
+		SetExportTempRoot(chosenDir);
+	}
 }
 
 bool MainWindow::CheckExportIntegrity(const QString &audioPath, const QString &videoPath,
@@ -8733,7 +8850,7 @@ void MainWindow::on_testRunExportButton_clicked()
 				ui->videoOutputFilenameEdit->text().trimmed().isEmpty())
 		{
 			QString expDir = QFileInfo(suggestedAudioForLoop).absolutePath();
-			if(expDir.isEmpty()) expDir = QDir::tempPath();
+			if(expDir.isEmpty()) expDir = ExportTempRoot();
 			ui->videoOutputFilenameEdit->setText(QDir(expDir).filePath(
 					BuildOutputNameFromTemplate(
 							VideoContainerExtensionForMode(videoContainerMode))));
@@ -8747,12 +8864,12 @@ void MainWindow::on_testRunExportButton_clicked()
 			const QString tempStamp = QString("%1-%2")
 					.arg(QDateTime::currentMSecsSinceEpoch())
 					.arg(i + 1);
-			QString tempAudio = QDir::temp().filePath(
+			QString tempAudio = QDir(ExportTempRoot()).filePath(
 					QString("aeo-test-%1.wav").arg(tempStamp));
 			QString tempVideo;
 			if(ui->outputVideoCheckBox->isChecked())
 			{
-				tempVideo = QDir::temp().filePath(
+				tempVideo = QDir(ExportTempRoot()).filePath(
 						QString("aeo-test-video-%1%2")
 								.arg(tempStamp)
 								.arg(VideoContainerExtensionForMode(videoContainerMode)));
@@ -9016,22 +9133,8 @@ bool MainWindow::extractGL(QString filename, bool doTimer,
 		}
 	}
 
-	QString diskSpaceDetails;
-	if(!CheckExportDiskSpace(filename, videoFilename, numFrames, &diskSpaceDetails))
-	{
-		const int answer = QMessageBox::warning(
-				this,
-				tr("Mogelijk te weinig schijfruimte"),
-				tr("De export heeft mogelijk onvoldoende vrije schijfruimte.\n\n%1\n\nToch doorgaan?")
-						.arg(diskSpaceDetails),
-				QMessageBox::Yes | QMessageBox::No,
-				QMessageBox::No);
-		if(answer != QMessageBox::Yes)
-		{
-			lastExtractFailureReason = tr("Export geannuleerd: onvoldoende schijfruimte.");
-			return false;
-		}
-	}
+	if(!ConfirmExportDiskSpace(filename, videoFilename, numFrames))
+		return false;
 
 	QElapsedTimer timer;
 	timer.start();
@@ -9238,7 +9341,7 @@ void MainWindow::on_playSampleButton_clicked()
 	ExtractedSound sample;
 
 	// create a new sample:
-	QTemporaryFile qtmp(QDir::tempPath()+"/aeoXXXXXX.wav");
+	QTemporaryFile qtmp(QDir(ExportTempRoot()).filePath("aeoXXXXXX.wav"));
 	// open and close it to ensure the name is fully resolved
 	qtmp.setAutoRemove(false);
 	qtmp.open();
@@ -10809,7 +10912,10 @@ bool MainWindow::WriteAudioToFile(const char *fn, const char *videoFn,
 		if(videoFn)
 			vid.reset(new VideoEncoder("a.mov"));
 		#else
-		QTemporaryDir externalVideoFrames;
+		const QString videoTempRoot = ExportTempRoot();
+		QDir().mkpath(videoTempRoot);
+		QTemporaryDir externalVideoFrames(
+				QDir(videoTempRoot).filePath("aeo-video-XXXXXX"));
 		externalVideoFrames.setAutoRemove(autoCleanupTempFilesEnabled);
 		int externalVideoFrameCount = 0;
 		int externalVideoSkipFrames = 0;
