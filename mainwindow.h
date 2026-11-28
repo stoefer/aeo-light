@@ -443,6 +443,7 @@ private:
 	bool imagePresetRefreshLock = false;
 	bool imageProcTargetSwitchLock = false;
 	bool imageProcTargetsLoaded = false;
+	bool applyingProjectSettings = false;
 	int imageProcTargetMode = 0;
 	ImageProcTargetValues imageProcOptical;
 	ImageProcTargetValues imageProcPicture;

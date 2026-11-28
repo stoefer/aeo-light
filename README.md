@@ -1,8 +1,13 @@
-# AEO-Light 3.1.72 (fork release)
+# AEO-Light 3.1.73 (fork release)
 
-Deze 3.1.72 patchrelease laat je bij te weinig schijfruimte een andere schijf kiezen voor de tijdelijke bestanden.
+Deze 3.1.73 patchrelease bewaart de Image Proc-instellingen in het projectbestand.
 
-## Nieuw in 3.1.72
+## Nieuw in 3.1.73
+- Desaturatie, contrast, helderheid en schaduwbalans worden opgeslagen, apart voor Optisch geluid en voor Beeld.
+- Bij het openen komt de gekozen stand terug, ook als automatisch kleur op frames aanstaat.
+- Ook de export-, video- en rotatie-instellingen die eerder alleen als programma-standaard werden onthouden, zitten nu in het project.
+
+## Eerder toegevoegd in 3.1.72
 - De waarschuwing bij te weinig schijfruimte heeft een knop **Andere schijf voor tijdelijke bestanden**.
 - Na het kiezen van een map wordt de controle opnieuw gedaan. Audio en video blijven op de gekozen exportlocatie.
 - De gekozen map wordt onthouden en ook gebruikt door de wachtrij, de test-run en het uitpakken van een videobron.
@@ -433,28 +438,28 @@ Deze 3.1.72 patchrelease laat je bij te weinig schijfruimte een andere schijf ki
 4. Als SmartScreen waarschuwt: klik **Meer informatie** → **Toch uitvoeren**.
 
 ## Ultra-korte package checklist (5 punten)
-- [ ] Release-tag = `v3.1.72`.
+- [ ] Release-tag = `v3.1.73`.
 - [ ] Asset `AEO-Light-Windows-x64.zip` staat op de release.
 - [ ] ZIP uitgepakt naar een lokale map.
-- [ ] `AEO-Light.exe` start en toont versie **3.1.72**.
+- [ ] `AEO-Light.exe` start en toont versie **3.1.73**.
 - [ ] Korte **Test Run** slaagt en maakt output aan.
 
-## Package checklist (v3.1.72, Windows x64)
-- [ ] Release-tag is `v3.1.72`.
+## Package checklist (v3.1.73, Windows x64)
+- [ ] Release-tag is `v3.1.73`.
 - [ ] Asset `AEO-Light-Windows-x64.zip` is aanwezig op de releasepagina.
 - [ ] ZIP uitgepakt naar een lokale map (niet rechtstreeks uit de ZIP starten).
 - [ ] In de uitgepakte map staan minimaal:
   - `AEO-Light.exe`
   - `LICENSE.txt`
   - `ffmpeg.exe`
-- [ ] App start zonder crash en toont in de titel/over dialoog versie **3.1.72**.
+- [ ] App start zonder crash en toont in de titel/over dialoog versie **3.1.73**.
 - [ ] Snelle rooktest:
   - bron laden
   - korte **Test Run** uitvoeren
   - outputbestand wordt aangemaakt
 - [ ] (Optioneel) checksumcontrole van download:
   - `certutil -hashfile AEO-Light-Windows-x64.zip SHA256`
-  - verwacht: waarde op de `v3.1.72` releasepagina
+  - verwacht: waarde op de `v3.1.73` releasepagina
 
 ## Snelle start (aanbevolen)
 - Container: **MP4**

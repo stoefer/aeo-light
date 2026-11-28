@@ -5281,7 +5281,9 @@ bool MainWindow::saveproject(QTextStream &out)
 	out<<"Overlap Search Size = "<<ui->overlapSlider->value()<<"\n";
 	out<<"Frame Translation = "<< TRANSSLIDER_VALUE <<"\n";
 
-	// Image Processing Settings
+	// Image Processing Settings. The unprefixed lines stay for older builds.
+	// Both Regeling-voor banks are stored in full, including contrast.
+	CaptureImageProcTargetFromControls(ActiveImageProcTarget());
 	out<<"Lift = "<<ui->liftSlider->value()<<"\n";
 	out<<"Gamma = "<<ui->gammaSlider->value()<<"\n";
 	out<<"Gain = "<<ui->gainSlider->value()<<"\n";
@@ -5294,6 +5296,29 @@ bool MainWindow::saveproject(QTextStream &out)
 	out<<"Negative = "<<ui->negBox->checkState()<<"\n";
 	out<<"Desaturate = "<<ui->desatBox->checkState()<<"\n";
 	out<<"Calibrate = "<<ui->CalEnableCB->checkState()<<"\n";
+	out<<"Image Proc Target = "<<imageProcTargetMode<<"\n";
+	auto writeImageBank = [&](const QString &name, const ImageProcTargetValues &values)
+	{
+		const QString prefix = QString("Image Proc %1 ").arg(name);
+		out<<prefix<<"Exposure = "<<values.lift<<"\n";
+		out<<prefix<<"Midtone = "<<values.gamma<<"\n";
+		out<<prefix<<"WhiteLevel = "<<values.gain<<"\n";
+		out<<prefix<<"RedScale = "<<values.red<<"\n";
+		out<<prefix<<"GreenScale = "<<values.green<<"\n";
+		out<<prefix<<"BlueScale = "<<values.blue<<"\n";
+		out<<prefix<<"ShadowR = "<<values.shadowRed<<"\n";
+		out<<prefix<<"ShadowG = "<<values.shadowGreen<<"\n";
+		out<<prefix<<"ShadowB = "<<values.shadowBlue<<"\n";
+		out<<prefix<<"Brightness = "<<values.brightness<<"\n";
+		out<<prefix<<"Contrast = "<<values.contrast<<"\n";
+		out<<prefix<<"Curve = "<<values.threshold<<"\n";
+		out<<prefix<<"CurveOn = "<<int(values.thresholdOn)<<"\n";
+		out<<prefix<<"Soften = "<<values.blur<<"\n";
+		out<<prefix<<"Invert = "<<int(values.negative)<<"\n";
+		out<<prefix<<"Gray = "<<int(values.desaturate)<<"\n";
+	};
+	writeImageBank("Optical", imageProcOptical);
+	writeImageBank("Picture", imageProcPicture);
 
 	#ifdef SAVE_CALIBRATION_MASK_IN_PROJECT
 	int numFloats = frame_window->cal_points;
@@ -5327,12 +5352,46 @@ bool MainWindow::saveproject(QTextStream &out)
 			<<ui->outputExportReportModeComboBox->currentIndex()<<"\n";
 	out<<"Queue Batch Report Mode = "
 			<<ui->queueBatchReportModeComboBox->currentIndex()<<"\n";
+	out<<"Overlap Lock = "<<int(ui->HeightCalculateBtn->isChecked())<<"\n";
+	out<<"Audio Output = "<<ui->audioOutputFilenameEdit->text()<<"\n";
+	out<<"Output Video = "<<int(ui->outputVideoCheckBox->isChecked())<<"\n";
+	out<<"Video Output = "<<ui->videoOutputFilenameEdit->text()<<"\n";
+	out<<"Audio Quality Preset = "
+			<<ui->audioQualityPresetComboBox->currentIndex()<<"\n";
+	out<<"Audio Only Quality Preset = "
+			<<ui->audioOnlyQualityPresetComboBox->currentIndex()<<"\n";
+	out<<"Video Export Mode = "<<videoExportMode<<"\n";
+	out<<"Video Container = "<<videoContainerMode<<"\n";
+	out<<"Video Codec = "<<videoCodecMode<<"\n";
+	out<<"Video Resolution = "<<videoResolutionMode<<"\n";
+	out<<"Video Aspect = "<<videoAspectRatioMode<<"\n";
+	out<<"Video Quality = "<<videoQualityPercent<<"\n";
+	out<<"Video Audio Bitrate = "<<videoAudioBitrateKbps<<"\n";
+	out<<"Video Preset = "<<videoPresetMode<<"\n";
+	out<<"Video AV Offset = "<<int(ui->videoAvOffsetCheckBox->isChecked())<<"\n";
+	out<<"Video Flip Horizontal = "
+			<<int(ui->outputFlipHorizontalCheckBox->isChecked())<<"\n";
+	out<<"Video Flip Vertical = "
+			<<int(ui->outputFlipVerticalCheckBox->isChecked())<<"\n";
+	out<<"Output Rotation = "<<ui->outputRotationComboBox->currentIndex()<<"\n";
+	out<<"Auto Optimize Frames = "<<int(autoOptimizeFramesEnabled)<<"\n";
+	out<<"Auto Optimize Video = "<<int(autoOptimizeVideoEnabled)<<"\n";
+	out<<"Auto Optimize Color = "<<int(autoOptimizeColorEnabled)<<"\n";
+	out<<"Auto Optimize Contrast = "<<int(autoOptimizeContrastEnabled)<<"\n";
+	out<<"Auto Optimize Profile = "<<autoOptimizeProfileMode<<"\n";
+	out<<"Auto Contrast Level = "<<autoContrastLevel<<"\n";
+	out<<"Auto Color Level = "<<autoColorLevel<<"\n";
+	out<<"Scan Rotation On = "<<int(ui->rotateCheckbox->isChecked())<<"\n";
+	out<<"Scan Rotation Degrees = "
+			<<QString::number(ui->degreeSpinBox->value(), 'f', 4)<<"\n";
 
 	// View Settings
 	out<<"View Zoom = "<<ui->waveformZoomCheckBox->isChecked()<<"\n";
 	out<<"View Overlap = "<<ui->showOverlapCheckBox->isChecked()<<"\n";
 	out<<"View Soundtrack Only = "<<
 			ui->showSoundtrackOnlyCheckBox->isChecked()<<"\n";
+	out<<"View Auto Detect Line = "
+			<<int(ui->showAutoDetectLineCheckBox->isChecked())<<"\n";
 	out<<"View Frame = "<<ui->frame_numberSpinBox->value()<<"\n";
 
 	return true;
@@ -6383,6 +6442,35 @@ bool MainWindow::LoadProjectSettings(QString fn)
 	bool deleteMe = false;
 	bool needMask = false;
 	bool gotMask = false;
+	bool sawImageBanks = false;
+	bool sawVideoExport = false;
+	ImageProcTargetValues loadedOptical = imageProcOptical;
+	ImageProcTargetValues loadedPicture = imageProcPicture;
+	int loadedImageTarget = imageProcTargetMode;
+	applyingProjectSettings = true;
+
+	auto assignImageField = [](ImageProcTargetValues &values,
+			const QString &field, const QString &fieldValue) -> bool
+	{
+		if(field == "Exposure") values.lift = fieldValue.toInt();
+		else if(field == "Midtone") values.gamma = fieldValue.toInt();
+		else if(field == "WhiteLevel") values.gain = fieldValue.toInt();
+		else if(field == "RedScale") values.red = fieldValue.toInt();
+		else if(field == "GreenScale") values.green = fieldValue.toInt();
+		else if(field == "BlueScale") values.blue = fieldValue.toInt();
+		else if(field == "ShadowR") values.shadowRed = fieldValue.toInt();
+		else if(field == "ShadowG") values.shadowGreen = fieldValue.toInt();
+		else if(field == "ShadowB") values.shadowBlue = fieldValue.toInt();
+		else if(field == "Brightness") values.brightness = fieldValue.toInt();
+		else if(field == "Contrast") values.contrast = fieldValue.toInt();
+		else if(field == "CurveOn") values.thresholdOn = fieldValue.toInt() != 0;
+		else if(field == "Curve") values.threshold = fieldValue.toInt();
+		else if(field == "Soften") values.blur = fieldValue.toInt();
+		else if(field == "Invert") values.negative = fieldValue.toInt() != 0;
+		else if(field == "Gray") values.desaturate = fieldValue.toInt() != 0;
+		else return false;
+		return true;
+	};
 
 	while(!in.atEnd()) {
 		QString line = in.readLine();
@@ -6391,96 +6479,119 @@ bool MainWindow::LoadProjectSettings(QString fn)
 		QString key = fields[0];
 		QString value = fields.mid(1).join("=");
 
-		if (key.contains("Frame Rate"))
+		if(key.startsWith("Image Proc "))
+		{
+			const QString rest = key.mid(QString("Image Proc ").size());
+			if(rest == "Target")
+			{
+				loadedImageTarget = ClampRangeInt(value.toInt(), 0, 1);
+				sawImageBanks = true;
+			}
+			else if(rest.startsWith("Optical "))
+			{
+				if(assignImageField(loadedOptical, rest.mid(8), value))
+					sawImageBanks = true;
+			}
+			else if(rest.startsWith("Picture "))
+			{
+				if(assignImageField(loadedPicture, rest.mid(8), value))
+					sawImageBanks = true;
+			}
+			continue;
+		}
+
+		if (key == "Frame Rate")
 		{
 			int idx = ui->filmrate_PD->findText(value,Qt::MatchExactly);
 			if(idx != -1) ui->filmrate_PD->setCurrentIndex(idx);
 		}
-		if (key.contains("Use Soundtrack"))
+		if (key == "Use Soundtrack")
 			ui->OverlapSoundtrackCheckBox->setChecked(value.toInt());
-		if (key.contains("Left Bound"))
+		if (key == "Left Boundary" || key == "Left Bound")
 			ui->leftSpinBox->setValue(value.toInt());
-		if (key.contains("Right Bound"))
+		if (key == "Right Boundary" || key == "Right Bound")
 			ui->rightSpinBox->setValue(value.toInt());
-		if (key.contains("Soundtrack Type"))
+		if (key == "Soundtrack Type")
 		{
 			int idx = ui->monostereo_PD->findText(value,Qt::MatchExactly);
 			if(idx != -1) ui->monostereo_PD->setCurrentIndex(idx);
 		}
-		if (key.contains("Use Pix Track"))
+		if (key == "Use Pix Track")
 			ui->OverlapPixCheckBox->setChecked(value.toInt());
-		if (key.contains("Left Pix Bound"))
+		if (key == "Left Pix Boundary" || key == "Left Pix Bound")
 			ui->leftPixSpinBox->setValue(value.toInt());
-		if (key.contains("Right Pix Bound"))
+		if (key == "Right Pix Boundary" || key == "Right Pix Bound")
 			ui->rightPixSpinBox->setValue(value.toInt());
-		if (key.contains("Left Pix Search Size"))
+		if (key == "Left Pix Search Size")
 			ui->leftPixSearchSlider->setValue(value.toInt());
-		if (key.contains("Frame Pitch Start"))
+		if (key == "Frame Pitch Start")
 		{
 			ui->framepitchstartSlider->setValue(value.toInt());
 			ui->framepitchstartLabel->setText(
 					QString::number(value.toInt()/1000.f,'f',3));
 		}
-		if (key.contains("Frame Pitch End"))
+		if (key == "Frame Pitch End")
 			ui->FramePitchendSlider->setValue(value.toInt());
-		if (key.contains("Video Frame Top"))
+		if (key == "Video Frame Top")
 			ui->videoFrameTopSlider->setValue(value.toInt());
-		if (key.contains("Video Frame Bottom"))
+		if (key == "Video Frame Bottom")
 			ui->videoFrameBottomSlider->setValue(value.toInt());
-		if (key.contains("Video Stable Crop"))
+		if (key == "Video Stable Crop")
 			ui->videoStableCropCheckBox->setChecked(value.toInt());
-		if (key.contains("Video Drift Sensitivity"))
+		if (key == "Video Drift Sensitivity")
 			ui->videoDriftSensitivitySlider->setValue(value.toInt());
-		if (key.contains("Horizontal Picture Stabilization Max Shift"))
+		if (key == "Horizontal Picture Stabilization Max Shift")
 			ui->horizontalPictureStabilizationMaxShiftSpinBox->setValue(value.toInt());
-		else if (key.contains("Horizontal Picture Stabilization Strength"))
+		if (key == "Horizontal Picture Stabilization Strength")
 			ui->horizontalPictureStabilizationStrengthSlider->setValue(value.toInt());
-		else if (key.contains("Horizontal Picture Stabilization"))
+		if (key == "Horizontal Picture Stabilization")
 			ui->horizontalPictureStabilizationCheckBox->setChecked(value.toInt());
-		else if (key.contains("Vertical Perforation Max Shift"))
+		if (key == "Vertical Perforation Max Shift")
 			ui->verticalPerforationMaxShiftSpinBox->setValue(value.toInt());
-		else if (key.contains("Vertical Perforation Lock"))
+		if (key == "Vertical Perforation Lock")
 			ui->verticalPerforationLockCheckBox->setChecked(value.toInt());
-		else if (key.contains("Perforation Polarity"))
+		if (key == "Perforation Polarity")
 			ui->perforationPolarityComboBox->setCurrentIndex(ClampRangeInt(
 					value.toInt(),
 					PERFORATION_POLARITY_AUTO,
 					PERFORATION_POLARITY_BLACK_ON_WHITE));
-		else if (key.contains("Perforation Aware Stabilization"))
+		if (key == "Perforation Aware Stabilization")
 			ui->perforationAwareStabilizationCheckBox->setChecked(value.toInt());
-		if (key.contains("Overlap Search Size"))
+		if (key == "Overlap Search Size")
 			ui->overlapSlider->setValue(value.toInt());
-		if (key.contains("Lift"))
+		if (key == "Overlap Lock")
+			ui->HeightCalculateBtn->setChecked(value.toInt());
+		if (key == "Lift")
 			ui->liftSlider->setValue(value.toInt());
-		if (key.contains("Gamma"))
+		if (key == "Gamma")
 			ui->gammaSlider->setValue(value.toInt());
-		if (key.contains("Gain"))
+		if (key == "Gain")
 			ui->gainSlider->setValue(value.toInt());
-		if (key.contains("Red Balance"))
+		if (key == "Red Balance")
 			ui->redBalanceSlider->setValue(value.toInt());
-		if (key.contains("Green Balance"))
+		if (key == "Green Balance")
 			ui->greenBalanceSlider->setValue(value.toInt());
-		if (key.contains("Blue Balance"))
+		if (key == "Blue Balance")
 			ui->blueBalanceSlider->setValue(value.toInt());
-		if (key.contains("S-Curve Value"))
+		if (key == "S-Curve Value")
 			ui->thresholdSlider->setValue(value.toInt());
-		if (key.contains("S-Curve On"))
+		if (key == "S-Curve On")
 			ui->threshBox->setChecked(value.toInt());
-		if (key.contains("Blur"))
+		if (key == "Blur")
 			ui->blurSlider->setValue(value.toInt());
-		if (key.contains("Negative"))
+		if (key == "Negative")
 			ui->negBox->setChecked(value.toInt());
-		if (key.contains("Desaturate"))
+		if (key == "Desaturate")
 			ui->desatBox->setChecked(value.toInt());
 
-		if (key.contains("Calibrate"))
+		if (key == "Calibrate")
 		{
 			ui->CalEnableCB->setChecked(value.toInt());
 			needMask = true;
 		}
 
 		#ifdef SAVE_CALIBRATION_MASK_IN_PROJECT
-		if(key.contains("Calibration Mask"))
+		if(key == "Calibration Mask")
 		{
 			QByteArray bytes = qUncompress(value.toUtf8());
 			const char *cmask = bytes.constData();
@@ -6491,59 +6602,183 @@ bool MainWindow::LoadProjectSettings(QString fn)
 		#endif
 
 		// Extraction Settings
-		if (key.contains("Export Frame In"))
+		if (key == "Export Frame In")
 			ui->frameInSpinBox->setValue(value.toInt());
-		if (key.contains("Export Frame Out"))
+		if (key == "Export Frame Out")
 			ui->frameOutSpinBox->setValue(value.toInt());
-		if (key.contains("Export Sampling Rate"))
+		if (key == "Export Sampling Rate")
 		{
 			int idx = ui->filerate_PD->findText(value,Qt::MatchExactly);
 			if(idx != -1) ui->filerate_PD->setCurrentIndex(idx);
 		}
-		if (key.contains("Export Bit Depth"))
+		if (key == "Export Bit Depth")
 		{
 			int idx = ui->bitDepthComboBox->
 					findText(value,Qt::MatchExactly);
 			if(idx != -1) ui->bitDepthComboBox->setCurrentIndex(idx);
 		}
 		// This is probably more of a source setting than an export setting:
-		if (key.contains("Timecode Advance"))
+		if (key == "Timecode Advance")
 			ui->advance_CB->setCurrentIndex(value.toInt());
 
-		if (key.contains("Export XML Sidecar"))
+		if (key == "Export XML Sidecar")
 		{
 			int idx = ui->xmlSidecarComboBox->
 					findText(value,Qt::MatchExactly);
 			if(idx != -1) ui->xmlSidecarComboBox->setCurrentIndex(idx);
 		}
-		if (key.contains("Output Filename Template"))
+		if (key == "Output Filename Template")
 			ui->outputFilenameTemplateEdit->setText(value);
-		if (key.contains("Output Conflict Mode"))
+		if (key == "Output Conflict Mode")
 			ui->outputConflictModeComboBox->setCurrentIndex(
 					ClampRangeInt(value.toInt(), 0, 1));
-		if (key.contains("Output Open Folder"))
+		if (key == "Output Open Folder")
 			ui->outputOpenFolderCheckBox->setChecked(value.toInt());
-		if (key.contains("Output Auto Cleanup Temp"))
+		if (key == "Output Auto Cleanup Temp")
 			ui->outputAutoCleanupTempCheckBox->setChecked(value.toInt());
-		if (key.contains("Output Export Report Mode"))
+		if (key == "Output Export Report Mode")
 			ui->outputExportReportModeComboBox->setCurrentIndex(
 					ClampRangeInt(value.toInt(),
 							EXPORT_REPORT_OFF,
 							EXPORT_REPORT_BOTH));
-		if (key.contains("Queue Batch Report Mode"))
+		if (key == "Queue Batch Report Mode")
 			ui->queueBatchReportModeComboBox->setCurrentIndex(
 					ClampRangeInt(value.toInt(),
 							QUEUE_BATCH_REPORT_OFF,
 							QUEUE_BATCH_REPORT_BOTH));
 
+		if (key == "Audio Output")
+			ui->audioOutputFilenameEdit->setText(value);
+		if (key == "Output Video")
+			ui->outputVideoCheckBox->setChecked(value.toInt());
+		if (key == "Video Output")
+			ui->videoOutputFilenameEdit->setText(value);
+		if (key == "Audio Quality Preset")
+		{
+			audioQualityPresetSyncLock = true;
+			ui->audioQualityPresetComboBox->setCurrentIndex(ClampRangeInt(
+					value.toInt(),
+					AUDIO_QUALITY_PRESET_COMPACT,
+					AUDIO_QUALITY_PRESET_CUSTOM));
+			audioQualityPresetSyncLock = false;
+		}
+		if (key == "Audio Only Quality Preset")
+		{
+			audioOnlyQualityPresetSyncLock = true;
+			ui->audioOnlyQualityPresetComboBox->setCurrentIndex(ClampRangeInt(
+					value.toInt(),
+					AUDIO_QUALITY_PRESET_COMPACT,
+					AUDIO_QUALITY_PRESET_CUSTOM));
+			audioOnlyQualityPresetSyncLock = false;
+		}
+		if (key == "Video Export Mode")
+		{
+			videoExportMode = ClampRangeInt(
+					value.toInt(), SIMPLE_EXPORT_FAST, SIMPLE_EXPORT_ULTRA);
+			sawVideoExport = true;
+		}
+		if (key == "Video Container")
+		{
+			videoContainerMode = ClampRangeInt(
+					value.toInt(), VIDEO_CONTAINER_MP4, VIDEO_CONTAINER_MKV);
+			sawVideoExport = true;
+		}
+		if (key == "Video Codec")
+		{
+			videoCodecMode = ClampRangeInt(
+					value.toInt(), VIDEO_CODEC_H264, VIDEO_CODEC_MPEG4);
+			sawVideoExport = true;
+		}
+		if (key == "Video Resolution")
+		{
+			videoResolutionMode = ClampRangeInt(
+					value.toInt(),
+					VIDEO_RESOLUTION_SOURCE,
+					VIDEO_RESOLUTION_3840X2160);
+			sawVideoExport = true;
+		}
+		if (key == "Video Aspect")
+		{
+			videoAspectRatioMode = ClampRangeInt(
+					value.toInt(),
+					VIDEO_ASPECT_RATIO_SOURCE,
+					VIDEO_ASPECT_RATIO_2_76);
+			sawVideoExport = true;
+		}
+		if (key == "Video Quality")
+		{
+			videoQualityPercent = ClampRangeInt(value.toInt(), 1, 100);
+			sawVideoExport = true;
+		}
+		if (key == "Video Audio Bitrate")
+		{
+			videoAudioBitrateKbps = ClampRangeInt(value.toInt(), 96, 512);
+			sawVideoExport = true;
+		}
+		if (key == "Video Preset")
+		{
+			videoPresetMode = ClampRangeInt(value.toInt(), 0, 2);
+			sawVideoExport = true;
+		}
+		if (key == "Video AV Offset")
+			ui->videoAvOffsetCheckBox->setChecked(value.toInt());
+		if (key == "Video Flip Horizontal")
+			ui->outputFlipHorizontalCheckBox->setChecked(value.toInt());
+		if (key == "Video Flip Vertical")
+			ui->outputFlipVerticalCheckBox->setChecked(value.toInt());
+		if (key == "Output Rotation")
+			ui->outputRotationComboBox->setCurrentIndex(
+					ClampRangeInt(value.toInt(), 0, 3));
+		if (key == "Auto Optimize Frames")
+		{
+			autoOptimizeFramesEnabled = value.toInt() != 0;
+			sawVideoExport = true;
+		}
+		if (key == "Auto Optimize Video")
+		{
+			autoOptimizeVideoEnabled = value.toInt() != 0;
+			sawVideoExport = true;
+		}
+		if (key == "Auto Optimize Color")
+		{
+			autoOptimizeColorEnabled = value.toInt() != 0;
+			sawVideoExport = true;
+		}
+		if (key == "Auto Optimize Contrast")
+		{
+			autoOptimizeContrastEnabled = value.toInt() != 0;
+			sawVideoExport = true;
+		}
+		if (key == "Auto Optimize Profile")
+		{
+			autoOptimizeProfileMode = ClampRangeInt(value.toInt(), 0, 2);
+			sawVideoExport = true;
+		}
+		if (key == "Auto Contrast Level")
+		{
+			autoContrastLevel = ClampRangeInt(value.toInt(), 0, 100);
+			sawVideoExport = true;
+		}
+		if (key == "Auto Color Level")
+		{
+			autoColorLevel = ClampRangeInt(value.toInt(), 0, 100);
+			sawVideoExport = true;
+		}
+		if (key == "Scan Rotation On")
+			ui->rotateCheckbox->setChecked(value.toInt());
+		if (key == "Scan Rotation Degrees")
+			ui->degreeSpinBox->setValue(value.toDouble());
+
 		// View Settings
-		if (key.contains("View Zoom"))
+		if (key == "View Zoom")
 			ui->waveformZoomCheckBox->setChecked(value.toInt());
-		if (key.contains("View Overlap"))
+		if (key == "View Overlap")
 			ui->showOverlapCheckBox->setChecked(value.toInt());
-		if (key.contains("View Soundtrack Only"))
+		if (key == "View Soundtrack Only")
 			ui->showSoundtrackOnlyCheckBox->setChecked(value.toInt());
-		if (key.contains("View Frame"))
+		if (key == "View Auto Detect Line")
+			ui->showAutoDetectLineCheckBox->setChecked(value.toInt());
+		if (key == "View Frame")
 			ui->frame_numberSpinBox->setValue(value.toInt());
 
 		if(key.contains("DeleteMe"))
@@ -6575,6 +6810,28 @@ bool MainWindow::LoadProjectSettings(QString fn)
 			ui->queueBatchReportModeComboBox->currentIndex(),
 			QUEUE_BATCH_REPORT_OFF,
 			QUEUE_BATCH_REPORT_BOTH);
+
+	if(sawImageBanks)
+	{
+		imageProcOptical = loadedOptical;
+		imageProcPicture = loadedPicture;
+		imageProcTargetMode = loadedImageTarget;
+		imageProcTargetsLoaded = true;
+		imageProcTargetSwitchLock = true;
+		if(imageProcTargetCombo)
+			imageProcTargetCombo->setCurrentIndex(imageProcTargetMode);
+		ApplyImageProcTargetToControls(ActiveImageProcTarget());
+		imageProcTargetSwitchLock = false;
+	}
+	else
+	{
+		CaptureImageProcTargetFromControls(ActiveImageProcTarget());
+	}
+	if(sawVideoExport)
+		UpdateVideoExportControls();
+	UpdateExtractOutputControls();
+	GPU_Params_Update(1);
+	applyingProjectSettings = false;
 
 	return true;
 }
@@ -8372,7 +8629,7 @@ bool MainWindow::AnalyzeCurrentFrameAutoStats(double &meanLuma, double &lumaLow,
 
 void MainWindow::ApplyAutoOptimizationToFrameControls(bool forceApply)
 {
-	if(autoOptimizeFrameApplyLock)
+	if(autoOptimizeFrameApplyLock || applyingProjectSettings)
 		return;
 	if(!forceApply && !autoOptimizeFramesEnabled)
 		return;
