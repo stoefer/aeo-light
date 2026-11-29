@@ -75,6 +75,9 @@
 #include <QMap>
 #include <QVBoxLayout>
 #include <QSlider>
+#include <QLineEdit>
+#include <QDialog>
+#include <QGroupBox>
 #include <QVariantMap>
 #include <QFontMetrics>
 
@@ -103,6 +106,7 @@
 #include "savesampledialog.h"
 #include "preferencesdialog.h"
 #include "extractdialog.h"
+#include "framepositionqc.h"
 
 #ifdef USE_MUX_HACK
 #include <stdlib.h>
@@ -1696,6 +1700,17 @@ MainWindow::MainWindow(QWidget *parent) :
 	if(ui->menuFile)
 	{
 		ui->menuFile->addSeparator();
+		framePositionAction = new QAction(
+				tr("Framepositie controleren..."), this);
+		framePositionAction->setEnabled(false);
+		framePositionAction->setToolTip(
+				tr("Zoek frames buiten de referentielijn en verplaats ze."));
+		connect(framePositionAction, &QAction::triggered, this, [this]()
+		{
+			OpenFramePositionDialog();
+		});
+		ui->menuFile->addAction(framePositionAction);
+
 		QAction *healthCheckAction = new QAction(
 				tr("Project Health Check"), this);
 		connect(healthCheckAction, &QAction::triggered, this, [this]()
@@ -3449,6 +3464,16 @@ void MainWindow::GPU_Params_Update(bool renderyes)
 		frame_window->overlapshow = ui->actionShow_Overlap->isChecked();
 		frame_window->showAutoDetectLine =
 				ui->showAutoDetectLineCheckBox->isChecked();
+		frame_window->showPositionReferenceLine =
+				framePositionDialogOpen || framePositionShowLine;
+		frame_window->positionReferenceLine =
+				std::max(0, std::min(1000, framePositionLineValue)) / 1000.0f;
+		{
+			const float imageHeight = float(std::max(
+					1u, this->scan.inFile.Height()));
+			frame_window->positionReferenceTolerance =
+					float(std::max(0, framePositionTolerancePx)) / imageHeight;
+		}
 
         if(ui->rotateCheckbox->isChecked())
             frame_window->rot_angle = ui->degreeSpinBox->value();
@@ -3739,6 +3764,8 @@ bool MainWindow::NewSource(QString filename, SourceFormat ft)
 			ui->loadSettingsButton->setEnabled(true);
 			ui->loadLastSettingsButton->setEnabled(true);
 			ui->tabWidget->setEnabled(true);
+			if(framePositionAction)
+				framePositionAction->setEnabled(true);
 			RecursivelyEnable(ui->viewOptionsLayout, true);
 			RecursivelyEnable(ui->frameNumberLayout, true);
 			//RecursivelyEnable(ui->sampleLayout, false);
@@ -12224,5 +12251,578 @@ void MainWindow::on_autoOptimizeAnalyzeButton_clicked()
 					summary);
 		}
 	}
+}
+
+//-----------------------------------------------------------------------------
+void MainWindow::PushFramePositionGuide()
+{
+	GPU_Params_Update(1);
+	if(frame_window)
+		frame_window->update();
+}
+
+void MainWindow::UpdateFramePositionRowLabel()
+{
+	if(!framePositionRowLabel) return;
+	const int height = this->scan.inFile.IsReady() ?
+			(int)this->scan.inFile.Height() : 0;
+	if(height <= 0)
+	{
+		framePositionRowLabel->setText(tr("Pixelrij: —"));
+		return;
+	}
+	const double norm = std::max(0, std::min(1000, framePositionLineValue)) / 1000.0;
+	const int row = ReferenceRowFromNormalizedTop(height, norm);
+	framePositionRowLabel->setText(tr("Pixelrij: %1 (0 = boven)").arg(row));
+}
+
+void MainWindow::SetFramePositionCounters(
+		int found, int moved, int kept, int unreadable)
+{
+	if(framePositionFoundLabel)
+		framePositionFoundLabel->setText(
+				tr("Gevonden startframes: %1").arg(found));
+	if(framePositionMovedLabel)
+		framePositionMovedLabel->setText(
+				tr("Verplaatste frames: %1").arg(moved));
+	if(framePositionKeptLabel)
+		framePositionKeptLabel->setText(
+				tr("Behouden frames: %1").arg(kept));
+	if(framePositionUnreadableLabel)
+		framePositionUnreadableLabel->setText(
+				tr("Onleesbare frames: %1").arg(unreadable));
+}
+
+void MainWindow::SaveFramePositionSettings() const
+{
+	QSettings settings;
+	settings.beginGroup("frameposition");
+	settings.setValue("line", framePositionLineValue);
+	settings.setValue("tolerance", framePositionTolerancePx);
+	settings.setValue("searchRadius", framePositionSearchRadiusPx);
+	QString destination;
+	if(framePositionDestEdit)
+		destination = framePositionDestEdit->text().trimmed();
+	settings.setValue("destination", destination);
+	settings.endGroup();
+}
+
+QString MainWindow::DefaultFramePositionDestination() const
+{
+	if(!this->scan.inFile.IsReady()) return QString();
+
+	const long first = this->scan.inFile.FirstFrame();
+	const long last = this->scan.inFile.LastFrame();
+	for(long frame = first; frame <= last; ++frame)
+	{
+		const QFileInfo info(this->scan.inFile.ResolvedFramePath(frame));
+		if(!info.exists() || !info.isFile()) continue;
+		QDir parent(info.absolutePath());
+		if(!parent.cdUp()) return QString();
+		return QDir::cleanPath(parent.filePath("fout-gepositioneerd"));
+	}
+
+	if(this->scan.inFile.GetPath())
+	{
+		QDir parent(QString::fromUtf8(this->scan.inFile.GetPath()));
+		if(parent.cdUp())
+			return QDir::cleanPath(parent.filePath("fout-gepositioneerd"));
+	}
+	return QString();
+}
+
+void MainWindow::OpenFramePositionDialog()
+{
+	if(!this->scan.inFile.IsReady()) return;
+
+	if(framePositionDialog)
+	{
+		framePositionDialogOpen = true;
+		UpdateFramePositionRowLabel();
+		PushFramePositionGuide();
+		framePositionDialog->show();
+		framePositionDialog->raise();
+		framePositionDialog->activateWindow();
+		return;
+	}
+
+	QSettings settings;
+	settings.beginGroup("frameposition");
+	framePositionLineValue = settings.value("line", framePositionLineValue).toInt();
+	framePositionTolerancePx = settings.value(
+			"tolerance", kDefaultPositionTolerancePx).toInt();
+	framePositionSearchRadiusPx = settings.value(
+			"searchRadius",
+			DefaultSearchRadius(framePositionTolerancePx)).toInt();
+	QString savedDestination = settings.value("destination").toString().trimmed();
+	settings.endGroup();
+
+	framePositionLineValue = std::max(0, std::min(1000, framePositionLineValue));
+	framePositionTolerancePx = std::max(0, std::min(2000, framePositionTolerancePx));
+	framePositionSearchRadiusPx = std::min(
+			20000,
+			ClampSearchRadius(framePositionSearchRadiusPx, framePositionTolerancePx));
+	if(savedDestination.isEmpty())
+		savedDestination = DefaultFramePositionDestination();
+
+	QDialog *dialog = new QDialog(this);
+	dialog->setAttribute(Qt::WA_DeleteOnClose, false);
+	dialog->setModal(false);
+	dialog->setWindowModality(Qt::NonModal);
+	dialog->setWindowTitle(tr("Framepositie controleren"));
+	dialog->setMinimumWidth(480);
+
+	QVBoxLayout *layout = new QVBoxLayout(dialog);
+	QLabel *intro = new QLabel(
+			tr("Zet de gouden lijn op een herkenbare horizontale rand. "
+			   "Frames buiten de tolerantie worden verplaatst."),
+			dialog);
+	intro->setWordWrap(true);
+	layout->addWidget(intro);
+
+	framePositionShowLineCheck = new QCheckBox(tr("Toon referentielijn"), dialog);
+	framePositionShowLineCheck->setChecked(true);
+	framePositionShowLine = true;
+	layout->addWidget(framePositionShowLineCheck);
+
+	layout->addWidget(new QLabel(tr("Referentielijn"), dialog));
+	framePositionLineSlider = new QSlider(Qt::Horizontal, dialog);
+	framePositionLineSlider->setRange(0, 1000);
+	framePositionLineSlider->setValue(framePositionLineValue);
+	layout->addWidget(framePositionLineSlider);
+
+	framePositionRowLabel = new QLabel(dialog);
+	layout->addWidget(framePositionRowLabel);
+
+	QFormLayout *form = new QFormLayout();
+	framePositionToleranceSpin = new QSpinBox(dialog);
+	framePositionToleranceSpin->setRange(0, 2000);
+	framePositionToleranceSpin->setSuffix(tr(" px"));
+	framePositionToleranceSpin->setValue(framePositionTolerancePx);
+	form->addRow(tr("Tolerantie"), framePositionToleranceSpin);
+
+	framePositionSearchSpin = new QSpinBox(dialog);
+	framePositionSearchSpin->setRange(0, 20000);
+	framePositionSearchSpin->setSuffix(tr(" px"));
+	framePositionSearchSpin->setMinimum(framePositionTolerancePx);
+	framePositionSearchSpin->setValue(framePositionSearchRadiusPx);
+	form->addRow(tr("Zoekbereik"), framePositionSearchSpin);
+
+	QHBoxLayout *destRow = new QHBoxLayout();
+	framePositionDestEdit = new QLineEdit(savedDestination, dialog);
+	QPushButton *browseButton = new QPushButton(tr("Bladeren..."), dialog);
+	destRow->addWidget(framePositionDestEdit, 1);
+	destRow->addWidget(browseButton);
+	form->addRow(tr("Bestemmingsmap"), destRow);
+	layout->addLayout(form);
+
+	framePositionRunButton = new QPushButton(tr("Detecteer en verplaats"), dialog);
+	layout->addWidget(framePositionRunButton);
+
+	QGroupBox *resultBox = new QGroupBox(tr("Resultaat"), dialog);
+	QVBoxLayout *resultLayout = new QVBoxLayout(resultBox);
+	framePositionFoundLabel = new QLabel(tr("Gevonden startframes: 0"), resultBox);
+	framePositionMovedLabel = new QLabel(tr("Verplaatste frames: 0"), resultBox);
+	framePositionKeptLabel = new QLabel(tr("Behouden frames: 0"), resultBox);
+	framePositionUnreadableLabel = new QLabel(tr("Onleesbare frames: 0"), resultBox);
+	QFont counterFont = framePositionFoundLabel->font();
+	if(counterFont.pointSizeF() > 0)
+		counterFont.setPointSizeF(counterFont.pointSizeF() + 4.0);
+	else
+		counterFont.setPointSize(16);
+	counterFont.setBold(true);
+	framePositionFoundLabel->setFont(counterFont);
+	framePositionMovedLabel->setFont(counterFont);
+	resultLayout->addWidget(framePositionFoundLabel);
+	resultLayout->addWidget(framePositionMovedLabel);
+	resultLayout->addWidget(framePositionKeptLabel);
+	resultLayout->addWidget(framePositionUnreadableLabel);
+	layout->addWidget(resultBox);
+
+	framePositionStatusLabel = new QLabel(dialog);
+	framePositionStatusLabel->setWordWrap(true);
+	layout->addWidget(framePositionStatusLabel);
+
+	connect(framePositionLineSlider, &QSlider::valueChanged, this, [this](int value)
+	{
+		framePositionLineValue = value;
+		UpdateFramePositionRowLabel();
+		PushFramePositionGuide();
+	});
+	connect(framePositionLineSlider, &QSlider::sliderReleased, this, [this]()
+	{
+		SaveFramePositionSettings();
+	});
+	connect(framePositionToleranceSpin,
+			static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
+			this, [this](int value)
+	{
+		framePositionTolerancePx = std::max(0, value);
+		if(framePositionSearchSpin)
+		{
+			framePositionSearchSpin->setMinimum(framePositionTolerancePx);
+			if(framePositionSearchSpin->value() < framePositionTolerancePx)
+				framePositionSearchSpin->setValue(framePositionTolerancePx);
+			framePositionSearchRadiusPx = framePositionSearchSpin->value();
+		}
+		else
+		{
+			framePositionSearchRadiusPx = ClampSearchRadius(
+					framePositionSearchRadiusPx, framePositionTolerancePx);
+		}
+		PushFramePositionGuide();
+	});
+	connect(framePositionSearchSpin,
+			static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
+			this, [this](int value)
+	{
+		const int minimum = framePositionToleranceSpin ?
+				framePositionToleranceSpin->value() : framePositionTolerancePx;
+		if(value < minimum)
+		{
+			if(framePositionSearchSpin && framePositionSearchSpin->value() != minimum)
+				framePositionSearchSpin->setValue(minimum);
+			return;
+		}
+		framePositionSearchRadiusPx = value;
+	});
+	connect(framePositionShowLineCheck, &QCheckBox::toggled, this, [this](bool checked)
+	{
+		framePositionShowLine = checked;
+		PushFramePositionGuide();
+	});
+	connect(framePositionToleranceSpin, &QSpinBox::editingFinished, this, [this]()
+	{
+		SaveFramePositionSettings();
+	});
+	connect(framePositionSearchSpin, &QSpinBox::editingFinished, this, [this]()
+	{
+		SaveFramePositionSettings();
+	});
+	connect(framePositionDestEdit, &QLineEdit::editingFinished, this, [this]()
+	{
+		SaveFramePositionSettings();
+	});
+	connect(browseButton, &QPushButton::clicked, this, [this]()
+	{
+		QString start = framePositionDestEdit ?
+				framePositionDestEdit->text() : QString();
+		if(start.isEmpty()) start = DefaultFramePositionDestination();
+		const QString dir = QFileDialog::getExistingDirectory(
+				framePositionDialog, tr("Bestemmingsmap"), start);
+		if(dir.isEmpty() || !framePositionDestEdit) return;
+		framePositionDestEdit->setText(dir);
+		SaveFramePositionSettings();
+	});
+	connect(framePositionRunButton, &QPushButton::clicked, this, [this]()
+	{
+		RunFramePositionCheck();
+	});
+	connect(dialog, &QDialog::finished, this, [this](int)
+	{
+		framePositionDialogOpen = false;
+		SaveFramePositionSettings();
+		PushFramePositionGuide();
+	});
+
+	framePositionDialog = dialog;
+	framePositionDialogOpen = true;
+	UpdateFramePositionRowLabel();
+	PushFramePositionGuide();
+	dialog->show();
+	dialog->raise();
+	dialog->activateWindow();
+}
+
+void MainWindow::RunFramePositionCheck()
+{
+	if(framePositionRunActive) return;
+	if(!this->scan.inFile.IsReady())
+	{
+		if(framePositionStatusLabel)
+			framePositionStatusLabel->setText(tr("Geen bron geladen."));
+		return;
+	}
+
+	if(framePositionLineSlider)
+		framePositionLineValue = framePositionLineSlider->value();
+	if(framePositionToleranceSpin)
+		framePositionTolerancePx = framePositionToleranceSpin->value();
+	if(framePositionSearchSpin)
+		framePositionSearchRadiusPx = framePositionSearchSpin->value();
+	if(framePositionShowLineCheck)
+		framePositionShowLine = framePositionShowLineCheck->isChecked();
+	framePositionTolerancePx = std::max(0, framePositionTolerancePx);
+	framePositionSearchRadiusPx = std::min(
+			20000,
+			ClampSearchRadius(framePositionSearchRadiusPx, framePositionTolerancePx));
+
+	struct RunGuard
+	{
+		bool *flag;
+		QPointer<QPushButton> *button;
+		RunGuard(bool *inFlag, QPointer<QPushButton> *inButton)
+			: flag(inFlag), button(inButton)
+		{
+			*flag = true;
+			if(button && *button) (*button)->setEnabled(false);
+		}
+		~RunGuard()
+		{
+			if(flag) *flag = false;
+			if(button && *button) (*button)->setEnabled(true);
+		}
+	} guard(&framePositionRunActive, &framePositionRunButton);
+
+	struct FramePosItem
+	{
+		long frame;
+		QString path;
+		bool exists;
+	};
+
+	const long first = this->scan.inFile.FirstFrame();
+	const long last = this->scan.inFile.LastFrame();
+	std::vector<FramePosItem> items;
+	items.reserve((size_t)std::max(0L, last - first + 1));
+	int found = 0;
+	QString sourceDir;
+	for(long frame = first; frame <= last; ++frame)
+	{
+		FramePosItem item;
+		item.frame = frame;
+		item.path = this->scan.inFile.ResolvedFramePath(frame);
+		const QFileInfo info(item.path);
+		item.exists = !item.path.isEmpty() && info.exists() && info.isFile();
+		if(item.exists)
+		{
+			++found;
+			if(sourceDir.isEmpty())
+				sourceDir = info.absolutePath();
+		}
+		items.push_back(item);
+	}
+	SetFramePositionCounters(found, 0, 0, 0);
+
+	if(found == 0)
+	{
+		if(framePositionStatusLabel)
+			framePositionStatusLabel->setText(
+					tr("Geen framebestanden gevonden in de reeks. "
+					   "Er is niets verplaatst."));
+		return;
+	}
+
+	QString destDir = framePositionDestEdit ?
+			framePositionDestEdit->text().trimmed() : QString();
+	if(destDir.isEmpty())
+		destDir = DefaultFramePositionDestination();
+	if(QFileInfo(destDir).isRelative())
+	{
+		QDir base(sourceDir);
+		base.cdUp();
+		destDir = base.filePath(destDir);
+	}
+	destDir = QDir::cleanPath(QFileInfo(destDir).absoluteFilePath());
+	if(framePositionDestEdit)
+		framePositionDestEdit->setText(destDir);
+	SaveFramePositionSettings();
+
+	auto sameDirectory = [](const QString &a, const QString &b) -> bool
+	{
+		const QString cleanA = QDir::cleanPath(QFileInfo(a).absoluteFilePath());
+		const QString cleanB = QDir::cleanPath(QFileInfo(b).absoluteFilePath());
+		if(cleanA == cleanB) return true;
+		const QString canonA = QFileInfo(cleanA).canonicalFilePath();
+		const QString canonB = QFileInfo(cleanB).canonicalFilePath();
+		return !canonA.isEmpty() && canonA == canonB;
+	};
+	if(sameDirectory(sourceDir, destDir) || !QDir().mkpath(destDir) ||
+			sameDirectory(sourceDir, destDir))
+	{
+		if(framePositionStatusLabel)
+			framePositionStatusLabel->setText(
+					tr("De bestemmingsmap mag niet de bronmap zelf zijn "
+					   "en moet aangemaakt kunnen worden. Er is niets verplaatst."));
+		return;
+	}
+
+	QProgressDialog progress(
+			tr("Frames vergelijken met de referentielijn..."),
+			tr("Annuleren"),
+			0,
+			std::max(1, (int)items.size()),
+			framePositionDialog);
+	progress.setWindowTitle(tr("Framepositie"));
+	progress.setWindowModality(Qt::NonModal);
+	progress.setMinimumDuration(0);
+	progress.setAutoClose(false);
+	progress.setAutoReset(false);
+	progress.setValue(0);
+	progress.show();
+	qApp->processEvents();
+
+	long previewFrame = first + (long)ui->frame_numberSpinBox->value();
+	if(previewFrame < first || previewFrame > last)
+		previewFrame = first;
+
+	LoadedRowProfile reference;
+	QString referenceNote;
+	bool haveReference = false;
+	const QString previewPath = this->scan.inFile.ResolvedFramePath(previewFrame);
+	const QFileInfo previewInfo(previewPath);
+	if(previewInfo.exists() && previewInfo.isFile())
+	{
+		reference = LoadFrameLuminanceProfile(previewPath);
+		haveReference = reference.readable;
+	}
+	if(!haveReference)
+	{
+		progress.setLabelText(tr("Leesbaar referentieframe zoeken..."));
+		for(size_t i = 0; i < items.size(); ++i)
+		{
+			progress.setValue((int)i);
+			qApp->processEvents();
+			if(progress.wasCanceled())
+			{
+				progress.hide();
+				if(framePositionStatusLabel)
+					framePositionStatusLabel->setText(
+							tr("Geannuleerd. Er zijn geen frames verplaatst."));
+				return;
+			}
+			if(!items[i].exists) continue;
+			LoadedRowProfile candidate = LoadFrameLuminanceProfile(items[i].path);
+			if(!candidate.readable) continue;
+			reference = candidate;
+			haveReference = true;
+			referenceNote = tr("Getoond frame is niet leesbaar. Referentie is frame %1.")
+					.arg(items[i].frame);
+			break;
+		}
+	}
+	if(!haveReference)
+	{
+		progress.hide();
+		if(framePositionStatusLabel)
+			framePositionStatusLabel->setText(
+					tr("Geen leesbaar referentieframe. Er is niets verplaatst."));
+		return;
+	}
+
+	const double norm = std::max(0, std::min(1000, framePositionLineValue)) / 1000.0;
+	const int referenceRow = ReferenceRowFromNormalizedTop(
+			(int)reference.rows.size(), norm);
+	if(!ReferenceWindowHasSignal(reference.rows, referenceRow))
+	{
+		progress.hide();
+		QString message = tr("De referentielijn heeft te weinig contrast. "
+				"Er is niets verplaatst.");
+		if(!referenceNote.isEmpty())
+			message = referenceNote + "\n" + message;
+		if(framePositionStatusLabel)
+			framePositionStatusLabel->setText(message);
+		return;
+	}
+
+	int moved = 0;
+	int kept = 0;
+	int unreadable = 0;
+	int missing = 0;
+	int failedMoves = 0;
+	int skippedSame = 0;
+	bool canceled = false;
+
+	for(size_t i = 0; i < items.size(); ++i)
+	{
+		progress.setValue((int)i);
+		progress.setLabelText(tr("Frame %1").arg(items[i].frame));
+		qApp->processEvents();
+		if(progress.wasCanceled())
+		{
+			canceled = true;
+			break;
+		}
+
+		if(!items[i].exists)
+		{
+			++missing;
+			continue;
+		}
+
+		LoadedRowProfile profile = LoadFrameLuminanceProfile(items[i].path);
+		qApp->processEvents();
+		if(progress.wasCanceled())
+		{
+			canceled = true;
+			break;
+		}
+		if(!profile.readable)
+		{
+			++unreadable;
+			SetFramePositionCounters(found, moved, kept, unreadable);
+			continue;
+		}
+
+		const FramePositionMatch match = MatchRowProfiles(
+				reference.rows,
+				profile.rows,
+				referenceRow,
+				framePositionTolerancePx,
+				framePositionSearchRadiusPx);
+		if(!match.readable)
+		{
+			++unreadable;
+			SetFramePositionCounters(found, moved, kept, unreadable);
+			continue;
+		}
+		if(!ShouldMoveFrame(match))
+		{
+			++kept;
+			SetFramePositionCounters(found, moved, kept, unreadable);
+			continue;
+		}
+
+		qApp->processEvents();
+		if(progress.wasCanceled())
+		{
+			canceled = true;
+			break;
+		}
+
+		const FrameMoveResult movedFile =
+				MoveFrameToDirectory(items[i].path, destDir);
+		if(movedFile.moved)
+			++moved;
+		else if(movedFile.skippedSameFile)
+			++skippedSame;
+		else
+			++failedMoves;
+		SetFramePositionCounters(found, moved, kept, unreadable);
+	}
+	progress.hide();
+	SetFramePositionCounters(found, moved, kept, unreadable);
+
+	QStringList lines;
+	if(!referenceNote.isEmpty())
+		lines << referenceNote;
+	if(canceled)
+		lines << tr("Geannuleerd. Al verplaatste frames blijven verplaatst.");
+	else if(moved > 0)
+		lines << tr("Klaar.");
+	else if(failedMoves > 0)
+		lines << tr("Klaar. Sommige frames konden niet worden verplaatst.");
+	else
+		lines << tr("Klaar. Geen frames buiten de tolerantie.");
+	if(moved > 0)
+		lines << tr("Open de bron opnieuw. De geladen reeks wijst nog naar de oude paden.");
+	if(missing > 0)
+		lines << tr("Ontbrekend: %1").arg(missing);
+	if(failedMoves > 0)
+		lines << tr("Verplaatsen mislukt: %1").arg(failedMoves);
+	if(skippedSame > 0)
+		lines << tr("Overgeslagen (zelfde bestand): %1").arg(skippedSame);
+	if(framePositionStatusLabel)
+		framePositionStatusLabel->setText(lines.join("\n"));
 }
 

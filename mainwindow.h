@@ -55,6 +55,12 @@ class MainWindow;
 class QLabel;
 class QPushButton;
 class QGroupBox;
+class QAction;
+class QDialog;
+class QSlider;
+class QSpinBox;
+class QLineEdit;
+class QCheckBox;
 
 #define FPS_NTSC 0
 #define FPS_24 1
@@ -469,6 +475,26 @@ private:
 	QSize uiScaleBaseSize;
 	QHash<QWidget*, QRect> uiScaleBaseGeometry;
 	QHash<QWidget*, int> uiScaleBaseFontPt;
+	QAction *framePositionAction = NULL;
+	QPointer<QDialog> framePositionDialog;
+	QPointer<QSlider> framePositionLineSlider;
+	QPointer<QSpinBox> framePositionToleranceSpin;
+	QPointer<QSpinBox> framePositionSearchSpin;
+	QPointer<QLineEdit> framePositionDestEdit;
+	QPointer<QCheckBox> framePositionShowLineCheck;
+	QPointer<QLabel> framePositionRowLabel;
+	QPointer<QLabel> framePositionFoundLabel;
+	QPointer<QLabel> framePositionMovedLabel;
+	QPointer<QLabel> framePositionKeptLabel;
+	QPointer<QLabel> framePositionUnreadableLabel;
+	QPointer<QLabel> framePositionStatusLabel;
+	QPointer<QPushButton> framePositionRunButton;
+	bool framePositionDialogOpen = false;
+	bool framePositionShowLine = false;
+	bool framePositionRunActive = false;
+	int framePositionLineValue = 500;
+	int framePositionTolerancePx = 8;
+	int framePositionSearchRadiusPx = 120;
 
 	void NormalizePitchControls(bool startChanged);
 	void NormalizeVideoCropControls(bool topChanged);
@@ -578,6 +604,14 @@ private:
 	void UpdateLayoutProfileStatusBadge(
 			const QString &overrideProfileKey,
 			const QString &resolvedProfileKey);
+	void OpenFramePositionDialog();
+	void RunFramePositionCheck();
+	void UpdateFramePositionRowLabel();
+	void PushFramePositionGuide();
+	void SaveFramePositionSettings() const;
+	QString DefaultFramePositionDestination() const;
+	void SetFramePositionCounters(
+			int found, int moved, int kept, int unreadable);
 
 public:
 	void SetStartingProject(QString fn) { startingProjectFilename = fn; };

@@ -146,6 +146,9 @@ public:
 	int height_inc;
 	bool overlapshow;
 	bool showAutoDetectLine;
+	float positionReferenceLine; // normalized 0..1 from the top (flip_coord.y)
+	float positionReferenceTolerance; // normalized half-height of the tolerance band
+	bool showPositionReferenceLine;
 	bool is_rendering;
 	bool is_debug;
 	bool is_videooutput;
@@ -198,6 +201,8 @@ private:
 	GLuint m_calcontrol_loc;
 	GLuint m_overlapshow_loc;
 	GLuint m_show_auto_detect_line_loc;
+	GLuint m_show_position_reference_line_loc;
+	GLuint m_position_reference_loc;
 	GLuint m_video_crop_loc;
 	GLuint m_left_pix_search_bounds_loc;
 	GLuint m_horizontal_stabilize_shift_loc;

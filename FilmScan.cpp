@@ -43,6 +43,7 @@
 #include <errno.h>
 #include <ctype.h>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <vector>
 
@@ -1366,6 +1367,48 @@ FilmScan::~FilmScan()
 	#endif
 }
 
+
+//-----------------------------------------------------------------------------
+// Resolved path for one sequence frame. A local buffer is used so fnbuf,
+// which GetFrame rewrites, stays untouched.
+QString FilmScan::ResolvedFramePath(long frameNum) const
+{
+	if(frameNum < this->FirstFrame() || frameNum > this->LastFrame())
+		return QString();
+
+	switch(this->srcFormat)
+	{
+	case SOURCE_JPEG:
+	case SOURCE_PNG:
+		if(this->resolvedFramePathByNumber.contains(frameNum))
+			return this->resolvedFramePathByNumber.value(frameNum);
+		if(!this->explicitFramePath.isEmpty() && this->numFrames == 1)
+			return this->explicitFramePath;
+		break;
+	case SOURCE_DPX:
+	case SOURCE_TIFF:
+	case SOURCE_EXR:
+	case SOURCE_OTHER_IMG:
+		break;
+	default:
+		return QString();
+	}
+
+	if(!this->path || !this->name)
+		return QString();
+
+	const size_t pathLen = strlen(this->path);
+	const size_t nameLen = strlen(this->name);
+	std::vector<char> buf(pathLen + 1 + nameLen + 64 + 1, '\0');
+	memcpy(buf.data(), this->path, pathLen);
+	buf[pathLen] = '/';
+	const size_t nameCap = buf.size() - pathLen - 1;
+	const int wrote = snprintf(buf.data() + pathLen + 1, nameCap,
+			this->name, frameNum);
+	if(wrote < 0 || (size_t)wrote >= nameCap)
+		return QString();
+	return QString::fromUtf8(buf.data());
+}
 
 //-----------------------------------------------------------------------------
 

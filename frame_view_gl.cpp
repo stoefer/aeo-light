@@ -279,6 +279,9 @@ Frame_Window::Frame_Window(int w,int h)
 
 	overlapshow=false;
 	showAutoDetectLine = false;
+	positionReferenceLine = 0.5f;
+	positionReferenceTolerance = 0.0f;
+	showPositionReferenceLine = false;
 	is_rendering =false;
 	is_debug = false;
 	overrideOverlap = 0;
@@ -324,6 +327,8 @@ Frame_Window::Frame_Window(int w,int h)
 	m_calcontrol_loc = 0;
 	m_overlapshow_loc = 0;
 	m_show_auto_detect_line_loc = 0;
+	m_show_position_reference_line_loc = 0;
+	m_position_reference_loc = 0;
 	m_video_crop_loc = 0;
 	m_left_pix_search_bounds_loc = 0;
 	m_horizontal_stabilize_shift_loc = 0;
@@ -463,6 +468,10 @@ void Frame_Window::initialize()
 	m_overlapshow_loc = m_program->uniformLocation("overlapshow");
 	m_show_auto_detect_line_loc =
 			m_program->uniformLocation("show_auto_detect_line");
+	m_show_position_reference_line_loc =
+			m_program->uniformLocation("show_position_reference_line");
+	m_position_reference_loc =
+			m_program->uniformLocation("position_reference");
 	pix_bounds_loc = m_program->uniformLocation("pix_boundry");
 	m_colorcontrol_loc = m_program->uniformLocation("color_controls");
 	m_color_balance_loc = m_program->uniformLocation("color_balance");
@@ -777,6 +786,13 @@ void Frame_Window::update_parameters()
 	m_program->setUniformValue(
 			m_show_auto_detect_line_loc,
 			float(showAutoDetectLine));
+	m_program->setUniformValue(
+			m_show_position_reference_line_loc,
+			float(showPositionReferenceLine));
+	m_program->setUniformValue(
+			m_position_reference_loc,
+			positionReferenceLine,
+			positionReferenceTolerance);
 	m_program->setUniformValue(m_inputsize_loc, float(input_w), float(input_h));
 	m_program->setUniformValue(m_overlap_target_loc, overlap_target);
 }

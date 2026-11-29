@@ -1,8 +1,19 @@
-# AEO-Light 3.1.62 (fork release)
+# AEO-Light 3.1.63 (fork release)
 
+Deze 3.1.63 patchrelease voegt een controle toe voor verkeerd gepositioneerde filmframes.
+
+## Nieuw in 3.1.63
+- **Bestand → Framepositie controleren...** toont een horizontale gouden referentielijn op de preview (0 is de bovenkant, dezelfde richting als de witte pitch-startlijn), plus een lichte tolerantieband.
+- Elk frame wordt vergeleken via de rijhelderheid rond die lijn. Een afwijking groter dan de tolerantie, of een te zwakke overeenkomst, verplaatst het bestand.
+- Standaardtolerantie is 8 px. Het zoekbereik staat in de dialoog (standaard minstens 120 px) zodat sterk verschoven frames nog gevonden worden.
+- Bestemmingsmap is vrij te kiezen. Standaard is de zusterfolder `fout-gepositioneerd` naast de bronmap. De bronmap zelf wordt niet gebruikt en niet verwijderd.
+- **Gevonden startframes** is het aantal framebestanden in de reeks vóór het verplaatsen. **Verplaatste frames** is het aantal dat echt verplaatst is. Behouden en onleesbare frames staan erbij.
+- Onleesbare bestanden (bijvoorbeeld DPX/EXR die Qt niet kan lezen) blijven staan.
+- Na een verplaatsing wijst de geladen reeks nog naar de oude paden; open de bron opnieuw.
+
+## Eerder toegevoegd in 3.1.62
 Deze 3.1.62 patchrelease herstelt het opstarten. 3.1.61 stopte direct omdat de view-opties-layout bij het verplaatsen werd vernietigd.
 
-## Nieuw in 3.1.62
 - Opstartcrash opgelost: de view-opties worden verplaatst naar **Extract A/V** zonder de bestaande layout te verwijderen.
 
 ## Eerder toegevoegd in 3.1.61
