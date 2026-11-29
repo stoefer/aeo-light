@@ -1,0 +1,475 @@
+const state = {
+  frames: [],
+  index: 0,
+  width: 0,
+  height: 0,
+  lineY: 0,
+  referenceName: "",
+  decisions: new Map(),
+  destAuto: true,
+  browseTarget: "source",
+  browsePath: "",
+  browseParent: null,
+  dragging: false,
+  previewToken: 0,
+  lineTouched: false,
+};
+
+const frame = document.querySelector("#frame");
+const viewer = document.querySelector("#viewer");
+const band = document.querySelector("#band");
+const line = document.querySelector("#line");
+const lineLabel = document.querySelector("#lineLabel");
+const empty = document.querySelector("#empty");
+const frameSlider = document.querySelector("#frameSlider");
+const frameMeta = document.querySelector("#frameMeta");
+const frameVerdict = document.querySelector("#frameVerdict");
+const sourcePath = document.querySelector("#sourcePath");
+const destPath = document.querySelector("#destPath");
+const lineInput = document.querySelector("#lineY");
+const toleranceInput = document.querySelector("#tolerance");
+const searchInput = document.querySelector("#searchRadius");
+const referenceLabel = document.querySelector("#referenceLabel");
+const startCount = document.querySelector("#startCount");
+const movedCount = document.querySelector("#movedCount");
+const extraCounts = document.querySelector("#extraCounts");
+const statusLine = document.querySelector("#status");
+const movedList = document.querySelector("#movedList");
+const progressWrap = document.querySelector("#progressWrap");
+const progressBar = document.querySelector("#progressBar");
+const progressText = document.querySelector("#progressText");
+const scanButton = document.querySelector("#scan");
+const cancelButton = document.querySelector("#cancel");
+const doMove = document.querySelector("#doMove");
+
+function setStatus(message, isError) {
+  statusLine.textContent = message || "";
+  statusLine.style.color = isError ? "var(--bad)" : "var(--muted)";
+}
+
+async function api(path, options) {
+  const response = await fetch(path, options);
+  const text = await response.text();
+  let data = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch (_error) {
+      data = { error: text };
+    }
+  }
+  if (!response.ok) {
+    throw new Error((data && data.error) || response.statusText);
+  }
+  return data;
+}
+
+function currentFrame() {
+  return state.frames[state.index] || null;
+}
+
+function updateReferenceLabel() {
+  if (!state.referenceName) {
+    referenceLabel.textContent = "Referentieframe: nog niet gekozen.";
+    return;
+  }
+  const here = currentFrame() && currentFrame().name === state.referenceName;
+  referenceLabel.textContent = here
+    ? `Referentieframe: ${state.referenceName} (dit beeld)`
+    : `Referentieframe: ${state.referenceName}`;
+}
+
+function placeGuides() {
+  if (!state.height || frame.hidden || !frame.clientHeight) {
+    band.hidden = true;
+    line.hidden = true;
+    return;
+  }
+  const scale = frame.clientHeight / state.height;
+  const y = state.lineY * scale;
+  const tolerance = Math.max(0, Number(toleranceInput.value) || 0) * scale;
+  line.hidden = false;
+  line.style.top = `${y}px`;
+  lineLabel.textContent = `referentie ${state.lineY} px  ±${toleranceInput.value || 0}`;
+  band.hidden = false;
+  band.style.top = `${y - tolerance}px`;
+  band.style.height = `${tolerance * 2}px`;
+}
+
+function setLine(y) {
+  state.lineTouched = true;
+  const value = Math.max(0, Math.round(Number(y) || 0));
+  state.lineY = state.height ? Math.min(state.height - 1, value) : value;
+  lineInput.value = String(state.lineY);
+  placeGuides();
+}
+
+function showVerdict() {
+  const item = currentFrame();
+  if (!item || !state.decisions.size) {
+    frameVerdict.textContent = "";
+    return;
+  }
+  const decision = state.decisions.get(item.name);
+  if (!decision) {
+    frameVerdict.textContent = "Dit frame zat niet in de laatste meting.";
+    return;
+  }
+  const shift = decision.shift == null ? "—" : `${decision.shift > 0 ? "+" : ""}${decision.shift} px`;
+  const action = {
+    keep: "blijft",
+    move: "verplaatst",
+    move_failed: "verplaatsen mislukt",
+    unreadable: "niet leesbaar",
+  }[decision.action] || decision.action;
+  frameVerdict.textContent = `${decision.detail} · ${shift} · ${action}`;
+}
+
+async function showFrame(index) {
+  if (!state.frames.length) return;
+  state.index = Math.min(state.frames.length - 1, Math.max(0, index));
+  frameSlider.value = String(state.index);
+  const item = currentFrame();
+  frameMeta.textContent = `${state.index + 1} / ${state.frames.length}  ·  ${item.name}`;
+  updateReferenceLabel();
+  showVerdict();
+  const token = ++state.previewToken;
+  const response = await fetch(`/api/preview?index=${state.index}`);
+  if (token !== state.previewToken) return;
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    setStatus(data.error || "Preview mislukt.", true);
+    return;
+  }
+  state.width = Number(response.headers.get("X-Width")) || 0;
+  state.height = Number(response.headers.get("X-Height")) || 0;
+  lineInput.max = String(Math.max(0, state.height - 1));
+  lineInput.disabled = false;
+  if (!state.lineTouched) state.lineY = Math.round(state.height * 0.4);
+  state.lineY = Math.min(Math.max(state.lineY, 0), Math.max(state.height - 1, 0));
+  lineInput.value = String(state.lineY);
+  const blob = await response.blob();
+  if (token !== state.previewToken) return;
+  if (frame.dataset.url) URL.revokeObjectURL(frame.dataset.url);
+  const url = URL.createObjectURL(blob);
+  frame.dataset.url = url;
+  frame.src = url;
+  frame.hidden = false;
+  empty.hidden = true;
+  frame.onload = () => placeGuides();
+}
+
+function setFrames(frames, startFrames) {
+  state.frames = frames || [];
+  state.decisions = new Map();
+  frameSlider.max = String(Math.max(0, state.frames.length - 1));
+  frameSlider.disabled = state.frames.length === 0;
+  document.querySelector("#prevFrame").disabled = state.frames.length === 0;
+  document.querySelector("#nextFrame").disabled = state.frames.length === 0;
+  document.querySelector("#useReference").disabled = state.frames.length === 0;
+  scanButton.disabled = state.frames.length === 0;
+  startCount.textContent = String(startFrames);
+  movedCount.textContent = "—";
+  extraCounts.textContent = "";
+  movedList.replaceChildren();
+  if (!state.frames.length) {
+    frame.hidden = true;
+    empty.hidden = false;
+    frameMeta.textContent = "Geen filmframes in deze map.";
+    state.referenceName = "";
+    updateReferenceLabel();
+    return;
+  }
+  state.referenceName = state.frames[0].name;
+  updateReferenceLabel();
+  showFrame(0);
+}
+
+function applyFolder(data, keepLine) {
+  sourcePath.value = data.folder;
+  if (state.destAuto) destPath.value = `${data.folder.replace(/\/$/, "")}/fout-gepositioneerd`;
+  if (!keepLine) state.lineTouched = false;
+  setFrames(data.frames, data.startFrames);
+  setStatus(`${data.startFrames} startframes gevonden.`);
+}
+
+async function openFolder(path) {
+  const data = await api("/api/open", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path }),
+  });
+  applyFolder(data);
+}
+
+function renderMoved(files, moved) {
+  movedList.replaceChildren();
+  const shown = (files || []).slice(0, 100);
+  for (const item of shown) {
+    const li = document.createElement("li");
+    const shift = item.shift == null ? "" : ` ${item.shift > 0 ? "+" : ""}${item.shift} px`;
+    li.textContent = `${item.name}${shift} — ${item.detail}`;
+    movedList.appendChild(li);
+  }
+  if ((files || []).length > shown.length) {
+    const li = document.createElement("li");
+    li.textContent = `En nog ${files.length - shown.length} frames. Het rapport in de bestemmingsmap bevat de volledige lijst.`;
+    movedList.appendChild(li);
+  }
+  if (moved === 0) {
+    const li = document.createElement("li");
+    li.textContent = "Geen frames verplaatst.";
+    movedList.appendChild(li);
+  }
+}
+
+function applyJob(data) {
+  if (typeof data.startFrames === "number") startCount.textContent = String(data.startFrames);
+  if (typeof data.moved === "number") movedCount.textContent = String(data.moved);
+  const bits = [];
+  if (typeof data.kept === "number") bits.push(`binnen tolerantie ${data.kept}`);
+  if (typeof data.outside === "number") bits.push(`buiten tolerantie ${data.outside}`);
+  if (typeof data.unreadable === "number" && data.unreadable) bits.push(`niet leesbaar ${data.unreadable}`);
+  if (typeof data.moveFailed === "number" && data.moveFailed) bits.push(`mislukt ${data.moveFailed}`);
+  if (data.cancelled) bits.push("afgebroken");
+  extraCounts.textContent = bits.join(" · ");
+  if (data.total) {
+    progressWrap.hidden = false;
+    const ratio = data.total ? (data.processed / data.total) * 100 : 0;
+    progressBar.style.width = `${ratio}%`;
+    progressText.textContent = `${data.processed} / ${data.total}`;
+  }
+  if (data.decisions) {
+    state.decisions = new Map(data.decisions.map((item) => [item.name, item]));
+    showVerdict();
+  }
+  if (data.frames) {
+    state.frames = data.frames;
+    frameSlider.max = String(Math.max(0, state.frames.length - 1));
+    if (state.index >= state.frames.length) state.index = Math.max(0, state.frames.length - 1);
+    if (state.frames.length) showFrame(state.index);
+    else {
+      frame.hidden = true;
+      empty.hidden = false;
+      frameMeta.textContent = "Alle getoonde frames zijn verplaatst of de map is leeg.";
+    }
+  }
+  if (data.movedFiles) renderMoved(data.movedFiles, data.moved);
+}
+
+async function pollJob() {
+  const data = await api("/api/job");
+  applyJob(data);
+  if (data.error) {
+    setStatus(data.error, true);
+    finishRun();
+    return;
+  }
+  if (data.running) {
+    window.setTimeout(pollJob, 250);
+    return;
+  }
+  if (data.done) {
+    const moved = data.moved == null ? 0 : data.moved;
+    const found = data.startFrames == null ? 0 : data.startFrames;
+    setStatus(`Klaar. ${found} startframes gevonden, ${moved} verplaatst.`);
+    finishRun();
+  }
+}
+
+function finishRun() {
+  scanButton.disabled = state.frames.length === 0;
+  cancelButton.hidden = true;
+  document.querySelector("#openFolder").disabled = false;
+}
+
+async function startScan(skipConfirm) {
+  const item = state.frames.find((frameInfo) => frameInfo.name === state.referenceName) || currentFrame();
+  if (!item) {
+    setStatus("Kies eerst een referentieframe.", true);
+    return;
+  }
+  const move = doMove.checked;
+  const destination = destPath.value.trim();
+  if (move && !destination) {
+    setStatus("Kies een bestemmingsmap.", true);
+    return;
+  }
+  if (move && destination === sourcePath.value.trim()) {
+    setStatus("De bestemmingsmap mag niet dezelfde map zijn als de bronmap.", true);
+    return;
+  }
+  if (move && !skipConfirm) {
+    const agreed = window.confirm(
+      `Frames buiten de tolerantie verplaatsen naar\n${destination}\n\nZe verdwijnen uit de bronmap.`
+    );
+    if (!agreed) return;
+  }
+  scanButton.disabled = true;
+  cancelButton.hidden = false;
+  document.querySelector("#openFolder").disabled = true;
+  progressWrap.hidden = false;
+  progressBar.style.width = "0%";
+  setStatus(move ? "Bezig met meten en verplaatsen…" : "Bezig met meten…");
+  try {
+    await api("/api/scan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        referenceName: item.name,
+        lineY: state.lineY,
+        tolerance: Number(toleranceInput.value),
+        searchRadius: Number(searchInput.value),
+        destination,
+        move,
+      }),
+    });
+    pollJob();
+  } catch (error) {
+    setStatus(error.message, true);
+    finishRun();
+  }
+}
+
+async function loadDemo(thenScan) {
+  setStatus("Voorbeeldreeks maken…");
+  const data = await api("/api/demo", { method: "POST" });
+  state.destAuto = true;
+  state.lineTouched = true;
+  state.lineY = data.lineY;
+  applyFolder(data, true);
+  toleranceInput.value = String(data.tolerance);
+  searchInput.value = String(data.searchRadius);
+  state.referenceName = data.referenceName;
+  updateReferenceLabel();
+  setLine(data.lineY);
+  setStatus(`Voorbeeld staat in ${data.folder}. Drie frames horen buiten de tolerantie te vallen.`);
+  if (thenScan) {
+    await new Promise((resolve) => window.setTimeout(resolve, 400));
+    await startScan(true);
+  }
+}
+
+function eventLine(event) {
+  const rect = frame.getBoundingClientRect();
+  if (!rect.height || !state.height) return;
+  const ratio = (event.clientY - rect.top) / rect.height;
+  setLine(Math.round(ratio * state.height));
+}
+
+viewer.addEventListener("pointerdown", (event) => {
+  if (frame.hidden) return;
+  state.dragging = true;
+  viewer.setPointerCapture(event.pointerId);
+  eventLine(event);
+});
+viewer.addEventListener("pointermove", (event) => {
+  if (!state.dragging) return;
+  eventLine(event);
+});
+viewer.addEventListener("pointerup", () => {
+  state.dragging = false;
+});
+viewer.addEventListener("pointercancel", () => {
+  state.dragging = false;
+});
+
+lineInput.addEventListener("input", () => setLine(Number(lineInput.value)));
+toleranceInput.addEventListener("input", placeGuides);
+window.addEventListener("resize", placeGuides);
+
+frameSlider.addEventListener("input", () => showFrame(Number(frameSlider.value)));
+document.querySelector("#prevFrame").addEventListener("click", () => showFrame(state.index - 1));
+document.querySelector("#nextFrame").addEventListener("click", () => showFrame(state.index + 1));
+document.addEventListener("keydown", (event) => {
+  if (event.target.matches("input") || document.querySelector("#modal").hidden === false) return;
+  if (event.key === "ArrowLeft") showFrame(state.index - 1);
+  if (event.key === "ArrowRight") showFrame(state.index + 1);
+});
+
+document.querySelector("#useReference").addEventListener("click", () => {
+  const item = currentFrame();
+  if (!item) return;
+  state.referenceName = item.name;
+  updateReferenceLabel();
+  setStatus(`Referentie is nu ${item.name}. Zet de lijn op het kenmerk in dit frame.`);
+});
+
+destPath.addEventListener("input", () => {
+  state.destAuto = false;
+});
+
+document.querySelector("#openFolder").addEventListener("click", async () => {
+  try {
+    await openFolder(sourcePath.value.trim());
+  } catch (error) {
+    setStatus(error.message, true);
+  }
+});
+
+doMove.addEventListener("change", () => {
+  scanButton.textContent = doMove.checked ? "Detecteer en verplaats" : "Alleen detecteren";
+});
+
+scanButton.addEventListener("click", () => startScan(false));
+cancelButton.addEventListener("click", async () => {
+  await api("/api/cancel", { method: "POST" });
+  setStatus("Stoppen na het huidige frame…");
+});
+document.querySelector("#demo").addEventListener("click", () => loadDemo(false).catch((error) => setStatus(error.message, true)));
+
+const modal = document.querySelector("#modal");
+const browseList = document.querySelector("#browseList");
+
+async function browse(path) {
+  const data = await api(`/api/browse?path=${encodeURIComponent(path)}`);
+  state.browsePath = data.path;
+  state.browseParent = data.parent;
+  document.querySelector("#browsePath").textContent = data.path;
+  document.querySelector("#browseCount").textContent = `${data.imageCount} filmframes in deze map`;
+  browseList.replaceChildren();
+  for (const name of data.dirs) {
+    const li = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = name;
+    button.addEventListener("click", () => browse(`${data.path.replace(/\/$/, "")}/${name}`));
+    li.appendChild(button);
+    browseList.appendChild(li);
+  }
+}
+
+function openBrowse(target) {
+  state.browseTarget = target;
+  modal.hidden = false;
+  const start = target === "dest" ? destPath.value : sourcePath.value;
+  browse(start || ".").catch((error) => setStatus(error.message, true));
+}
+
+document.querySelector("#browseSource").addEventListener("click", () => openBrowse("source"));
+document.querySelector("#browseDest").addEventListener("click", () => openBrowse("dest"));
+document.querySelector("#browseClose").addEventListener("click", () => {
+  modal.hidden = true;
+});
+document.querySelector("#browseUp").addEventListener("click", () => {
+  if (state.browseParent) browse(state.browseParent).catch((error) => setStatus(error.message, true));
+});
+document.querySelector("#browseUse").addEventListener("click", async () => {
+  modal.hidden = true;
+  if (state.browseTarget === "dest") {
+    state.destAuto = false;
+    destPath.value = state.browsePath;
+    return;
+  }
+  sourcePath.value = state.browsePath;
+  try {
+    await openFolder(state.browsePath);
+  } catch (error) {
+    setStatus(error.message, true);
+  }
+});
+
+const query = new URLSearchParams(window.location.search);
+if (query.has("demo")) {
+  loadDemo(query.get("demo") === "scan").catch((error) => setStatus(error.message, true));
+}

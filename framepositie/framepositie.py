@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Framepositie: onafhankelijke controle van fout gepositioneerde filmframes.
+
+Dit programma hoort niet bij AEO-Light en gebruikt er geen code van.
+Start de preview, zet een horizontale referentielijn, en verplaats frames
+die verder dan de tolerantie van die lijn afwijken.
+"""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+import sys
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Detecteer fout gepositioneerde filmframes en verplaats ze."
+    )
+    parser.add_argument("--host", default="127.0.0.1", help="Alleen localhost is bedoeld.")
+    parser.add_argument("--poort", type=int, default=8765)
+    sub = parser.add_subparsers(dest="command")
+
+    scan = sub.add_parser("scan", help="Controleer een map zonder de preview te openen.")
+    scan.add_argument("--map", required=True, help="Map met de filmframes.")
+    scan.add_argument("--naar", required=True, help="Map voor frames buiten de tolerantie.")
+    scan.add_argument("--referentie", required=True, help="Bestandsnaam van het referentieframe.")
+    scan.add_argument("--lijn", required=True, type=int, help="Referentielijn in pixels vanaf de bovenkant.")
+    scan.add_argument("--tolerantie", type=int, default=8)
+    scan.add_argument("--zoekbereik", type=int, default=200)
+    scan.add_argument(
+        "--niet-verplaatsen",
+        action="store_true",
+        help="Alleen meten. Er worden geen bestanden verplaatst.",
+    )
+
+    args = parser.parse_args(argv)
+    if args.command == "scan":
+        return _scan(args)
+
+    from framepositie_core.server import serve
+
+    serve(args.host, args.poort)
+    return 0
+
+
+def _scan(args: argparse.Namespace) -> int:
+    from framepositie_core.scan import ScanError, run_scan
+
+    def progress(processed: int, total: int, summary: object) -> None:
+        if processed == total or processed % 50 == 0:
+            print(
+                f"{processed}/{total}  verplaatst {summary.moved}",
+                file=sys.stderr,
+            )
+
+    try:
+        summary = run_scan(
+            Path(args.map),
+            Path(args.naar),
+            args.referentie,
+            args.lijn,
+            args.tolerantie,
+            args.zoekbereik,
+            move=not args.niet_verplaatsen,
+            progress=progress,
+        )
+    except ScanError as error:
+        print(error, file=sys.stderr)
+        return 1
+    print(f"Gevonden startframes: {summary.start_frames}")
+    print(f"Verplaatste frames: {summary.moved}")
+    print(f"Buiten tolerantie: {summary.outside}")
+    print(f"Binnen tolerantie: {summary.kept}")
+    print(f"Niet leesbaar: {summary.unreadable}")
+    if summary.report:
+        print(f"Rapport: {summary.report}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
