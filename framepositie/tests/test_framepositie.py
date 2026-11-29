@@ -272,6 +272,29 @@ class ImageScanTests(unittest.TestCase):
         self.assertFalse((folder / "IMG00539.png").exists())
         self.assertTrue((folder / "binnen.png").exists())
 
+    def test_a_scene_change_stays_and_a_shifted_bar_is_removed(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="framepositie-scene-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        line = 250
+        _render_film(folder / "ref.png", 0, line)
+        scene = folder / "scene.png"
+        _render_film(scene, 0, line)
+        image = Image.open(scene)
+        pixels = image.load()
+        for y in range(50, line - 40):
+            for x in range(50, 170):
+                pixels[x, y] = 210 if (x + y) % 5 else 60
+        image.save(scene)
+        _render_film(folder / "balk.png", 80, line)
+        summary = run_scan(folder, folder / "uit", "ref.png", line, 50, 30, move=True)
+        by_name = {item.name: item for item in summary.decisions}
+        self.assertEqual(by_name["scene.png"].action, "keep")
+        self.assertIn("perforaties", by_name["scene.png"].detail)
+        self.assertEqual(by_name["balk.png"].action, "move")
+        self.assertIn("beeldovergang", by_name["balk.png"].detail)
+        self.assertTrue(scene.exists())
+        self.assertFalse((folder / "balk.png").exists())
+
     def test_perforations_keep_a_scene_change_and_remove_a_jumped_scan(self) -> None:
         folder = Path(tempfile.mkdtemp(prefix="framepositie-perf-"))
         self.addCleanup(shutil.rmtree, folder, True)
@@ -281,11 +304,12 @@ class ImageScanTests(unittest.TestCase):
         _render_film(folder / "sprong.png", 80, line, hole_shift=80)
         summary = run_scan(folder, folder / "uit", "ref.png", line, 50, 30, move=True)
         by_name = {item.name: item for item in summary.decisions}
-        self.assertEqual(by_name["overgang.png"].action, "keep")
+        self.assertEqual(by_name["overgang.png"].action, "move")
         self.assertIn("beeldovergang", by_name["overgang.png"].detail)
         self.assertEqual(by_name["sprong.png"].action, "move")
+        self.assertIn("perforaties", by_name["sprong.png"].detail)
         self.assertGreaterEqual(abs(by_name["sprong.png"].shift), 66)
-        self.assertTrue((folder / "overgang.png").exists())
+        self.assertFalse((folder / "overgang.png").exists())
         self.assertFalse((folder / "sprong.png").exists())
 
     def test_top_edge_keeps_a_false_frame_line_and_removes_a_real_jump(self) -> None:
@@ -300,11 +324,11 @@ class ImageScanTests(unittest.TestCase):
             folder, folder / "uit", "ref.png", bottom, 40, 30, move=True, top_line_y=top
         )
         by_name = {item.name: item for item in summary.decisions}
-        self.assertEqual(by_name["vals.png"].action, "keep")
-        self.assertIn("bovenrand", by_name["vals.png"].detail)
+        self.assertEqual(by_name["vals.png"].action, "move")
+        self.assertIn("beeldovergang", by_name["vals.png"].detail)
         self.assertEqual(by_name["echt.png"].action, "move")
         self.assertEqual(by_name["sliver.png"].action, "keep")
-        self.assertTrue((folder / "vals.png").exists())
+        self.assertFalse((folder / "vals.png").exists())
         self.assertFalse((folder / "echt.png").exists())
         self.assertTrue((folder / "sliver.png").exists())
         report = (folder / "uit" / "framepositie-rapport.txt").read_text(encoding="utf-8")

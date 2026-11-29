@@ -14,6 +14,7 @@ from framepositie_core.detect import (
     classify_shift,
     clamp_search_radius,
     clamp_sensitivity,
+    match_frame_bar,
     match_perforation_shift,
     match_vertical_shift,
     min_correlation_for,
@@ -361,22 +362,40 @@ def _judge_frame(
         candidate.perforations,
         search_radius,
     )
-    if perf_shift is not None and perf_correlation >= PERF_MIN_CORRELATION:
-        action = classify_shift(perf_shift, perf_correlation, tolerance, PERF_MIN_CORRELATION)
-        frame_shift, _frame_correlation, _on_edge = _measure(
-            reference_profile, candidate.profile, line_y, search_radius, sensitivity
-        )
-        frame_note = "" if frame_shift is None else f", framelijn {int(frame_shift):+d} px"
-        if action == "keep" and frame_shift is not None and abs(int(frame_shift)) > int(tolerance):
-            detail = f"perforaties {int(perf_shift):+d} px, beeldovergang niet gevolgd{frame_note}"
-        else:
-            detail = f"perforaties {int(perf_shift):+d} px{frame_note}"
+    bar_shift = match_frame_bar(
+        reference_profile, candidate.profile, line_y, search_radius
+    )
+    perf_clear = perf_shift is not None and perf_correlation >= PERF_MIN_CORRELATION
+    # The holes are the film position. A shift past the allowance is removed
+    # before the picture is considered.
+    if perf_clear and abs(int(perf_shift)) > int(tolerance):
+        bar_note = "" if bar_shift is None else f", beeldovergang {int(bar_shift):+d} px"
         return FrameDecision(
             name=path.name,
-            action=action,
-            shift=perf_shift,
+            action="move",
+            shift=int(perf_shift),
             correlation=perf_correlation,
-            detail=detail,
+            detail=f"perforaties {int(perf_shift):+d} px{bar_note}",
+        )
+    # The frame bar is the second measurement. It catches a bad scan whose
+    # holes stayed inside the allowance, and it ignores a scene change.
+    if bar_shift is not None and abs(int(bar_shift)) > int(tolerance):
+        perf_note = "" if not perf_clear else f", perforaties {int(perf_shift):+d} px"
+        return FrameDecision(
+            name=path.name,
+            action="move",
+            shift=int(bar_shift),
+            correlation=1.0,
+            detail=f"beeldovergang {int(bar_shift):+d} px{perf_note}",
+        )
+    if perf_clear:
+        bar_note = "" if bar_shift is None else f", beeldovergang {int(bar_shift):+d} px"
+        return FrameDecision(
+            name=path.name,
+            action="keep",
+            shift=int(perf_shift),
+            correlation=perf_correlation,
+            detail=f"perforaties {int(perf_shift):+d} px{bar_note}",
         )
     frame_shift, correlation, _on_edge = _measure(
         reference_profile, candidate.profile, line_y, search_radius, sensitivity
@@ -614,7 +633,8 @@ def _write_report(
         f"Zoekbereik: {search_radius} px",
         "De zoekafstand wordt verbreed tot de framelijn een top heeft.",
         "Wegfilteren gebeurt alleen boven de toegestane afwijking.",
-        "Perforaties bepalen de positie als de gaten duidelijk zijn.",
+        "Perforaties zijn de primaire meting.",
+        "De beeldovergang is de tweede meting.",
         f"Gevoeligheid: {sensitivity}",
         "",
     ])
@@ -639,7 +659,8 @@ def _write_batch_report(destination: Path, summary: ScanSummary) -> Path:
         "Elke range gebruikt zijn eigen instellingen.",
         "De zoekafstand wordt verbreed tot de framelijn een top heeft.",
         "Wegfilteren gebeurt alleen boven de toegestane afwijking.",
-        "Perforaties bepalen de positie als de gaten duidelijk zijn.",
+        "Perforaties zijn de primaire meting.",
+        "De beeldovergang is de tweede meting.",
         "",
     ]
     current = None

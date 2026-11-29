@@ -1,6 +1,6 @@
 # Framepositie
 
-Testrelease **0.1.12**. Onafhankelijk programma om fout gepositioneerde filmframes uit een map te halen. Het gebruikt geen AEO-Light.
+Testrelease **0.1.13**. Onafhankelijk programma om fout gepositioneerde filmframes uit een map te halen. Het gebruikt geen AEO-Light.
 
 Je zet een horizontale lijn op de preview van een goed frame. Die lijn is de referentie, bijvoorbeeld op de framelijn. Per frame wordt gekeken hoe ver datzelfde beeldkenmerk verschoof. Een afwijking tot en met de tolerantie blijft liggen. Alles daarbuiten gaat naar een andere map.
 
@@ -41,7 +41,7 @@ Open het adres dat in de terminal verschijnt (standaard `http://127.0.0.1:8765`)
 
 1. Kies de map met de scans. In het keuzescherm staan de schijven (C:, D:, …) bovenaan, zodat je eerst de gewenste schijf kiest. Alleen bestanden in die map zelf tellen mee, geen submappen.
 2. Zet met **Gebruik dit frame als referentie** een goed gepositioneerd frame vast.
-3. Sleep de gouden lijn aan de ronde greep, op de framelijn van het referentieframe. Die pixelrij blijft staan als je door de frames bladert. Zonder ranges geldt ze voor elk frame in de map. Vul **Pixelafwijking** in. De gouden band tekent diezelfde afwijking: daarbinnen blijft een frame, daarbuiten — ook een sprong omhoog — gaat het frame weg. Zet daarna de blauwe **bovenrand** op de bovenkant van het framekader. Die legt de framehoogte vast. Bij een twijfelachtige framelijn beslist de bovenrand: een foutieve scan laat het stukje van het vorige frame boven het kader nagenoeg verdwijnen. Bij film met een zwart kader bepalen de perforaties de positie. Een beeldovergang laat het gat liggen, een foute scan verschuift het. Map, beide lijnen, pixelafwijking, referentieframe, gevoeligheid en ranges blijven bewaard onder `.framepositie/settings.json`.
+3. Sleep de gouden lijn aan de ronde greep, op de framelijn van het referentieframe. Die pixelrij blijft staan als je door de frames bladert. Zonder ranges geldt ze voor elk frame in de map. Vul **Pixelafwijking** in. De gouden band tekent diezelfde afwijking: daarbinnen blijft een frame, daarbuiten — ook een sprong omhoog — gaat het frame weg. Zet daarna de blauwe **bovenrand** op de bovenkant van het framekader. Die legt de framehoogte vast. Bij een twijfelachtige framelijn beslist de bovenrand: een foutieve scan laat het stukje van het vorige frame boven het kader nagenoeg verdwijnen. De perforaties zijn de eerste meting. De donkere lijn tussen twee frames, de beeldovergang, is de tweede meting: die haalt een foute scan weg ook als het gat binnen de pixelafwijking bleef. Een scène die wisselt en waarvan gat en lijn blijven liggen, blijft. Map, beide lijnen, pixelafwijking, referentieframe, gevoeligheid en ranges blijven bewaard onder `.framepositie/settings.json`.
 4. Zet **Gevoeligheid** naar weinig contrast bij een fletse scan, en naar hoog contrast als de framelijn een scherpe overgang is.
 5. Typ een **startframe** en gebruik **Omhoog** of **Omlaag** om te bladeren. De referentielijn blijft op dezelfde pixelrij.
 6. Kies de bestemmingsmap. Standaard is dat `fout-gepositioneerd` in de bronmap. Vink **Vaste map voor verwijderde frames** aan als elke volgende map naar dezelfde plek moet gaan.

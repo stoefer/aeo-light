@@ -417,6 +417,68 @@ def _refine_shift(
     return best_shift
 
 
+def _dark_bar(profile: Sequence[float], center: int, radius: int) -> tuple[int | None, float]:
+    """Center of the dark frame bar nearest the reference line.
+
+    The bar is the dark run between two pictures. Its depth is how far it
+    sits below the picture in the same window.
+    """
+    if len(profile) < 16:
+        return None, 0.0
+    start = max(0, int(center) - int(radius))
+    end = min(len(profile), int(center) + int(radius) + 1)
+    window = list(profile[start:end])
+    if len(window) < 8:
+        return None, 0.0
+    ordered = sorted(window)
+    median = ordered[len(ordered) // 2]
+    floor = min(window)
+    level = median - max(0.04, (median - floor) * 0.45)
+    runs: list[tuple[int, int]] = []
+    run_start: int | None = None
+    for index, value in enumerate(window):
+        if value <= level and run_start is None:
+            run_start = index
+        elif value > level and run_start is not None:
+            runs.append((run_start, index - 1))
+            run_start = None
+    if run_start is not None:
+        runs.append((run_start, len(window) - 1))
+    runs = [(first, last) for first, last in runs if 2 <= (last - first + 1) <= 80]
+    if not runs:
+        return None, 0.0
+
+    def rank(run: tuple[int, int]) -> tuple[float, int]:
+        first, last = run
+        mean = sum(window[first:last + 1]) / (last - first + 1)
+        middle = start + (first + last) // 2
+        return (mean, abs(middle - int(center)))
+
+    first, last = min(runs, key=rank)
+    mean = sum(window[first:last + 1]) / (last - first + 1)
+    return start + (first + last) // 2, median - mean
+
+
+def match_frame_bar(
+        reference: Sequence[float],
+        candidate: Sequence[float],
+        line_y: int,
+        search_radius: int,
+) -> int | None:
+    """How far the dark bar between two frames moved.
+
+    This is the beeldovergang. It is independent of the picture above it,
+    so a scene change does not move it and a bad scan does.
+    """
+    reference_row, reference_score = _dark_bar(reference, line_y, 80)
+    if reference_row is None or reference_score < 0.04:
+        return None
+    candidate_row, candidate_score = _dark_bar(candidate, line_y, search_radius)
+    if candidate_row is None or candidate_score < max(0.03, reference_score * 0.45):
+        return None
+    return int(candidate_row) - int(reference_row)
+
+
 def resolve_shift(
         bottom_shift: int | None,
         top_shift: int | None,
