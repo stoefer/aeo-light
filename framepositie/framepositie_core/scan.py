@@ -15,6 +15,7 @@ from framepositie_core.detect import (
     clamp_sensitivity,
     match_vertical_shift,
     min_correlation_for,
+    resolve_shift,
 )
 from framepositie_core.images import FRAME_EXTENSIONS, load_profile
 
@@ -118,6 +119,7 @@ def run_scan(
     last: int | None = None,
     frames: Sequence[Path] | None = None,
     write_report: bool = True,
+    top_line_y: int | None = None,
 ) -> ScanSummary:
     ordered = list(frames) if frames is not None else list_frames(folder)
     summary = ScanSummary(
@@ -154,6 +156,7 @@ def run_scan(
 
     line = min(max(int(line_y), 0), len(reference.profile) - 1)
     height = len(reference.profile)
+    top_line = _optional_line(top_line_y, height, line)
     radius = clamp_search_radius(max(int(search_radius), height // 3), tolerance, height)
     contrast = clamp_sensitivity(sensitivity)
     destination_dir = assert_destination_ok(folder, destination) if move else destination
@@ -185,6 +188,7 @@ def run_scan(
             tolerance,
             contrast,
             is_reference=path == reference_path,
+            top_line_y=top_line,
         )
         decision.range_label = range_label
         if decision.action == "move":
@@ -209,7 +213,7 @@ def run_scan(
 
     if write_report and move and summary.moved > 0:
         summary.report = str(
-            _write_report(destination_dir, summary, line, tolerance, radius, contrast)
+            _write_report(destination_dir, summary, line, tolerance, radius, contrast, top_line)
         )
         summary.destination = str(destination_dir)
     return summary
@@ -271,6 +275,7 @@ def run_batch(
             spec["searchRadius"],
             spec["sensitivity"],
             move=move,
+            top_line_y=spec["topLineY"],
             progress=on_progress,
             cancel=cancel,
             first=spec["fromFrame"],
@@ -292,6 +297,32 @@ def run_batch(
     return combined
 
 
+def _optional_line(top_line_y: int | None, height: int, frame_line: int) -> int | None:
+    if top_line_y is None:
+        return None
+    top = min(max(int(top_line_y), 0), height - 1)
+    if abs(top - frame_line) < 8:
+        return None
+    return top
+
+
+def _top_radius(frame_line: int, top_line: int, tolerance: int) -> int:
+    """Keep the top edge local so it cannot lock onto the frame line."""
+    gap = abs(int(frame_line) - int(top_line))
+    return min(220, max(int(tolerance) * 3, 80, gap // 5))
+
+
+def _measure(reference_profile, candidate_profile, line_y, search_radius, sensitivity, follow=True):
+    return match_vertical_shift(
+        reference_profile,
+        candidate_profile,
+        line_y,
+        search_radius,
+        sensitivity=sensitivity,
+        follow=follow,
+    )
+
+
 def _judge_frame(
     path: Path,
     reference_profile: Sequence[float],
@@ -300,6 +331,7 @@ def _judge_frame(
     tolerance: int,
     sensitivity: int,
     is_reference: bool,
+    top_line_y: int | None = None,
 ) -> FrameDecision:
     if is_reference:
         return FrameDecision(
@@ -320,18 +352,47 @@ def _judge_frame(
             detail=str(error),
         )
     floor = min_correlation_for(sensitivity)
-    shift, correlation, _on_edge = match_vertical_shift(
-        reference_profile,
-        candidate.profile,
-        line_y,
-        search_radius,
-        sensitivity=sensitivity,
+    frame_shift, correlation, _on_edge = _measure(
+        reference_profile, candidate.profile, line_y, search_radius, sensitivity
     )
+    top_shift = None
+    top_correlation = 0.0
+    source = "framelijn"
+    top_usable = False
+    shift = frame_shift
+    if top_line_y is not None:
+        top_limit = _top_radius(line_y, top_line_y, tolerance)
+        top_shift, top_correlation, top_edge = _measure(
+            reference_profile,
+            candidate.profile,
+            top_line_y,
+            top_limit,
+            sensitivity,
+            follow=False,
+        )
+        # A match on the image border can be a real zero shift. A match parked
+        # on the search limit is the feature leaving the window, not a position.
+        parked = top_edge and top_shift is not None and abs(int(top_shift)) >= top_limit - 1
+        top_usable = top_shift is not None and top_correlation >= floor and not parked
+        frame_usable = frame_shift is not None and correlation >= floor
+        if top_usable and frame_usable:
+            shift, source = resolve_shift(frame_shift, top_shift, tolerance)
+            correlation = top_correlation if source == "bovenrand" else correlation
+        elif top_usable:
+            shift, correlation, source = top_shift, top_correlation, "bovenrand"
     action = classify_shift(shift, correlation, tolerance, floor)
     if action == "unreadable":
         detail = "geen meting mogelijk binnen het zoekbereik"
     elif action == "move" and (correlation < floor or shift is None):
         detail = f"lage overeenkomst ({correlation:.2f})"
+    elif action == "move" and top_line_y is not None and not top_usable and shift is not None:
+        detail = f"afwijking {int(shift):+d} px, bovenrand niet op zijn plaats"
+    elif source == "bovenrand" and top_shift is not None:
+        frame_note = "" if frame_shift is None else f", framelijn {int(frame_shift):+d} px"
+        if action == "keep":
+            detail = f"bovenrand {int(top_shift):+d} px bevestigt de scan{frame_note}"
+        else:
+            detail = f"bovenrand {int(top_shift):+d} px{frame_note}"
     else:
         detail = f"afwijking {int(shift):+d} px"
     return FrameDecision(
@@ -372,15 +433,25 @@ def _range_spec(item: object, count: int) -> dict[str, object]:
         raise ScanError("Een range heeft geen referentieframe.")
     if tolerance < 0 or search_radius < 0 or line_y < 0:
         raise ScanError("Een range heeft een ongeldige instelling.")
+    top_line = _optional_top_line(item.get("topLineY", None))
     return {
         "fromFrame": first,
         "toFrame": last,
         "referenceName": reference,
         "lineY": line_y,
+        "topLineY": top_line,
         "tolerance": tolerance,
         "searchRadius": search_radius,
         "sensitivity": clamp_sensitivity(sensitivity),
     }
+
+
+def _optional_top_line(value: object) -> int | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ScanError("Een range heeft een ongeldige bovenrand.")
+    return value
 
 
 def _copy_summary(summary: ScanSummary) -> ScanSummary:
@@ -496,6 +567,7 @@ def _write_report(
     tolerance: int,
     search_radius: int,
     sensitivity: int = DEFAULT_SENSITIVITY,
+    top_line_y: int | None = None,
 ) -> Path:
     lines = [
         f"Gevonden startframes: {summary.start_frames}",
@@ -505,6 +577,12 @@ def _write_report(
         f"Niet leesbaar: {summary.unreadable}",
         f"Verplaatsen mislukt: {summary.move_failed}",
         f"Referentielijn: {line_y} px",
+    ]
+    if top_line_y is not None:
+        lines.append(f"Bovenrand: {top_line_y} px")
+        lines.append(f"Framehoogte: {abs(line_y - top_line_y)} px")
+        lines.append("Bij twijfel beslist de bovenrand.")
+    lines.extend([
         f"Wegfilteren boven: {tolerance} px",
         f"Tolerantie: {tolerance} px",
         f"Zoekbereik: {search_radius} px",
@@ -512,7 +590,7 @@ def _write_report(
         "Wegfilteren gebeurt alleen boven de toegestane afwijking.",
         f"Gevoeligheid: {sensitivity}",
         "",
-    ]
+    ])
     for decision in summary.decisions:
         if decision.action == "keep":
             continue

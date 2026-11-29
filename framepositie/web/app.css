@@ -6,6 +6,7 @@
   --ink: #f6f1e7;
   --muted: #b7ad9e;
   --line: #f0c56a;
+  --top: #8eb7d6;
   --band: rgba(240, 197, 106, 0.22);
   --ok: #9cbe8c;
   --bad: #e08a72;
@@ -156,6 +157,15 @@ input[type="range"] {
   background: var(--line);
   box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.45);
   pointer-events: none;
+}
+
+.top-line::before { background: var(--top); }
+
+.top-line .grip { background: var(--top); }
+
+.top-line #topLabel {
+  color: #10202c;
+  background: var(--top);
 }
 
 .line #lineLabel {

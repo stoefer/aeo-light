@@ -31,6 +31,7 @@ def settings_path() -> Path:
 def default_settings() -> dict[str, object]:
     return {
         "lineY": None,
+        "topLineY": None,
         "fixedFolder": False,
         "fixedDestination": "",
         "sourcePath": "",
@@ -68,6 +69,13 @@ def clean_ranges(value: object) -> list[dict[str, object]]:
             numbers[key] = raw
         if not valid or numbers["fromFrame"] > numbers["toFrame"]:
             continue
+        raw_top = item.get("topLineY", None)
+        if raw_top is None:
+            top_line = None
+        elif isinstance(raw_top, bool) or not isinstance(raw_top, int) or not 0 <= raw_top <= 200_000:
+            continue
+        else:
+            top_line = raw_top
         folder = item.get("folder", "")
         reference = item.get("referenceName", "")
         identity = item.get("id", "")
@@ -83,6 +91,7 @@ def clean_ranges(value: object) -> list[dict[str, object]]:
                 "toFrame": numbers["toFrame"],
                 "referenceName": reference.strip(),
                 "lineY": numbers["lineY"],
+                "topLineY": top_line,
                 "tolerance": numbers["tolerance"],
                 "searchRadius": numbers["searchRadius"],
                 "sensitivity": numbers["sensitivity"],
@@ -104,6 +113,9 @@ def load_settings() -> dict[str, object]:
     line = data.get("lineY")
     if isinstance(line, int) and not isinstance(line, bool) and 0 <= line <= 200_000:
         settings["lineY"] = line
+    top = data.get("topLineY")
+    if isinstance(top, int) and not isinstance(top, bool) and 0 <= top <= 200_000:
+        settings["topLineY"] = top
     settings["fixedFolder"] = bool(data.get("fixedFolder"))
     destination = data.get("fixedDestination")
     if isinstance(destination, str) and "\x00" not in destination and len(destination) <= 1024:
@@ -148,6 +160,14 @@ def update_settings(body: dict[str, object]) -> dict[str, object]:
             raise ValueError("Lijnpositie is geen geldig aantal pixels.")
         else:
             settings["lineY"] = value
+    if "topLineY" in body:
+        value = body["topLineY"]
+        if value is None:
+            settings["topLineY"] = None
+        elif isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 200_000:
+            raise ValueError("Bovenrand is geen geldig aantal pixels.")
+        else:
+            settings["topLineY"] = value
     if "fixedFolder" in body:
         settings["fixedFolder"] = bool(body["fixedFolder"])
     if "fixedDestination" in body:
@@ -480,6 +500,8 @@ class Handler(BaseHTTPRequestHandler):
             raise ScanError("Kies een referentieframe.")
         try:
             line_y = int(body.get("lineY", 0))
+            raw_top = body.get("topLineY", None)
+            top_line_y = None if raw_top is None or raw_top == "" else int(raw_top)
             tolerance = int(body.get("tolerance", 8))
             search_radius = int(body.get("searchRadius", 200))
             raw_sensitivity = body.get("sensitivity", 50)
@@ -517,6 +539,7 @@ class Handler(BaseHTTPRequestHandler):
                     search_radius,
                     sensitivity,
                     move=move,
+                    top_line_y=top_line_y,
                     progress=progress,
                     cancel=cancel_event.is_set,
                 )

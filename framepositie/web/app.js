@@ -4,6 +4,7 @@ const state = {
   width: 0,
   height: 0,
   lineY: 0,
+  topLineY: null,
   referenceName: "",
   decisions: new Map(),
   destAuto: true,
@@ -11,8 +12,10 @@ const state = {
   browsePath: "",
   browseParent: null,
   dragging: false,
+  dragTarget: "frame",
   previewToken: 0,
   lineTouched: false,
+  topTouched: false,
   settingsReady: false,
   ranges: [],
   editingId: null,
@@ -23,6 +26,8 @@ const viewer = document.querySelector("#viewer");
 const band = document.querySelector("#band");
 const line = document.querySelector("#line");
 const lineLabel = document.querySelector("#lineLabel");
+const topLine = document.querySelector("#topLine");
+const topLabel = document.querySelector("#topLabel");
 const empty = document.querySelector("#empty");
 const frameSlider = document.querySelector("#frameSlider");
 const frameMeta = document.querySelector("#frameMeta");
@@ -30,6 +35,8 @@ const frameVerdict = document.querySelector("#frameVerdict");
 const sourcePath = document.querySelector("#sourcePath");
 const destPath = document.querySelector("#destPath");
 const lineInput = document.querySelector("#lineY");
+const topInput = document.querySelector("#topLineY");
+const placeTop = document.querySelector("#placeTop");
 const toleranceInput = document.querySelector("#tolerance");
 const cutoff = document.querySelector("#cutoff");
 const sensitivityInput = document.querySelector("#sensitivity");
@@ -100,6 +107,7 @@ function placeGuides() {
   if (!state.height || frame.hidden || !frame.clientHeight) {
     band.hidden = true;
     line.hidden = true;
+    topLine.hidden = true;
     return;
   }
   const scale = frame.clientHeight / state.height;
@@ -112,6 +120,14 @@ function placeGuides() {
   band.hidden = false;
   band.style.top = `${y - tolerance}px`;
   band.style.height = `${tolerance * 2}px`;
+  if (state.topLineY == null) {
+    topLine.hidden = true;
+    return;
+  }
+  const top = Math.min(Math.max(state.topLineY, 0), state.height - 1);
+  topLine.hidden = false;
+  topLine.style.top = `${top * scale}px`;
+  topLabel.textContent = `bovenrand ${top} px`;
 }
 
 function allowancePixels() {
@@ -120,12 +136,19 @@ function allowancePixels() {
 
 function updateCutoff() {
   const allowance = allowancePixels();
-  cutoff.textContent = `Wegfilteren boven ${allowance} px. De gouden band rond de lijn is diezelfde afwijking.`;
+  if (state.topLineY == null) {
+    cutoff.textContent = `Wegfilteren boven ${allowance} px. De gouden band rond de lijn is diezelfde afwijking.`;
+    return;
+  }
+  const top = state.height ? Math.min(Math.max(state.topLineY, 0), state.height - 1) : state.topLineY;
+  const frameHeight = Math.abs(visibleLine() - top);
+  cutoff.textContent = `Wegfilteren boven ${allowance} px. Framehoogte ${frameHeight} px. Bij twijfel beslist de bovenrand.`;
 }
 
 function settingsPayload() {
   return {
     lineY: state.lineTouched ? state.lineY : null,
+    topLineY: state.topTouched ? state.topLineY : undefined,
     fixedFolder: fixedFolder.checked,
     fixedDestination: destPath.value.trim(),
     destination: destPath.value.trim(),
@@ -161,6 +184,32 @@ function setLine(y, persist = true) {
   const value = Math.max(0, Math.round(Number(y) || 0));
   state.lineY = state.height ? Math.min(state.height - 1, value) : value;
   lineInput.value = String(visibleLine());
+  placeGuides();
+  if (persist) scheduleSave();
+}
+
+function refreshTopControls() {
+  const placed = state.topLineY != null;
+  topInput.disabled = !placed;
+  placeTop.disabled = !state.height;
+  placeTop.textContent = placed ? "Wissen" : "Plaatsen";
+  if (placed) topInput.value = String(state.topLineY);
+  else topInput.value = "";
+}
+
+function setTopLine(y, persist = true) {
+  state.topTouched = true;
+  const value = Math.max(0, Math.round(Number(y) || 0));
+  state.topLineY = state.height ? Math.min(state.height - 1, value) : value;
+  refreshTopControls();
+  placeGuides();
+  if (persist) scheduleSave();
+}
+
+function clearTopLine(persist = true) {
+  state.topTouched = true;
+  state.topLineY = null;
+  refreshTopControls();
   placeGuides();
   if (persist) scheduleSave();
 }
@@ -207,6 +256,8 @@ async function showFrame(index) {
   state.height = Number(response.headers.get("X-Height")) || 0;
   lineInput.max = String(Math.max(0, state.height - 1));
   lineInput.disabled = false;
+  topInput.max = String(Math.max(0, state.height - 1));
+  refreshTopControls();
   if (!state.lineTouched && state.lineY == null) state.lineY = Math.round(state.height * 0.4);
   lineInput.value = String(visibleLine());
   const blob = await response.blob();
@@ -400,6 +451,7 @@ async function startScan(skipConfirm) {
       body: JSON.stringify({
         referenceName: item.name,
         lineY: state.lineY,
+        topLineY: state.topLineY,
         tolerance: Number(toleranceInput.value),
         sensitivity: Number(sensitivityInput.value),
         destination,
@@ -457,6 +509,9 @@ async function loadDemo(thenScan) {
   state.destAuto = true;
   state.lineTouched = true;
   state.lineY = data.lineY;
+  state.topLineY = null;
+  state.topTouched = false;
+  refreshTopControls();
   applyFolder(data, true);
   toleranceInput.value = String(data.tolerance);
   state.referenceName = data.referenceName;
@@ -469,16 +524,28 @@ async function loadDemo(thenScan) {
   }
 }
 
-function eventLine(event) {
+function imageRow(event) {
   const rect = frame.getBoundingClientRect();
-  if (!rect.height || !state.height) return;
+  if (!rect.height || !state.height) return null;
   const ratio = (event.clientY - rect.top) / rect.height;
-  setLine(Math.round(ratio * state.height));
+  return Math.round(ratio * state.height);
+}
+
+function eventLine(event) {
+  const row = imageRow(event);
+  if (row == null) return;
+  if (state.dragTarget === "top") setTopLine(row);
+  else setLine(row);
 }
 
 viewer.addEventListener("pointerdown", (event) => {
   if (frame.hidden || event.button > 0) return;
   event.preventDefault();
+  const row = imageRow(event);
+  state.dragTarget = "frame";
+  if (state.topLineY != null && row != null && Math.abs(row - state.topLineY) < Math.abs(row - state.lineY)) {
+    state.dragTarget = "top";
+  }
   state.dragging = true;
   viewer.setPointerCapture(event.pointerId);
   eventLine(event);
@@ -502,6 +569,14 @@ function updateSensitivityLabel() {
 }
 
 lineInput.addEventListener("input", () => setLine(Number(lineInput.value)));
+topInput.addEventListener("input", () => setTopLine(Number(topInput.value)));
+placeTop.addEventListener("click", () => {
+  if (state.topLineY != null) {
+    clearTopLine();
+    return;
+  }
+  setTopLine(Math.round((state.height || 200) * 0.05));
+});
 toleranceInput.addEventListener("input", () => {
   placeGuides();
   scheduleSave();
@@ -646,6 +721,7 @@ function currentRangeSettings() {
     toFrame,
     referenceName: state.referenceName,
     lineY: state.lineY,
+    topLineY: state.topLineY,
     tolerance: allowancePixels(),
     searchRadius: 0,
     sensitivity: Math.max(0, Math.min(100, Math.round(Number(sensitivityInput.value) || 0))),
@@ -665,6 +741,8 @@ function loadRange(id) {
   state.referenceName = range.referenceName;
   updateReferenceLabel();
   setLine(range.lineY);
+  if (typeof range.topLineY === "number") setTopLine(range.topLineY);
+  else clearTopLine();
   saveRangeButton.textContent = "Range bijwerken";
   renderRanges();
   showFrame(range.fromFrame - 1);
@@ -833,6 +911,11 @@ api("/api/settings").then((data) => {
     state.lineTouched = true;
     lineInput.value = String(data.lineY);
     lineInput.disabled = false;
+  }
+  if (typeof data.topLineY === "number") {
+    state.topLineY = data.topLineY;
+    state.topTouched = true;
+    topInput.value = String(data.topLineY);
   }
   if (typeof data.tolerance === "number") toleranceInput.value = String(data.tolerance);
   if (typeof data.sensitivity === "number") {

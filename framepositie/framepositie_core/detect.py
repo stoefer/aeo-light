@@ -122,6 +122,7 @@ def match_vertical_shift(
         template_half: int | None = None,
         tie_margin: float = TIE_MARGIN,
         sensitivity: int = DEFAULT_SENSITIVITY,
+        follow: bool = True,
 ) -> tuple[int | None, float, bool]:
     """Find how far the reference feature moved in the candidate profile.
 
@@ -155,7 +156,7 @@ def match_vertical_shift(
     # for the frame line, but keep a strong peak so a second frame line in
     # the same scan does not take over.
     reach = min(len(candidate) - 1, max(radius, len(reference) // 3))
-    if reach > radius and (on_edge or best_correlation < 0.85):
+    if follow and reach > radius and (on_edge or best_correlation < 0.85):
         wide_shift, wide_correlation, wide_edge = _best_shift(
             template, candidate, start, end, -reach, reach, tie_margin
         )
@@ -163,7 +164,7 @@ def match_vertical_shift(
             wide_shift, wide_correlation, best_shift, best_correlation, tie_margin
         ):
             best_shift, best_correlation, on_edge = wide_shift, wide_correlation, wide_edge
-    if on_edge:
+    if follow and on_edge:
         best_shift, best_correlation, on_edge = _follow_past_edge(
             template,
             candidate,
@@ -344,6 +345,30 @@ def _prefer(
     if abs(correlation - best_correlation) <= tie_margin and abs(shift) < abs(best_shift):
         return True
     return False
+
+
+def resolve_shift(
+        bottom_shift: int | None,
+        top_shift: int | None,
+        tolerance: int,
+) -> tuple[int | None, str]:
+    """Pick the shift that decides, and which line it came from.
+
+    The frame line and the top edge normally move together. When they
+    disagree, the frame-line match has locked onto a nearby edge. The top
+    edge then decides: a real upward jump takes the previous-frame sliver
+    with it, a false match leaves that sliver in place.
+    """
+    if top_shift is None:
+        return bottom_shift, "framelijn"
+    if bottom_shift is None:
+        return int(top_shift), "bovenrand"
+    allowance = int(tolerance)
+    bottom_out = abs(int(bottom_shift)) > allowance
+    top_out = abs(int(top_shift)) > allowance
+    if bottom_out != top_out or abs(int(bottom_shift) - int(top_shift)) > allowance:
+        return int(top_shift), "bovenrand"
+    return int(bottom_shift), "framelijn"
 
 
 def classify_shift(

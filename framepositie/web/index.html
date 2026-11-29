@@ -9,7 +9,7 @@
 <body>
   <header class="top">
     <div>
-      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.10</span></p>
+      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.11</span></p>
       <h1>Framepositie</h1>
     </div>
     <p class="lede">Zet de lijn eenmaal op een goed frame. Die pixelrij blijft staan en is de referentie voor de hele map, of voor een bewaarde range. Een frame dat verder springt dan de pixelafwijking gaat weg.</p>
@@ -24,6 +24,10 @@
           <div id="line" class="line" hidden>
             <span id="lineGrip" class="grip" aria-hidden="true"></span>
             <span id="lineLabel">referentie</span>
+          </div>
+          <div id="topLine" class="line top-line" hidden>
+            <span class="grip" aria-hidden="true"></span>
+            <span id="topLabel">bovenrand</span>
           </div>
         </div>
         <p id="empty" class="empty">Open een map om het eerste frame te zien.</p>
@@ -79,6 +83,13 @@
       <label class="field">Referentielijn (px)
         <input id="lineY" type="number" min="0" value="0" disabled>
       </label>
+      <label class="field">Bovenrand (px)
+        <span class="row">
+          <input id="topLineY" type="number" min="0" value="" disabled>
+          <button type="button" id="placeTop" class="secondary" disabled>Plaatsen</button>
+        </span>
+      </label>
+      <p class="hint">Zet de blauwe lijn op de bovenrand van het framekader. Daarboven zit nog een stukje van het vorige frame. Bij een twijfelachtige framelijn beslist deze rand: is dat stukje nagenoeg weg, dan is de scan fout.</p>
       <label class="field">Pixelafwijking (px)
         <input id="tolerance" type="number" min="0" max="4000" value="8">
       </label>

@@ -24,10 +24,27 @@ from framepositie_core.detect import (
     match_vertical_shift,
     min_correlation_for,
     prepare_profile,
+    resolve_shift,
 )
 from framepositie_core.images import load_profile
 from framepositie_core.scan import ScanError, list_frames, restore_moved, run_batch, run_scan
 from framepositie_core.server import make_server, reset_state
+
+
+def _render_edges(path: Path, top_shift: int, bottom_shift: int) -> None:
+    """A thin top edge and a thicker frame line, each shifted on its own."""
+    width, height = 120, 420
+    image = Image.new("L", (width, height), 150)
+    pixels = image.load()
+    for y in range(91 + top_shift, 94 + top_shift):
+        if 0 <= y < height:
+            for x in range(width):
+                pixels[x, y] = 12
+    for y in range(360 + bottom_shift, 374 + bottom_shift):
+        if 0 <= y < height:
+            for x in range(width):
+                pixels[x, y] = 8
+    image.save(path)
 
 
 def _render_film(path: Path, shift: int, line_y: int) -> None:
@@ -138,6 +155,14 @@ class DetectTests(unittest.TestCase):
         self.assertFalse(on_edge)
         self.assertGreater(correlation, 0.9)
 
+    def test_top_edge_decides_when_the_frame_line_disagrees(self) -> None:
+        self.assertEqual(resolve_shift(-45, 0, 40), (0, "bovenrand"))
+        self.assertEqual(resolve_shift(-206, -160, 40), (-160, "bovenrand"))
+        self.assertEqual(resolve_shift(-8, -180, 40), (-180, "bovenrand"))
+        self.assertEqual(resolve_shift(-50, -50, 40), (-50, "framelijn"))
+        self.assertEqual(resolve_shift(10, 8, 40), (10, "framelijn"))
+        self.assertEqual(resolve_shift(-45, None, 40), (-45, "framelijn"))
+
     def test_equal_match_prefers_the_line(self) -> None:
         shift, _correlation, _on_edge = match_vertical_shift(self.reference, list(self.reference), 71, 30)
         self.assertEqual(shift, 0)
@@ -242,6 +267,29 @@ class ImageScanTests(unittest.TestCase):
         self.assertEqual(bad.shift, 70)
         self.assertFalse((folder / "IMG00539.png").exists())
         self.assertTrue((folder / "binnen.png").exists())
+
+    def test_top_edge_keeps_a_false_frame_line_and_removes_a_real_jump(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="framepositie-bovenrand-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        top, bottom = 91, 366
+        _render_edges(folder / "ref.png", 0, 0)
+        _render_edges(folder / "vals.png", 0, -50)
+        _render_edges(folder / "echt.png", -50, -50)
+        _render_edges(folder / "sliver.png", -60, 0)
+        summary = run_scan(
+            folder, folder / "uit", "ref.png", bottom, 40, 30, move=True, top_line_y=top
+        )
+        by_name = {item.name: item for item in summary.decisions}
+        self.assertEqual(by_name["vals.png"].action, "keep")
+        self.assertIn("bovenrand", by_name["vals.png"].detail)
+        self.assertEqual(by_name["echt.png"].action, "move")
+        self.assertEqual(by_name["sliver.png"].action, "move")
+        self.assertTrue((folder / "vals.png").exists())
+        self.assertFalse((folder / "echt.png").exists())
+        self.assertFalse((folder / "sliver.png").exists())
+        report = (folder / "uit" / "framepositie-rapport.txt").read_text(encoding="utf-8")
+        self.assertIn("Bovenrand: 91 px", report)
+        self.assertIn("Bij twijfel beslist de bovenrand.", report)
 
     def test_restore_puts_frames_back_and_deletes_the_report(self) -> None:
         demo = create_demo()
@@ -422,6 +470,7 @@ class ServerTests(unittest.TestCase):
         self.assertNotIn("zoekgebied", html)
         self.assertIn("Pixelafwijking", html)
         self.assertIn("De gouden band rond de lijn is diezelfde afwijking.", html)
+        self.assertIn("Bovenrand", html)
         self.assertIn("Wegfilteren boven", html)
         self.assertIn("Range toevoegen", html)
         self.assertIn("Batch uitvoeren", html)
@@ -461,6 +510,11 @@ class ServerTests(unittest.TestCase):
         self.assertFalse(full["moveFiles"])
         self.assertEqual(full["frameIndex"], 12)
         self.assertEqual(full["lineY"], 840)
+        placed = self._post("/api/settings", {"topLineY": 148})
+        self.assertEqual(placed["topLineY"], 148)
+        self.assertEqual(placed["lineY"], 840)
+        cleared = self._post("/api/settings", {"topLineY": None})
+        self.assertIsNone(cleared["topLineY"])
         stored = self._post(
             "/api/settings",
             {
