@@ -1,6 +1,6 @@
 # Framepositie
 
-Testrelease **0.1.0**. Onafhankelijk programma om fout gepositioneerde filmframes uit een map te halen. Het gebruikt geen AEO-Light.
+Testrelease **0.1.1**. Onafhankelijk programma om fout gepositioneerde filmframes uit een map te halen. Het gebruikt geen AEO-Light.
 
 Je zet een horizontale lijn op de preview van een goed frame. Die lijn is de referentie, bijvoorbeeld op de framelijn. Per frame wordt gekeken hoe ver datzelfde beeldkenmerk verschoof. Een afwijking tot en met de tolerantie blijft liggen. Alles daarbuiten gaat naar een andere map.
 
@@ -9,7 +9,25 @@ Na afloop zie je twee tellingen:
 - **Gevonden startframes** — het aantal frames dat bij de start in de map stond
 - **Verplaatste frames** — het aantal bestanden dat echt verplaatst is
 
-## Starten
+## Starten op Windows
+
+Een pad met een spatie moet tussen aanhalingstekens. `python3` is op Windows vaak alleen een alias van de Microsoft Store en vindt geen echte Python.
+
+```powershell
+cd "D:\DOWNLOADS\Video tools\framepositie"
+.\starten.bat
+```
+
+`starten.bat` zoekt de Python-launcher `py`, installeert Pillow en opent de preview. Ontbreekt Python, installeer die dan vanaf [python.org](https://www.python.org/downloads/) en zet **Add python.exe to PATH** aan. Daarna een nieuw PowerShell-venster openen en `starten.bat` opnieuw draaien.
+
+Zonder het bat-bestand:
+
+```powershell
+py -3 -m pip install -r requirements.txt
+py -3 framepositie.py
+```
+
+## Starten op macOS en Linux
 
 ```bash
 cd framepositie
