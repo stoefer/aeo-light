@@ -47,6 +47,7 @@ const progressBar = document.querySelector("#progressBar");
 const progressText = document.querySelector("#progressText");
 const scanButton = document.querySelector("#scan");
 const cancelButton = document.querySelector("#cancel");
+const restoreButton = document.querySelector("#restore");
 const doMove = document.querySelector("#doMove");
 const frameNumber = document.querySelector("#frameNumber");
 const frameUp = document.querySelector("#frameUp");
@@ -133,7 +134,7 @@ function searchPixels() {
 function updateCutoff() {
   const allowance = allowancePixels();
   const search = searchPixels();
-  let text = `Wegfilteren boven ${allowance} px. De zoekafstand van ${search} px haalt geen frames weg. Een meting op die rand blijft liggen.`;
+  let text = `Wegfilteren boven ${allowance} px. De zoekafstand van ${search} px wordt verbreed tot de framelijn een top heeft.`;
   if (search > allowance) {
     text += ` ${search} px is dus niet de grens.`;
   }
@@ -278,13 +279,13 @@ function applyFolder(data, keepLine) {
   renderRanges();
 }
 
-async function openFolder(path) {
+async function openFolder(path, keepLine) {
   const data = await api("/api/open", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ path }),
   });
-  applyFolder(data);
+  applyFolder(data, keepLine);
 }
 
 function renderMoved(files, moved) {
@@ -364,6 +365,7 @@ async function pollJob() {
 
 function finishRun() {
   scanButton.disabled = state.frames.length === 0;
+  restoreButton.disabled = false;
   cancelButton.hidden = true;
   document.querySelector("#openFolder").disabled = false;
   updateBatchButton();
@@ -397,6 +399,7 @@ async function startScan(skipConfirm) {
     if (!agreed) return;
   }
   scanButton.disabled = true;
+  restoreButton.disabled = true;
   cancelButton.hidden = false;
   document.querySelector("#openFolder").disabled = true;
   progressWrap.hidden = false;
@@ -420,6 +423,44 @@ async function startScan(skipConfirm) {
   } catch (error) {
     setStatus(error.message, true);
     finishRun();
+  }
+}
+
+async function restoreFrames() {
+  const source = sourcePath.value.trim();
+  const destination = destPath.value.trim();
+  if (!source || !destination) {
+    setStatus("Kies de bronmap en de bestemmingsmap.", true);
+    return;
+  }
+  if (source === destination) {
+    setStatus("De bestemmingsmap mag niet dezelfde map zijn als de bronmap.", true);
+    return;
+  }
+  const agreed = window.confirm(
+    `Frames uit\n${destination}\nterugzetten naar\n${source}\n\nHet rapport in de bestemmingsmap wordt verwijderd.`
+  );
+  if (!agreed) return;
+  restoreButton.disabled = true;
+  setStatus("Frames terugzetten…");
+  try {
+    const data = await api("/api/restore", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ source, destination }),
+    });
+    state.decisions = new Map();
+    renderMoved([], 0);
+    progressWrap.hidden = true;
+    progressBar.style.width = "0%";
+    progressText.textContent = "";
+    await openFolder(source, true);
+    movedCount.textContent = "0";
+    const blocked = data.blocked ? ` ${data.blocked} stonden al in de bronmap.` : "";
+    const report = data.reportRemoved ? " Het rapport is verwijderd." : "";
+    setStatus(`${data.restored} frames teruggezet.${blocked}${report}`);
+  } finally {
+    restoreButton.disabled = false;
   }
 }
 
@@ -539,6 +580,7 @@ cancelButton.addEventListener("click", async () => {
   await api("/api/cancel", { method: "POST" });
   setStatus("Stoppen na het huidige frame…");
 });
+restoreButton.addEventListener("click", () => restoreFrames().catch((error) => setStatus(error.message, true)));
 document.querySelector("#demo").addEventListener("click", () => loadDemo(false).catch((error) => setStatus(error.message, true)));
 
 const rangeFrom = document.querySelector("#rangeFrom");
@@ -690,6 +732,7 @@ async function runBatch(skipConfirm) {
     if (!agreed) return;
   }
   scanButton.disabled = true;
+  restoreButton.disabled = true;
   runBatchButton.disabled = true;
   cancelButton.hidden = false;
   document.querySelector("#openFolder").disabled = true;

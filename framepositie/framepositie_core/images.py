@@ -74,10 +74,28 @@ def preview_image(path: Path, max_edge: int = 1400) -> tuple[Image.Image, int, i
         return preview.copy(), original_width, original_height
 
 
+def _profile_columns(width: int, sample_columns: int) -> list[int]:
+    """Columns through the picture, leaving the perforation bands out.
+
+    Sprocket holes sit on the left and right and barely move. Counting them
+    in the profile pulls the measurement toward zero and hides a real shift
+    of the frame line.
+    """
+    if width <= 1:
+        return [0]
+    margin = max(0, int(width * 0.22))
+    if width - 2 * margin < 8:
+        margin = 0
+    start = margin
+    end = max(start + 1, width - margin)
+    step = max(1, (end - start) // max(1, sample_columns))
+    columns = list(range(start, end, step))
+    return columns or [width // 2]
+
+
 def _profile_from_luma(gray: Image.Image, sample_columns: int) -> list[float]:
     width, height = gray.size
-    step = max(1, width // max(1, sample_columns))
-    columns = list(range(0, width, step))
+    columns = _profile_columns(width, sample_columns)
     if not columns:
         raise ValueError("Beeld heeft geen pixels.")
     pixels = gray.tobytes()
@@ -157,8 +175,7 @@ def _load_dpx_profile(path: Path, sample_columns: int) -> FrameData:
     with path.open("rb") as handle:
         info = read_dpx_info(handle.read(2048))
         stride = row_stride_bytes(info)
-        step = max(1, info.width // max(1, sample_columns))
-        columns = list(range(0, info.width, step))
+        columns = _profile_columns(info.width, sample_columns)
         handle.seek(info.offset)
         profile = [0.0] * info.height
         scale = 1.0 / len(columns)

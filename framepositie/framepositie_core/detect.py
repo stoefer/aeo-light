@@ -125,55 +125,208 @@ def match_vertical_shift(
 ) -> tuple[int | None, float, bool]:
     """Find how far the reference feature moved in the candidate profile.
 
-    Returns ``(shift, correlation)``. ``shift`` is None when the template
-    does not fit inside the candidate at any allowed offset. A positive
-    shift means the feature sits lower than on the reference line.
+    Returns ``(shift, correlation, on_edge)``. ``shift`` is None when the
+    template does not fit. A positive shift means the feature sits lower
+    than on the reference line. The window follows the band under the line
+    (the frame line, or a bright spike). If the best match sits on the
+    search boundary, the search continues outward until the peak is passed,
+    so the reported shift is the real one.
     """
     if len(reference) == 0 or len(candidate) == 0:
-        return None, 0.0
+        return None, 0.0, False
+
+    height = len(reference)
+    line_y = min(max(int(reference_y), 0), height - 1)
+    start, end = _template_bounds(reference, line_y, template_half)
+    if end - start < 3:
+        return None, 0.0, False
     if clamp_sensitivity(sensitivity) != DEFAULT_SENSITIVITY:
         reference = prepare_profile(reference, sensitivity)
         candidate = prepare_profile(candidate, sensitivity)
 
-    height = len(reference)
-    line_y = min(max(int(reference_y), 0), height - 1)
-    half = default_template_half(height) if template_half is None else max(1, int(template_half))
-    start = line_y - half
-    end = line_y + half + 1
-    if start < 0:
-        end -= start
-        start = 0
-    if end > height:
-        start -= end - height
-        end = height
-    start = max(0, start)
-    if end - start < 3:
-        return None, 0.0
-
     template = list(reference[start:end])
     radius = max(0, int(search_radius))
+    best_shift, best_correlation, on_edge = _best_shift(
+        template, candidate, start, end, -radius, radius, tie_margin
+    )
+    if best_shift is None:
+        return None, 0.0, False
+    # A weak peak inside a short search is often the wrong edge. Look further
+    # for the frame line, but keep a strong peak so a second frame line in
+    # the same scan does not take over.
+    reach = min(len(candidate) - 1, max(radius, len(reference) // 3))
+    if reach > radius and (on_edge or best_correlation < 0.85):
+        wide_shift, wide_correlation, wide_edge = _best_shift(
+            template, candidate, start, end, -reach, reach, tie_margin
+        )
+        if wide_shift is not None and _prefer(
+            wide_shift, wide_correlation, best_shift, best_correlation, tie_margin
+        ):
+            best_shift, best_correlation, on_edge = wide_shift, wide_correlation, wide_edge
+    if on_edge:
+        best_shift, best_correlation, on_edge = _follow_past_edge(
+            template,
+            candidate,
+            start,
+            end,
+            best_shift,
+            best_correlation,
+            radius,
+            tie_margin,
+        )
+    return best_shift, best_correlation, on_edge
+
+
+def _template_bounds(
+        profile: Sequence[float],
+        line_y: int,
+        template_half: int | None,
+) -> tuple[int, int]:
+    height = len(profile)
+    if template_half is not None:
+        half = max(1, int(template_half))
+        start = line_y - half
+        end = line_y + half + 1
+        if start < 0:
+            end -= start
+            start = 0
+        if end > height:
+            start -= end - height
+            end = height
+        return max(0, start), min(height, end)
+    return _feature_bounds(profile, line_y)
+
+
+def _feature_bounds(profile: Sequence[float], line_y: int) -> tuple[int, int]:
+    """Cover the dark or bright band that contains the reference line.
+
+    A frame line is a wide dark band. Taking that whole band, plus its
+    edges, keeps the match on the line instead of on a horizon in the picture.
+    """
+    height = len(profile)
+    line = min(max(int(line_y), 0), height - 1)
+    context = max(24, height // 8)
+    low = max(0, line - context)
+    high = min(height, line + context + 1)
+    window = sorted(profile[low:high])
+    median = window[len(window) // 2]
+    value = float(profile[line])
+    if abs(value - median) < 0.04:
+        return _edge_bounds(profile, line)
+    dark = value < median
+    midpoint = (value + median) / 2.0
+    start = line
+    while start > 0 and _same_side(float(profile[start - 1]), midpoint, dark):
+        start -= 1
+    end = line + 1
+    while end < height and _same_side(float(profile[end]), midpoint, dark):
+        end += 1
+    margin = max(6, (end - start) // 4)
+    return max(0, start - margin), min(height, end + margin)
+
+
+def _same_side(value: float, midpoint: float, dark: bool) -> bool:
+    return value < midpoint if dark else value > midpoint
+
+
+def _edge_bounds(profile: Sequence[float], line: int) -> tuple[int, int]:
+    height = len(profile)
+    best = line
+    best_score = -1.0
+    span = 12
+    first = max(1, line - span)
+    last = min(height - 1, line + span)
+    for index in range(first, last + 1):
+        score = abs(float(profile[index]) - float(profile[index - 1]))
+        if score > best_score:
+            best_score = score
+            best = index
+    return max(0, min(line, best) - 8), min(height, max(line, best) + 9)
+
+
+def _correlation_at(
+        template: Sequence[float],
+        candidate: Sequence[float],
+        start: int,
+        shift: int,
+) -> float | None:
+    candidate_start = start + shift
+    candidate_end = candidate_start + len(template)
+    if candidate_start < 0 or candidate_end > len(candidate):
+        return None
+    return normalized_cross_correlation(template, candidate[candidate_start:candidate_end])
+
+
+def _best_shift(
+        template: Sequence[float],
+        candidate: Sequence[float],
+        start: int,
+        end: int,
+        low: int,
+        high: int,
+        tie_margin: float,
+) -> tuple[int | None, float, bool]:
+    del end
     best_shift: int | None = None
     best_correlation = -2.0
     lowest: int | None = None
     highest: int | None = None
-    for shift in range(-radius, radius + 1):
-        candidate_start = start + shift
-        candidate_end = end + shift
-        if candidate_start < 0 or candidate_end > len(candidate):
+    for shift in range(low, high + 1):
+        correlation = _correlation_at(template, candidate, start, shift)
+        if correlation is None:
             continue
         lowest = shift if lowest is None else min(lowest, shift)
         highest = shift if highest is None else max(highest, shift)
-        correlation = normalized_cross_correlation(
-                template, candidate[candidate_start:candidate_end])
         if _prefer(shift, correlation, best_shift, best_correlation, tie_margin):
             best_shift = shift
             best_correlation = correlation
-
     if best_shift is None:
         return None, 0.0, False
     on_edge = lowest is not None and highest is not None and lowest != highest and (
         best_shift == lowest or best_shift == highest
     )
+    return best_shift, best_correlation, on_edge
+
+
+def _follow_past_edge(
+        template: Sequence[float],
+        candidate: Sequence[float],
+        start: int,
+        end: int,
+        edge_shift: int,
+        edge_correlation: float,
+        search_radius: int,
+        tie_margin: float,
+) -> tuple[int, float, bool]:
+    """Walk outward from a search-boundary peak until the correlation falls.
+
+    The next frame line is left alone: the walk stops at the first real peak
+    and never further than a third of the image.
+    """
+    del end
+    direction = 1 if edge_shift > 0 else -1
+    limit = max(abs(edge_shift), min(len(candidate) - 1, max(search_radius * 4, len(candidate) // 3)))
+    best_shift = edge_shift
+    best_correlation = edge_correlation
+    falling = 0
+    shift = edge_shift
+    while abs(shift) < limit:
+        shift += direction
+        correlation = _correlation_at(template, candidate, start, shift)
+        if correlation is None:
+            break
+        if correlation > best_correlation + tie_margin:
+            best_shift = shift
+            best_correlation = correlation
+            falling = 0
+            continue
+        if correlation < best_correlation - 0.01:
+            falling += 1
+            if falling >= 4:
+                break
+            continue
+        falling = 0
+    on_edge = abs(best_shift) >= limit
     return best_shift, best_correlation, on_edge
 
 

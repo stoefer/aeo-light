@@ -26,8 +26,35 @@ from framepositie_core.detect import (
     prepare_profile,
 )
 from framepositie_core.images import load_profile
-from framepositie_core.scan import ScanError, list_frames, run_batch, run_scan
+from framepositie_core.scan import ScanError, list_frames, restore_moved, run_batch, run_scan
 from framepositie_core.server import make_server, reset_state
+
+
+def _render_film(path: Path, shift: int, line_y: int) -> None:
+    """A scan with fixed sprockets and a frame line that moves with the picture."""
+    width, height = 220, 420
+    image = Image.new("L", (width, height), 40)
+    pixels = image.load()
+    for y in range(height):
+        for x in list(range(0, 40)) + list(range(width - 40, width)):
+            pixels[x, y] = 8
+    for hole_y in (24, 150, 280, 360):
+        for y in range(hole_y, min(height, hole_y + 26)):
+            for x in list(range(8, 30)) + list(range(width - 30, width - 8)):
+                pixels[x, y] = 235
+    for y in range(height):
+        source = y - shift
+        for x in range(40, width - 40):
+            if source < 0 or source >= height:
+                pixels[x, y] = 30
+                continue
+            value = 160 if source < 150 else 95
+            if 146 <= source <= 152:
+                value = 45
+            if line_y - 18 <= source <= line_y + 18:
+                value = 5
+            pixels[x, y] = value
+    image.save(path)
 
 
 def _save_profile(path: Path, profile: list[float]) -> None:
@@ -103,12 +130,12 @@ class DetectTests(unittest.TestCase):
         self.assertGreater(sharp[5], sharp[50])
         self.assertEqual(prepare_profile(profile, 50), profile)
 
-    def test_a_match_on_the_search_edge_is_not_a_measured_shift(self) -> None:
+    def test_a_shift_past_the_search_radius_is_still_measured(self) -> None:
         shift, correlation, on_edge = match_vertical_shift(
-            self.reference, roll(self.reference, 10), 71, 10
+            self.reference, roll(self.reference, 36), 71, 10
         )
-        self.assertEqual(shift, 10)
-        self.assertTrue(on_edge)
+        self.assertEqual(shift, 36)
+        self.assertFalse(on_edge)
         self.assertGreater(correlation, 0.9)
 
     def test_equal_match_prefers_the_line(self) -> None:
@@ -146,7 +173,7 @@ class ImageScanTests(unittest.TestCase):
         self.assertIn("Gevonden startframes: 12", report)
         self.assertIn("Verplaatste frames: 3", report)
         self.assertIn("Wegfilteren boven: 8 px", report)
-        self.assertIn("Een meting op de rand van het zoekbereik blijft liggen.", report)
+        self.assertIn("Wegfilteren gebeurt alleen boven de toegestane afwijking.", report)
 
     def test_batch_keeps_each_range_settings_and_moves_only_inside_them(self) -> None:
         demo = create_demo()
@@ -197,21 +224,49 @@ class ImageScanTests(unittest.TestCase):
                 [{"fromFrame": 100, "toFrame": 200, "referenceName": "frame_0000.png", "lineY": 120, "tolerance": 8, "searchRadius": 80, "sensitivity": 50}],
             )
 
-    def test_a_frame_measured_on_the_search_edge_stays(self) -> None:
-        folder = Path(tempfile.mkdtemp(prefix="framepositie-edge-"))
+    def test_only_a_frame_line_beyond_the_allowance_is_moved(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="framepositie-film-"))
         self.addCleanup(shutil.rmtree, folder, True)
-        reference = [0.2 + ((index * 3) % 5) * 0.04 for index in range(180)]
-        reference[70] = 0.0
-        reference[71] = 1.0
-        reference[72] = 0.05
-        _save_profile(folder / "a.png", reference)
-        _save_profile(folder / "b.png", roll(reference, 10))
-        summary = run_scan(folder, folder / "uit", "a.png", 71, 8, 10, move=True)
-        self.assertEqual(summary.moved, 0)
-        self.assertTrue((folder / "b.png").exists())
-        edge = [item for item in summary.decisions if item.name == "b.png"]
-        self.assertEqual(edge[0].action, "keep")
-        self.assertIn("rand van het zoekbereik", edge[0].detail)
+        line = 250
+        _render_film(folder / "ref.png", 0, line)
+        _render_film(folder / "binnen.png", 20, line)
+        _render_film(folder / "ook-binnen.png", -15, line)
+        _render_film(folder / "IMG00539.png", 70, line)
+        summary = run_scan(folder, folder / "uit", "ref.png", line, 50, 30, move=True)
+        moved = {item.name for item in summary.decisions if item.action == "move"}
+        self.assertEqual(moved, {"IMG00539.png"})
+        kept = {item.name: item.shift for item in summary.decisions if item.action == "keep"}
+        self.assertEqual(kept["binnen.png"], 20)
+        self.assertEqual(kept["ook-binnen.png"], -15)
+        bad = next(item for item in summary.decisions if item.name == "IMG00539.png")
+        self.assertEqual(bad.shift, 70)
+        self.assertFalse((folder / "IMG00539.png").exists())
+        self.assertTrue((folder / "binnen.png").exists())
+
+    def test_restore_puts_frames_back_and_deletes_the_report(self) -> None:
+        demo = create_demo()
+        folder = Path(str(demo["folder"]))
+        self.addCleanup(shutil.rmtree, folder, True)
+        destination = Path(str(demo["destination"]))
+        run_scan(
+            folder,
+            destination,
+            str(demo["referenceName"]),
+            int(demo["lineY"]),
+            int(demo["tolerance"]),
+            int(demo["searchRadius"]),
+            move=True,
+        )
+        self.assertFalse((folder / "frame_0003.png").exists())
+        self.assertTrue((destination / "framepositie-rapport.txt").exists())
+        restored = restore_moved(folder, destination)
+        self.assertEqual(restored.restored, 3)
+        self.assertTrue(restored.report_removed)
+        self.assertTrue((folder / "frame_0003.png").exists())
+        self.assertTrue((folder / "frame_0007.png").exists())
+        self.assertTrue((folder / "frame_0010.png").exists())
+        self.assertFalse((destination / "framepositie-rapport.txt").exists())
+        self.assertEqual(len(list_frames(folder)), 12)
 
     def test_dry_run_does_not_move_files(self) -> None:
         demo = create_demo()
@@ -369,6 +424,7 @@ class ServerTests(unittest.TestCase):
         self.assertIn("Wegfilteren boven", html)
         self.assertIn("Range toevoegen", html)
         self.assertIn("Batch uitvoeren", html)
+        self.assertIn("Terugzetten", html)
         self.assertIn("Weinig contrast", html)
         self.assertIn("Hoog contrast", html)
 

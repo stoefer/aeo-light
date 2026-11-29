@@ -13,11 +13,13 @@ from framepositie_core.detect import (
     classify_shift,
     clamp_search_radius,
     clamp_sensitivity,
-    default_template_half,
     match_vertical_shift,
     min_correlation_for,
 )
 from framepositie_core.images import FRAME_EXTENSIONS, load_profile
+
+
+REPORT_NAME = "framepositie-rapport.txt"
 
 
 class ScanError(Exception):
@@ -153,7 +155,6 @@ def run_scan(
     line = min(max(int(line_y), 0), len(reference.profile) - 1)
     radius = clamp_search_radius(search_radius, tolerance, len(reference.profile))
     contrast = clamp_sensitivity(sensitivity)
-    half = default_template_half(len(reference.profile))
     destination_dir = assert_destination_ok(folder, destination) if move else destination
 
     total = len(chosen)
@@ -180,7 +181,6 @@ def run_scan(
             reference.profile,
             line,
             radius,
-            half,
             tolerance,
             contrast,
             is_reference=path == reference_path,
@@ -296,7 +296,6 @@ def _judge_frame(
     reference_profile: Sequence[float],
     line_y: int,
     search_radius: int,
-    template_half: int,
     tolerance: int,
     sensitivity: int,
     is_reference: bool,
@@ -320,19 +319,15 @@ def _judge_frame(
             detail=str(error),
         )
     floor = min_correlation_for(sensitivity)
-    shift, correlation, on_edge = match_vertical_shift(
+    shift, correlation, _on_edge = match_vertical_shift(
         reference_profile,
         candidate.profile,
         line_y,
         search_radius,
-        template_half,
         sensitivity=sensitivity,
     )
     action = classify_shift(shift, correlation, tolerance, floor)
-    if on_edge and shift is not None and abs(int(shift)) > int(tolerance):
-        action = "keep"
-        detail = "op de rand van het zoekbereik, daarom niet verplaatst"
-    elif action == "unreadable":
+    if action == "unreadable":
         detail = "geen meting mogelijk binnen het zoekbereik"
     elif action == "move" and (correlation < floor or shift is None):
         detail = f"lage overeenkomst ({correlation:.2f})"
@@ -439,13 +434,58 @@ def _unique_destination(directory: Path, name: str) -> Path:
         number += 1
 
 
-def _edge_line(summary: ScanSummary) -> str:
-    edge = sum(
-        1
-        for decision in summary.decisions
-        if decision.detail.startswith("op de rand van het zoekbereik")
+def restore_moved(source: Path, destination: Path) -> "RestoreSummary":
+    """Move frames back from the destination and delete the report.
+
+    Every frame file in the destination returns to the source under the same
+    name. A file that is already in the source stays where it is. The report
+    is removed so the same folder can be scanned again.
+    """
+    source_dir = source.expanduser().resolve()
+    destination_dir = destination.expanduser().absolute()
+    if not source_dir.is_dir():
+        raise ScanError(f"Bronmap bestaat niet: {source}")
+    if not destination_dir.is_dir():
+        raise ScanError(f"Bestemmingsmap bestaat niet: {destination}")
+    if destination_dir.resolve() == source_dir:
+        raise ScanError("De bestemmingsmap mag niet dezelfde map zijn als de bronmap.")
+
+    restored: list[str] = []
+    blocked: list[str] = []
+    for entry in sorted(destination_dir.iterdir(), key=natural_key):
+        if not entry.is_file() or entry.suffix.lower() not in FRAME_EXTENSIONS:
+            continue
+        target = source_dir / entry.name
+        if target.exists():
+            blocked.append(entry.name)
+            continue
+        try:
+            os.rename(entry, target)
+        except OSError:
+            shutil.move(str(entry), str(target))
+        restored.append(entry.name)
+
+    report = destination_dir / REPORT_NAME
+    report_removed = False
+    if report.is_file():
+        report.unlink()
+        report_removed = True
+    if not restored and not blocked and not report_removed:
+        raise ScanError("Er staan geen verplaatste frames of een rapport in de bestemmingsmap.")
+    return RestoreSummary(
+        restored=len(restored),
+        blocked=len(blocked),
+        report_removed=report_removed,
+        names=restored,
     )
-    return f"Op de rand van het zoekbereik, niet verplaatst: {edge}"
+
+
+@dataclass
+class RestoreSummary:
+    restored: int
+    blocked: int
+    report_removed: bool
+    names: list[str] = field(default_factory=list)
 
 
 def _write_report(
@@ -467,17 +507,17 @@ def _write_report(
         f"Wegfilteren boven: {tolerance} px",
         f"Tolerantie: {tolerance} px",
         f"Zoekbereik: {search_radius} px",
-        "Een meting op de rand van het zoekbereik blijft liggen.",
-        _edge_line(summary),
+        "De zoekafstand wordt verbreed tot de framelijn een top heeft.",
+        "Wegfilteren gebeurt alleen boven de toegestane afwijking.",
         f"Gevoeligheid: {sensitivity}",
         "",
     ]
     for decision in summary.decisions:
-        if decision.action == "keep" and not decision.detail.startswith("op de rand"):
+        if decision.action == "keep":
             continue
         shift = "" if decision.shift is None else str(decision.shift)
         lines.append(f"{decision.action}\t{decision.name}\t{shift}\t{decision.detail}")
-    report = destination / "framepositie-rapport.txt"
+    report = destination / REPORT_NAME
     report.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return report
 
@@ -491,8 +531,8 @@ def _write_batch_report(destination: Path, summary: ScanSummary) -> Path:
         f"Niet leesbaar: {summary.unreadable}",
         f"Verplaatsen mislukt: {summary.move_failed}",
         "Elke range gebruikt zijn eigen instellingen.",
-        "Een meting op de rand van het zoekbereik blijft liggen.",
-        _edge_line(summary),
+        "De zoekafstand wordt verbreed tot de framelijn een top heeft.",
+        "Wegfilteren gebeurt alleen boven de toegestane afwijking.",
         "",
     ]
     current = None
@@ -500,10 +540,10 @@ def _write_batch_report(destination: Path, summary: ScanSummary) -> Path:
         if decision.range_label != current:
             current = decision.range_label
             lines.append(f"Range: {current}")
-        if decision.action == "keep" and not decision.detail.startswith("op de rand"):
+        if decision.action == "keep":
             continue
         shift = "" if decision.shift is None else str(decision.shift)
         lines.append(f"{decision.action}\t{decision.name}\t{shift}\t{decision.detail}")
-    report = destination / "framepositie-rapport.txt"
+    report = destination / REPORT_NAME
     report.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return report

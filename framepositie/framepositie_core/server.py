@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlparse
 from framepositie_core import __version__
 from framepositie_core.demo import create_demo
 from framepositie_core.images import preview_image
-from framepositie_core.scan import ScanError, list_frames, run_batch, run_scan
+from framepositie_core.scan import ScanError, list_frames, restore_moved, run_batch, run_scan
 
 import io
 
@@ -290,6 +290,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._start_batch(body)
             elif parsed.path == "/api/cancel":
                 self._cancel()
+            elif parsed.path == "/api/restore":
+                self._restore(body)
             elif parsed.path == "/api/settings":
                 self._send_json(200, update_settings(body))
             else:
@@ -385,6 +387,35 @@ class Handler(BaseHTTPRequestHandler):
             "Cache-Control": "no-store",
         }
         self._send_bytes(200, payload, "image/jpeg", header)
+
+    def _restore(self, body: dict[str, object]) -> None:
+        with _lock:
+            if _job["running"]:
+                self._send_json(409, {"error": "Er loopt al een controle."})
+                return
+        source = Path(str(body.get("source", "")).strip())
+        destination = Path(str(body.get("destination", "")).strip())
+        if not str(source):
+            raise ScanError("Kies eerst de bronmap.")
+        if not str(destination):
+            raise ScanError("Kies eerst de bestemmingsmap.")
+        summary = restore_moved(source, destination)
+        folder = source.expanduser().resolve()
+        frames = list_frames(folder) if folder.is_dir() else []
+        with _lock:
+            if _state.get("folder") == folder:
+                _state["frames"] = frames
+        self._send_json(
+            200,
+            {
+                "restored": summary.restored,
+                "blocked": summary.blocked,
+                "reportRemoved": summary.report_removed,
+                "names": summary.names,
+                "frames": _folder_payload(folder, frames)["frames"] if frames else [],
+                "count": len(frames),
+            },
+        )
 
     def _start_scan(self, body: dict[str, object]) -> None:
         with _lock:
