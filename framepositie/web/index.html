@@ -9,7 +9,7 @@
 <body>
   <header class="top">
     <div>
-      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.2</span></p>
+      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.3</span></p>
       <h1>Framepositie</h1>
     </div>
     <p class="lede">Zet een horizontale lijn op een goed frame. Alles wat verder dan de tolerantie van die lijn afwijkt, gaat naar een andere map.</p>
@@ -19,9 +19,10 @@
     <section class="stage-panel" aria-label="Preview">
       <div class="viewer" id="viewer">
         <div class="gate" id="gate">
-          <img id="frame" alt="Huidig filmframe" hidden>
+          <img id="frame" alt="Huidig filmframe" draggable="false" hidden>
           <div id="band" class="band" hidden></div>
           <div id="line" class="line" hidden>
+            <span id="lineGrip" class="grip" aria-hidden="true"></span>
             <span id="lineLabel">referentie</span>
           </div>
         </div>
@@ -31,6 +32,13 @@
         <button type="button" id="prevFrame" disabled aria-label="Vorig frame">←</button>
         <input id="frameSlider" type="range" min="0" max="0" value="0" disabled>
         <button type="button" id="nextFrame" disabled aria-label="Volgend frame">→</button>
+      </div>
+      <div class="frame-seek">
+        <button type="button" id="frameUp" class="secondary" disabled>Omhoog</button>
+        <label>Startframe
+          <input id="frameNumber" type="number" min="1" step="1" value="1" inputmode="numeric" disabled>
+        </label>
+        <button type="button" id="frameDown" class="secondary" disabled>Omlaag</button>
       </div>
       <p id="frameMeta" class="meta">Geen frames geladen.</p>
       <p id="frameVerdict" class="verdict"></p>
@@ -61,6 +69,10 @@
           <input id="destPath" type="text" spellcheck="false" placeholder="/pad/naar/fout-gepositioneerd">
           <button type="button" id="browseDest">Kies</button>
         </span>
+      </label>
+      <label class="check">
+        <input id="fixedFolder" type="checkbox">
+        Vaste map voor verwijderde frames
       </label>
       <button type="button" id="openFolder" class="secondary">Map openen</button>
 

@@ -21,6 +21,61 @@ import io
 WEB_ROOT = Path(__file__).resolve().parents[1] / "web"
 
 
+def settings_path() -> Path:
+    override = os.environ.get("FRAMEPOSITIE_SETTINGS")
+    if override:
+        return Path(override)
+    return Path.home() / ".framepositie" / "settings.json"
+
+
+def default_settings() -> dict[str, object]:
+    return {"lineY": None, "fixedFolder": False, "fixedDestination": ""}
+
+
+def load_settings() -> dict[str, object]:
+    path = settings_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return default_settings()
+    if not isinstance(data, dict):
+        return default_settings()
+    settings = default_settings()
+    line = data.get("lineY")
+    if isinstance(line, int) and not isinstance(line, bool) and 0 <= line <= 200_000:
+        settings["lineY"] = line
+    settings["fixedFolder"] = bool(data.get("fixedFolder"))
+    destination = data.get("fixedDestination")
+    if isinstance(destination, str) and "\x00" not in destination and len(destination) <= 1024:
+        settings["fixedDestination"] = destination.strip()
+    return settings
+
+
+def update_settings(body: dict[str, object]) -> dict[str, object]:
+    settings = load_settings()
+    if "lineY" in body:
+        value = body["lineY"]
+        if value is None:
+            settings["lineY"] = None
+        elif isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 200_000:
+            raise ValueError("Lijnpositie is geen geldig aantal pixels.")
+        else:
+            settings["lineY"] = value
+    if "fixedFolder" in body:
+        settings["fixedFolder"] = bool(body["fixedFolder"])
+    if "fixedDestination" in body:
+        destination = body["fixedDestination"]
+        if not isinstance(destination, str) or "\x00" in destination or len(destination) > 1024:
+            raise ValueError("Bestemmingsmap is ongeldig.")
+        settings["fixedDestination"] = destination.strip()
+    path = settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(path)
+    return settings
+
+
 def list_drives() -> list[str]:
     """Schijven of koppelpunten die in de mapkiezer gekozen kunnen worden."""
     if os.name == "nt":
@@ -127,6 +182,9 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/api/health":
             self._send_json(200, {"ok": True, "version": __version__})
             return
+        if parsed.path == "/api/settings":
+            self._send_json(200, load_settings())
+            return
         if parsed.path == "/api/browse":
             self._browse(parse_qs(parsed.query))
             return
@@ -165,9 +223,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._start_scan(body)
             elif parsed.path == "/api/cancel":
                 self._cancel()
+            elif parsed.path == "/api/settings":
+                self._send_json(200, update_settings(body))
             else:
                 self._send_json(404, {"error": "Niet gevonden."})
-        except ScanError as error:
+        except (ScanError, ValueError) as error:
             self._send_json(400, {"error": str(error)})
         except Exception as error:
             self._send_json(500, {"error": f"Onverwachte fout: {error}"})

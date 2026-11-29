@@ -13,6 +13,7 @@ const state = {
   dragging: false,
   previewToken: 0,
   lineTouched: false,
+  settingsReady: false,
 };
 
 const frame = document.querySelector("#frame");
@@ -41,6 +42,11 @@ const progressText = document.querySelector("#progressText");
 const scanButton = document.querySelector("#scan");
 const cancelButton = document.querySelector("#cancel");
 const doMove = document.querySelector("#doMove");
+const frameNumber = document.querySelector("#frameNumber");
+const frameUp = document.querySelector("#frameUp");
+const frameDown = document.querySelector("#frameDown");
+const fixedFolder = document.querySelector("#fixedFolder");
+let saveTimer = 0;
 
 function setStatus(message, isError) {
   statusLine.textContent = message || "";
@@ -79,6 +85,11 @@ function updateReferenceLabel() {
     : `Referentieframe: ${state.referenceName}`;
 }
 
+function visibleLine() {
+  if (!state.height) return state.lineY;
+  return Math.min(Math.max(state.lineY, 0), state.height - 1);
+}
+
 function placeGuides() {
   if (!state.height || frame.hidden || !frame.clientHeight) {
     band.hidden = true;
@@ -86,22 +97,49 @@ function placeGuides() {
     return;
   }
   const scale = frame.clientHeight / state.height;
-  const y = state.lineY * scale;
+  const shown = visibleLine();
+  const y = shown * scale;
   const tolerance = Math.max(0, Number(toleranceInput.value) || 0) * scale;
   line.hidden = false;
   line.style.top = `${y}px`;
-  lineLabel.textContent = `referentie ${state.lineY} px  ±${toleranceInput.value || 0}`;
+  lineLabel.textContent = `referentie ${shown} px  ±${toleranceInput.value || 0}`;
   band.hidden = false;
   band.style.top = `${y - tolerance}px`;
   band.style.height = `${tolerance * 2}px`;
 }
 
-function setLine(y) {
+function settingsPayload() {
+  return {
+    lineY: state.lineTouched ? state.lineY : null,
+    fixedFolder: fixedFolder.checked,
+    fixedDestination: destPath.value.trim(),
+  };
+}
+
+function saveSettings() {
+  if (!state.settingsReady) return;
+  window.clearTimeout(saveTimer);
+  saveTimer = 0;
+  api("/api/settings", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(settingsPayload()),
+  }).catch((error) => setStatus(error.message, true));
+}
+
+function scheduleSave() {
+  if (!state.settingsReady) return;
+  window.clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(saveSettings, 150);
+}
+
+function setLine(y, persist = true) {
   state.lineTouched = true;
   const value = Math.max(0, Math.round(Number(y) || 0));
   state.lineY = state.height ? Math.min(state.height - 1, value) : value;
-  lineInput.value = String(state.lineY);
+  lineInput.value = String(visibleLine());
   placeGuides();
+  if (persist) scheduleSave();
 }
 
 function showVerdict() {
@@ -131,6 +169,7 @@ async function showFrame(index) {
   frameSlider.value = String(state.index);
   const item = currentFrame();
   frameMeta.textContent = `${state.index + 1} / ${state.frames.length}  ·  ${item.name}`;
+  frameNumber.value = String(state.index + 1);
   updateReferenceLabel();
   showVerdict();
   const token = ++state.previewToken;
@@ -146,8 +185,7 @@ async function showFrame(index) {
   lineInput.max = String(Math.max(0, state.height - 1));
   lineInput.disabled = false;
   if (!state.lineTouched) state.lineY = Math.round(state.height * 0.4);
-  state.lineY = Math.min(Math.max(state.lineY, 0), Math.max(state.height - 1, 0));
-  lineInput.value = String(state.lineY);
+  lineInput.value = String(visibleLine());
   const blob = await response.blob();
   if (token !== state.previewToken) return;
   if (frame.dataset.url) URL.revokeObjectURL(frame.dataset.url);
@@ -164,8 +202,13 @@ function setFrames(frames, startFrames) {
   state.decisions = new Map();
   frameSlider.max = String(Math.max(0, state.frames.length - 1));
   frameSlider.disabled = state.frames.length === 0;
-  document.querySelector("#prevFrame").disabled = state.frames.length === 0;
-  document.querySelector("#nextFrame").disabled = state.frames.length === 0;
+  const noFrames = state.frames.length === 0;
+  document.querySelector("#prevFrame").disabled = noFrames;
+  document.querySelector("#nextFrame").disabled = noFrames;
+  frameUp.disabled = noFrames;
+  frameDown.disabled = noFrames;
+  frameNumber.disabled = noFrames;
+  frameNumber.max = String(Math.max(1, state.frames.length));
   document.querySelector("#useReference").disabled = state.frames.length === 0;
   scanButton.disabled = state.frames.length === 0;
   startCount.textContent = String(startFrames);
@@ -185,9 +228,13 @@ function setFrames(frames, startFrames) {
   showFrame(0);
 }
 
+function defaultDestination(folder) {
+  return `${String(folder).replace(/[\\/]+$/, "")}/fout-gepositioneerd`;
+}
+
 function applyFolder(data, keepLine) {
   sourcePath.value = data.folder;
-  if (state.destAuto) destPath.value = `${data.folder.replace(/\/$/, "")}/fout-gepositioneerd`;
+  if (!fixedFolder.checked && state.destAuto) destPath.value = defaultDestination(data.folder);
   if (!keepLine) state.lineTouched = false;
   setFrames(data.frames, data.startFrames);
   setStatus(`${data.startFrames} startframes gevonden.`);
@@ -358,17 +405,21 @@ function eventLine(event) {
 }
 
 viewer.addEventListener("pointerdown", (event) => {
-  if (frame.hidden) return;
+  if (frame.hidden || event.button > 0) return;
+  event.preventDefault();
   state.dragging = true;
   viewer.setPointerCapture(event.pointerId);
   eventLine(event);
 });
+frame.addEventListener("dragstart", (event) => event.preventDefault());
 viewer.addEventListener("pointermove", (event) => {
   if (!state.dragging) return;
   eventLine(event);
 });
 viewer.addEventListener("pointerup", () => {
+  if (!state.dragging) return;
   state.dragging = false;
+  saveSettings();
 });
 viewer.addEventListener("pointercancel", () => {
   state.dragging = false;
@@ -381,6 +432,13 @@ window.addEventListener("resize", placeGuides);
 frameSlider.addEventListener("input", () => showFrame(Number(frameSlider.value)));
 document.querySelector("#prevFrame").addEventListener("click", () => showFrame(state.index - 1));
 document.querySelector("#nextFrame").addEventListener("click", () => showFrame(state.index + 1));
+frameUp.addEventListener("click", () => showFrame(state.index - 1));
+frameDown.addEventListener("click", () => showFrame(state.index + 1));
+frameNumber.addEventListener("change", () => {
+  const number = Number(frameNumber.value);
+  if (!Number.isFinite(number)) return;
+  showFrame(number - 1);
+});
 document.addEventListener("keydown", (event) => {
   if (event.target.matches("input") || document.querySelector("#modal").hidden === false) return;
   if (event.key === "ArrowLeft") showFrame(state.index - 1);
@@ -397,6 +455,16 @@ document.querySelector("#useReference").addEventListener("click", () => {
 
 destPath.addEventListener("input", () => {
   state.destAuto = false;
+  if (fixedFolder.checked) scheduleSave();
+});
+fixedFolder.addEventListener("change", () => {
+  if (fixedFolder.checked) {
+    state.destAuto = false;
+  } else if (sourcePath.value.trim()) {
+    state.destAuto = true;
+    destPath.value = defaultDestination(sourcePath.value.trim());
+  }
+  saveSettings();
 });
 
 document.querySelector("#openFolder").addEventListener("click", async () => {
@@ -478,6 +546,7 @@ document.querySelector("#browseUse").addEventListener("click", async () => {
   if (state.browseTarget === "dest") {
     state.destAuto = false;
     destPath.value = state.browsePath;
+    if (fixedFolder.checked) saveSettings();
     return;
   }
   sourcePath.value = state.browsePath;
@@ -488,11 +557,37 @@ document.querySelector("#browseUse").addEventListener("click", async () => {
   }
 });
 
+window.addEventListener("beforeunload", () => {
+  if (!state.settingsReady) return;
+  const body = JSON.stringify(settingsPayload());
+  if (navigator.sendBeacon) {
+    navigator.sendBeacon("/api/settings", new Blob([body], { type: "application/json" }));
+  }
+});
+
+const query = new URLSearchParams(window.location.search);
 api("/api/health").then((data) => {
   if (data.version) document.querySelector("#version").textContent = data.version;
 }).catch(() => {});
 
-const query = new URLSearchParams(window.location.search);
-if (query.has("demo")) {
-  loadDemo(query.get("demo") === "scan").catch((error) => setStatus(error.message, true));
-}
+api("/api/settings").then((data) => {
+  const userMovedLine = state.lineTouched;
+  if (!userMovedLine && typeof data.lineY === "number") {
+    state.lineY = data.lineY;
+    state.lineTouched = true;
+    lineInput.value = String(data.lineY);
+    lineInput.disabled = false;
+    placeGuides();
+  }
+  if (data.fixedFolder) {
+    fixedFolder.checked = true;
+    state.destAuto = false;
+    if (data.fixedDestination) destPath.value = data.fixedDestination;
+  }
+  state.settingsReady = true;
+  if (userMovedLine || fixedFolder.checked) saveSettings();
+  if (query.has("demo")) {
+    return loadDemo(query.get("demo") === "scan");
+  }
+  return null;
+}).catch((error) => setStatus(error.message, true));

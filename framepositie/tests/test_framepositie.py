@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import struct
 import sys
 import tempfile
 import threading
 import unittest
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -206,6 +208,10 @@ class DpxTests(unittest.TestCase):
 class ServerTests(unittest.TestCase):
     def setUp(self) -> None:
         reset_state()
+        self.settings_file = Path(tempfile.mkdtemp(prefix="framepositie-settings-")) / "settings.json"
+        self.addCleanup(shutil.rmtree, self.settings_file.parent, True)
+        self._previous_settings = os.environ.get("FRAMEPOSITIE_SETTINGS")
+        os.environ["FRAMEPOSITIE_SETTINGS"] = str(self.settings_file)
         self.server = make_server("127.0.0.1", 0)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -215,6 +221,10 @@ class ServerTests(unittest.TestCase):
         self.server.shutdown()
         self.server.server_close()
         reset_state()
+        if self._previous_settings is None:
+            os.environ.pop("FRAMEPOSITIE_SETTINGS", None)
+        else:
+            os.environ["FRAMEPOSITIE_SETTINGS"] = self._previous_settings
 
     def test_demo_scan_reports_start_and_moved_counts(self) -> None:
         demo = self._post("/api/demo", {})
@@ -242,6 +252,23 @@ class ServerTests(unittest.TestCase):
         self.assertIn("Gevonden startframes", html)
         self.assertIn("Verplaatste frames", html)
         self.assertIn("Schijf", html)
+        self.assertIn("Startframe", html)
+        self.assertIn("Vaste map voor verwijderde frames", html)
+        self.assertIn('draggable="false"', html)
+
+    def test_settings_keep_the_line_and_fixed_removed_folder(self) -> None:
+        saved = self._post(
+            "/api/settings",
+            {"lineY": 840, "fixedFolder": True, "fixedDestination": "D:\\verwijderd"},
+        )
+        self.assertEqual(saved["lineY"], 840)
+        self.assertTrue(saved["fixedFolder"])
+        with urllib.request.urlopen(self.base + "/api/settings", timeout=5) as response:
+            again = json.loads(response.read().decode("utf-8"))
+        self.assertEqual(again["fixedDestination"], "D:\\verwijderd")
+        self.assertEqual(again["lineY"], 840)
+        with self.assertRaises(urllib.error.HTTPError):
+            self._post("/api/settings", {"lineY": -3})
 
     def test_browse_lists_drives_for_the_frame_folder(self) -> None:
         with urllib.request.urlopen(self.base + "/api/browse?path=.", timeout=5) as response:

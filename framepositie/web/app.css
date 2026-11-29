@@ -93,8 +93,12 @@ main {
   display: block;
   width: 100%;
   height: auto;
+  pointer-events: none;
   user-select: none;
+  -webkit-user-drag: none;
 }
+
+.viewer img[hidden] { display: none; }
 
 input[type="range"] {
   width: 100%;
@@ -105,27 +109,70 @@ input[type="range"] {
   position: absolute;
   left: 0;
   right: 0;
+}
+
+.band {
+  background: var(--band);
   pointer-events: none;
 }
 
-.band { background: var(--band); }
-
 .line {
-  height: 2px;
-  background: var(--line);
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+  z-index: 2;
+  height: 44px;
+  margin-top: -22px;
+  background: transparent;
+  cursor: ns-resize;
+  touch-action: none;
 }
 
-.line span {
+.line::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 21px;
+  height: 2px;
+  background: var(--line);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+.grip {
+  position: absolute;
+  left: 10px;
+  top: 7px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--line);
+  box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+.line #lineLabel {
   position: absolute;
   right: 8px;
-  top: 4px;
+  top: 26px;
   font-size: 12px;
   letter-spacing: 0.04em;
   color: #1a140c;
   background: var(--line);
   padding: 2px 6px;
   border-radius: 999px;
+  pointer-events: none;
+}
+
+.frame-seek {
+  display: grid;
+  grid-template-columns: 1fr 128px 1fr;
+  gap: 8px;
+  align-items: end;
+  margin-top: 8px;
+}
+
+.frame-seek label {
+  margin: 0;
+  text-align: center;
 }
 
 .empty {
