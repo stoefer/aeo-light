@@ -14,6 +14,8 @@ const state = {
   previewToken: 0,
   lineTouched: false,
   settingsReady: false,
+  ranges: [],
+  editingId: null,
 };
 
 const frame = document.querySelector("#frame");
@@ -144,6 +146,7 @@ function settingsPayload() {
     fixedFolder: fixedFolder.checked,
     fixedDestination: destPath.value.trim(),
     sensitivity: Number(sensitivityInput.value),
+    ranges: state.ranges,
   };
 }
 
@@ -269,6 +272,10 @@ function applyFolder(data, keepLine) {
   if (!keepLine) state.lineTouched = false;
   setFrames(data.frames, data.startFrames);
   setStatus(`${data.startFrames} startframes gevonden.`);
+  const count = String(Math.max(1, state.frames.length));
+  document.querySelector("#rangeFrom").max = count;
+  document.querySelector("#rangeTo").max = count;
+  renderRanges();
 }
 
 async function openFolder(path) {
@@ -359,6 +366,7 @@ function finishRun() {
   scanButton.disabled = state.frames.length === 0;
   cancelButton.hidden = true;
   document.querySelector("#openFolder").disabled = false;
+  updateBatchButton();
 }
 
 async function startScan(skipConfirm) {
@@ -533,6 +541,176 @@ cancelButton.addEventListener("click", async () => {
 });
 document.querySelector("#demo").addEventListener("click", () => loadDemo(false).catch((error) => setStatus(error.message, true)));
 
+const rangeFrom = document.querySelector("#rangeFrom");
+const rangeTo = document.querySelector("#rangeTo");
+const saveRangeButton = document.querySelector("#saveRange");
+const runBatchButton = document.querySelector("#runBatch");
+
+function rangesForFolder() {
+  const folder = sourcePath.value.trim();
+  return state.ranges.filter((range) => range.folder === folder);
+}
+
+function updateBatchButton() {
+  runBatchButton.disabled = !rangesForFolder().some((range) => range.selected !== false) || state.frames.length === 0;
+}
+
+function clearRangeEdit() {
+  state.editingId = null;
+  saveRangeButton.textContent = "Range toevoegen";
+}
+
+function renderRanges() {
+  const list = document.querySelector("#rangeList");
+  list.replaceChildren();
+  for (const range of rangesForFolder()) {
+    const li = document.createElement("li");
+    if (range.id === state.editingId) li.classList.add("editing");
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = range.selected !== false;
+    box.addEventListener("change", () => {
+      range.selected = box.checked;
+      updateBatchButton();
+      scheduleSave();
+    });
+    const text = document.createElement("span");
+    text.textContent = `${range.fromFrame}–${range.toFrame} · gevoeligheid ${range.sensitivity} · afwijking ${range.tolerance} px`;
+    label.append(box, text);
+    const loadButton = document.createElement("button");
+    loadButton.type = "button";
+    loadButton.className = "secondary";
+    loadButton.textContent = "Laden";
+    loadButton.addEventListener("click", () => loadRange(range.id));
+    const removeButton = document.createElement("button");
+    removeButton.type = "button";
+    removeButton.className = "secondary";
+    removeButton.textContent = "Weg";
+    removeButton.addEventListener("click", () => {
+      state.ranges = state.ranges.filter((item) => item.id !== range.id);
+      if (state.editingId === range.id) clearRangeEdit();
+      renderRanges();
+      saveSettings();
+    });
+    li.append(label, loadButton, removeButton);
+    list.appendChild(li);
+  }
+  updateBatchButton();
+}
+
+function currentRangeSettings() {
+  const fromFrame = Math.round(Number(rangeFrom.value));
+  const toFrame = Math.round(Number(rangeTo.value));
+  if (!state.frames.length) throw new Error("Open eerst een map.");
+  if (!Number.isFinite(fromFrame) || !Number.isFinite(toFrame) || fromFrame < 1 || toFrame < fromFrame || toFrame > state.frames.length) {
+    throw new Error(`Kies een range van 1 tot ${state.frames.length}.`);
+  }
+  if (!state.referenceName) throw new Error("Kies eerst een referentieframe.");
+  return {
+    id: state.editingId || String(Date.now()),
+    folder: sourcePath.value.trim(),
+    fromFrame,
+    toFrame,
+    referenceName: state.referenceName,
+    lineY: state.lineY,
+    tolerance: allowancePixels(),
+    searchRadius: searchPixels(),
+    sensitivity: Math.max(0, Math.min(100, Math.round(Number(sensitivityInput.value) || 0))),
+    selected: true,
+  };
+}
+
+function loadRange(id) {
+  const range = state.ranges.find((item) => item.id === id);
+  if (!range) return;
+  state.editingId = id;
+  rangeFrom.value = String(range.fromFrame);
+  rangeTo.value = String(range.toFrame);
+  toleranceInput.value = String(range.tolerance);
+  searchInput.value = String(range.searchRadius);
+  sensitivityInput.value = String(range.sensitivity);
+  updateSensitivityLabel();
+  state.referenceName = range.referenceName;
+  updateReferenceLabel();
+  setLine(range.lineY);
+  saveRangeButton.textContent = "Range bijwerken";
+  renderRanges();
+  showFrame(range.fromFrame - 1);
+  setStatus(`Range ${range.fromFrame}–${range.toFrame} geladen. Pas de instellingen aan en kies Range bijwerken.`);
+}
+
+saveRangeButton.addEventListener("click", () => {
+  try {
+    const next = currentRangeSettings();
+    const index = state.ranges.findIndex((item) => item.id === next.id);
+    if (index >= 0) {
+      next.selected = state.ranges[index].selected !== false;
+      state.ranges[index] = next;
+    } else {
+      state.ranges.push(next);
+      state.editingId = next.id;
+      saveRangeButton.textContent = "Range bijwerken";
+    }
+    renderRanges();
+    saveSettings();
+    setStatus(`Range ${next.fromFrame}–${next.toFrame} bewaard met gevoeligheid ${next.sensitivity}.`);
+  } catch (error) {
+    setStatus(error.message, true);
+  }
+});
+
+document.querySelector("#newRange").addEventListener("click", () => {
+  clearRangeEdit();
+  renderRanges();
+  setStatus("Nieuwe range. Kies van en tot, en daarna Range toevoegen.");
+});
+
+async function runBatch(skipConfirm) {
+  const chosen = rangesForFolder().filter((range) => range.selected !== false);
+  if (!chosen.length) {
+    setStatus("Selecteer minstens één range.", true);
+    return;
+  }
+  const move = doMove.checked;
+  const destination = destPath.value.trim();
+  if (move && !destination) {
+    setStatus("Kies een bestemmingsmap.", true);
+    return;
+  }
+  if (move && destination === sourcePath.value.trim()) {
+    setStatus("De bestemmingsmap mag niet dezelfde map zijn als de bronmap.", true);
+    return;
+  }
+  if (move && !skipConfirm) {
+    const lines = chosen.map((range) => `${range.fromFrame}–${range.toFrame} · gevoeligheid ${range.sensitivity} · afwijking ${range.tolerance} px`);
+    const agreed = window.confirm(
+      `Batch van ${chosen.length} ${chosen.length === 1 ? "range" : "ranges"}:\n${lines.join("\n")}\n\nElke range houdt zijn eigen instellingen.\nFrames boven de afwijking van hun range gaan naar\n${destination}`
+    );
+    if (!agreed) return;
+  }
+  scanButton.disabled = true;
+  runBatchButton.disabled = true;
+  cancelButton.hidden = false;
+  document.querySelector("#openFolder").disabled = true;
+  progressWrap.hidden = false;
+  progressBar.style.width = "0%";
+  setStatus(move ? "Batch is bezig…" : "Batch meet zonder te verplaatsen…");
+  try {
+    await api("/api/batch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ destination, move, ranges: chosen }),
+    });
+    pollJob();
+  } catch (error) {
+    setStatus(error.message, true);
+    finishRun();
+  }
+}
+
+runBatchButton.addEventListener("click", () => runBatch(false));
+
 const modal = document.querySelector("#modal");
 const browseList = document.querySelector("#browseList");
 
@@ -635,6 +813,7 @@ api("/api/settings").then((data) => {
     sensitivityInput.value = String(data.sensitivity);
     updateSensitivityLabel();
   }
+  if (Array.isArray(data.ranges)) state.ranges = data.ranges;
   state.settingsReady = true;
   if (userMovedLine || fixedFolder.checked) saveSettings();
   if (query.has("demo")) {

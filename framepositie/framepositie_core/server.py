@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlparse
 from framepositie_core import __version__
 from framepositie_core.demo import create_demo
 from framepositie_core.images import preview_image
-from framepositie_core.scan import ScanError, list_frames, run_scan
+from framepositie_core.scan import ScanError, list_frames, run_batch, run_scan
 
 import io
 
@@ -29,7 +29,61 @@ def settings_path() -> Path:
 
 
 def default_settings() -> dict[str, object]:
-    return {"lineY": None, "fixedFolder": False, "fixedDestination": "", "sensitivity": 50}
+    return {
+        "lineY": None,
+        "fixedFolder": False,
+        "fixedDestination": "",
+        "sensitivity": 50,
+        "ranges": [],
+    }
+
+
+def clean_ranges(value: object) -> list[dict[str, object]]:
+    if not isinstance(value, list):
+        return []
+    cleaned: list[dict[str, object]] = []
+    for item in value[:80]:
+        if not isinstance(item, dict):
+            continue
+        numbers = {}
+        valid = True
+        for key, low, high in (
+            ("fromFrame", 1, 1_000_000),
+            ("toFrame", 1, 1_000_000),
+            ("lineY", 0, 200_000),
+            ("tolerance", 0, 100_000),
+            ("searchRadius", 0, 100_000),
+            ("sensitivity", 0, 100),
+        ):
+            raw = item.get(key)
+            if isinstance(raw, bool) or not isinstance(raw, int) or not low <= raw <= high:
+                valid = False
+                break
+            numbers[key] = raw
+        if not valid or numbers["fromFrame"] > numbers["toFrame"]:
+            continue
+        folder = item.get("folder", "")
+        reference = item.get("referenceName", "")
+        identity = item.get("id", "")
+        if not isinstance(folder, str) or not isinstance(reference, str) or not isinstance(identity, str):
+            continue
+        if "\x00" in folder or "\x00" in reference or len(folder) > 1024 or len(reference) > 255:
+            continue
+        cleaned.append(
+            {
+                "id": identity.strip()[:40] or f"{numbers['fromFrame']}-{numbers['toFrame']}",
+                "folder": folder.strip(),
+                "fromFrame": numbers["fromFrame"],
+                "toFrame": numbers["toFrame"],
+                "referenceName": reference.strip(),
+                "lineY": numbers["lineY"],
+                "tolerance": numbers["tolerance"],
+                "searchRadius": numbers["searchRadius"],
+                "sensitivity": numbers["sensitivity"],
+                "selected": bool(item.get("selected", True)),
+            }
+        )
+    return cleaned
 
 
 def load_settings() -> dict[str, object]:
@@ -51,6 +105,7 @@ def load_settings() -> dict[str, object]:
     sensitivity = data.get("sensitivity")
     if isinstance(sensitivity, int) and not isinstance(sensitivity, bool) and 0 <= sensitivity <= 100:
         settings["sensitivity"] = sensitivity
+    settings["ranges"] = clean_ranges(data.get("ranges"))
     return settings
 
 
@@ -76,6 +131,8 @@ def update_settings(body: dict[str, object]) -> dict[str, object]:
         if isinstance(sensitivity, bool) or not isinstance(sensitivity, int) or not 0 <= sensitivity <= 100:
             raise ValueError("Gevoeligheid moet een geheel getal van 0 tot 100 zijn.")
         settings["sensitivity"] = sensitivity
+    if "ranges" in body:
+        settings["ranges"] = clean_ranges(body.get("ranges"))
     path = settings_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
@@ -229,6 +286,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._open_demo()
             elif parsed.path == "/api/scan":
                 self._start_scan(body)
+            elif parsed.path == "/api/batch":
+                self._start_batch(body)
             elif parsed.path == "/api/cancel":
                 self._cancel()
             elif parsed.path == "/api/settings":
@@ -376,6 +435,75 @@ class Handler(BaseHTTPRequestHandler):
                     tolerance,
                     search_radius,
                     sensitivity,
+                    move=move,
+                    progress=progress,
+                    cancel=cancel_event.is_set,
+                )
+                error = None
+            except ScanError as failure:
+                summary = None
+                error = str(failure)
+            except Exception as failure:
+                summary = None
+                error = f"Onverwachte fout: {failure}"
+            with _lock:
+                _job["running"] = False
+                _job["summary"] = summary
+                _job["error"] = error
+                if summary is not None:
+                    try:
+                        _state["frames"] = list_frames(folder)
+                    except ScanError:
+                        _state["frames"] = []
+
+        with _lock:
+            _job["running"] = True
+            _job["cancel"] = cancel_event
+            _job["processed"] = 0
+            _job["total"] = 0
+            _job["error"] = None
+            _job["summary"] = None
+            _job["live"] = None
+            thread = threading.Thread(target=worker, daemon=True)
+            _job["thread"] = thread
+        thread.start()
+        self._send_json(202, _job_payload(include_details=False))
+
+    def _start_batch(self, body: dict[str, object]) -> None:
+        with _lock:
+            if _job["running"]:
+                self._send_json(409, {"error": "Er loopt al een controle."})
+                return
+            folder = _state["folder"]
+        if not isinstance(folder, Path):
+            raise ScanError("Open eerst een map met filmframes.")
+        ranges = body.get("ranges")
+        if not isinstance(ranges, list) or not ranges:
+            raise ScanError("Selecteer minstens één range.")
+        move = bool(body.get("move", True))
+        destination = Path(str(body.get("destination", "")).strip() or (folder / "fout-gepositioneerd"))
+        cancel_event = threading.Event()
+
+        def progress(processed: int, total: int, summary: object) -> None:
+            with _lock:
+                _job["processed"] = processed
+                _job["total"] = total
+                _job["live"] = {
+                    "startFrames": summary.start_frames,
+                    "moved": summary.moved,
+                    "outside": summary.outside,
+                    "kept": summary.kept,
+                    "unreadable": summary.unreadable,
+                    "moveFailed": summary.move_failed,
+                    "cancelled": summary.cancelled,
+                }
+
+        def worker() -> None:
+            try:
+                summary = run_batch(
+                    folder,
+                    destination,
+                    ranges,
                     move=move,
                     progress=progress,
                     cancel=cancel_event.is_set,

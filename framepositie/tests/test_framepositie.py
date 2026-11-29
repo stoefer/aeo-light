@@ -25,7 +25,7 @@ from framepositie_core.detect import (
     prepare_profile,
 )
 from framepositie_core.images import load_profile
-from framepositie_core.scan import ScanError, list_frames, run_scan
+from framepositie_core.scan import ScanError, list_frames, run_batch, run_scan
 from framepositie_core.server import make_server, reset_state
 
 
@@ -127,6 +127,55 @@ class ImageScanTests(unittest.TestCase):
         self.assertIn("Verplaatste frames: 3", report)
         self.assertIn("Wegfilteren boven: 8 px", report)
         self.assertIn("Zoekbereik filtert niets weg.", report)
+
+    def test_batch_keeps_each_range_settings_and_moves_only_inside_them(self) -> None:
+        demo = create_demo()
+        folder = Path(str(demo["folder"]))
+        self.addCleanup(shutil.rmtree, folder, True)
+        summary = run_batch(
+            folder,
+            Path(str(demo["destination"])),
+            [
+                {
+                    "fromFrame": 1,
+                    "toFrame": 6,
+                    "referenceName": "frame_0000.png",
+                    "lineY": 120,
+                    "tolerance": 8,
+                    "searchRadius": 80,
+                    "sensitivity": 20,
+                },
+                {
+                    "fromFrame": 8,
+                    "toFrame": 12,
+                    "referenceName": "frame_0000.png",
+                    "lineY": 120,
+                    "tolerance": 8,
+                    "searchRadius": 80,
+                    "sensitivity": 90,
+                },
+            ],
+        )
+        self.assertEqual(summary.start_frames, 11)
+        self.assertEqual(summary.moved, 3)
+        moved = {item.name for item in summary.decisions if item.action == "move"}
+        self.assertEqual(moved, {"frame_0003.png", "frame_0007.png", "frame_0010.png"})
+        self.assertTrue((folder / "frame_0002.png").exists())
+        self.assertTrue((folder / "frame_0006.png").exists())
+        report = Path(str(summary.report)).read_text(encoding="utf-8")
+        self.assertIn("Range: 1-6 · gevoeligheid 20", report)
+        self.assertIn("Range: 8-12 · gevoeligheid 90", report)
+
+    def test_range_outside_the_folder_is_refused(self) -> None:
+        demo = create_demo()
+        folder = Path(str(demo["folder"]))
+        self.addCleanup(shutil.rmtree, folder, True)
+        with self.assertRaises(ScanError):
+            run_batch(
+                folder,
+                Path(str(demo["destination"])),
+                [{"fromFrame": 100, "toFrame": 200, "referenceName": "frame_0000.png", "lineY": 120, "tolerance": 8, "searchRadius": 80, "sensitivity": 50}],
+            )
 
     def test_dry_run_does_not_move_files(self) -> None:
         demo = create_demo()
@@ -282,6 +331,8 @@ class ServerTests(unittest.TestCase):
         self.assertIn("zoekgebied", html)
         self.assertIn("Toegestane afwijking", html)
         self.assertIn("Wegfilteren boven", html)
+        self.assertIn("Range toevoegen", html)
+        self.assertIn("Batch uitvoeren", html)
         self.assertIn("Weinig contrast", html)
         self.assertIn("Hoog contrast", html)
 
@@ -299,6 +350,27 @@ class ServerTests(unittest.TestCase):
         tuned = self._post("/api/settings", {"sensitivity": 15})
         self.assertEqual(tuned["sensitivity"], 15)
         self.assertEqual(tuned["lineY"], 840)
+        stored = self._post(
+            "/api/settings",
+            {
+                "ranges": [
+                    {
+                        "id": "rol-a",
+                        "folder": "D:\\frames",
+                        "fromFrame": 100,
+                        "toFrame": 200,
+                        "referenceName": "IMG00100.JPG",
+                        "lineY": 2239,
+                        "tolerance": 12,
+                        "searchRadius": 200,
+                        "sensitivity": 20,
+                        "selected": True,
+                    }
+                ]
+            },
+        )
+        self.assertEqual(stored["ranges"][0]["sensitivity"], 20)
+        self.assertEqual(stored["ranges"][0]["toFrame"], 200)
         with self.assertRaises(urllib.error.HTTPError):
             self._post("/api/settings", {"lineY": -3})
 

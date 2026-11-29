@@ -32,6 +32,7 @@ class FrameDecision:
     correlation: float | None
     detail: str
     destination: str | None = None
+    range_label: str | None = None
 
 
 @dataclass
@@ -111,10 +112,14 @@ def run_scan(
     move: bool = True,
     progress: ProgressCallback | None = None,
     cancel: CancelCheck | None = None,
+    first: int | None = None,
+    last: int | None = None,
+    frames: Sequence[Path] | None = None,
+    write_report: bool = True,
 ) -> ScanSummary:
-    frames = list_frames(folder)
+    ordered = list(frames) if frames is not None else list_frames(folder)
     summary = ScanSummary(
-        start_frames=len(frames),
+        start_frames=0,
         moved=0,
         kept=0,
         unreadable=0,
@@ -123,12 +128,21 @@ def run_scan(
         cancelled=False,
         destination=str(destination),
     )
-    if not frames:
+    if not ordered:
         raise ScanError("Geen filmframes in deze map gevonden.")
     if tolerance < 0:
         raise ScanError("De tolerantie moet 0 of groter zijn.")
+    start, end = _range_bounds(first, last, len(ordered))
+    chosen = ordered[start:end]
+    summary.start_frames = len(chosen)
+    range_label = None
+    if first is not None or last is not None:
+        range_label = (
+            f"{start + 1}-{end} · gevoeligheid {clamp_sensitivity(sensitivity)}"
+            f" · afwijking {int(tolerance)} px · lijn {int(line_y)} px"
+        )
 
-    reference_path = _find_reference(frames, reference_name)
+    reference_path = _find_reference(ordered, reference_name)
     try:
         reference = load_profile(reference_path)
     except (OSError, ValueError) as error:
@@ -142,11 +156,25 @@ def run_scan(
     half = default_template_half(len(reference.profile))
     destination_dir = assert_destination_ok(folder, destination) if move else destination
 
-    total = len(frames)
-    for index, path in enumerate(frames):
+    total = len(chosen)
+    for index, path in enumerate(chosen):
         if cancel is not None and cancel():
             summary.cancelled = True
             break
+        if not path.exists():
+            summary.decisions.append(
+                FrameDecision(
+                    name=path.name,
+                    action="skipped",
+                    shift=None,
+                    correlation=None,
+                    detail="al verplaatst in een eerdere range",
+                    range_label=range_label,
+                )
+            )
+            if progress is not None:
+                progress(index + 1, total, summary)
+            continue
         decision = _judge_frame(
             path,
             reference.profile,
@@ -157,6 +185,7 @@ def run_scan(
             contrast,
             is_reference=path == reference_path,
         )
+        decision.range_label = range_label
         if decision.action == "move":
             summary.outside += 1
             if move:
@@ -177,12 +206,89 @@ def run_scan(
         if progress is not None:
             progress(index + 1, total, summary)
 
-    if move and summary.moved > 0:
+    if write_report and move and summary.moved > 0:
         summary.report = str(
             _write_report(destination_dir, summary, line, tolerance, radius, contrast)
         )
         summary.destination = str(destination_dir)
     return summary
+
+
+def run_batch(
+    folder: Path,
+    destination: Path,
+    ranges: Sequence[object],
+    move: bool = True,
+    progress: ProgressCallback | None = None,
+    cancel: CancelCheck | None = None,
+) -> ScanSummary:
+    """Run each range with the settings stored on that range."""
+    ordered = list_frames(folder)
+    if not ordered:
+        raise ScanError("Geen filmframes in deze map gevonden.")
+    specs = [_range_spec(item, len(ordered)) for item in ranges]
+    if not specs:
+        raise ScanError("Selecteer minstens één range.")
+    for spec in specs:
+        _find_reference(ordered, spec["referenceName"])
+
+    total = sum(spec["toFrame"] - spec["fromFrame"] + 1 for spec in specs)
+    combined = ScanSummary(
+        start_frames=total,
+        moved=0,
+        kept=0,
+        unreadable=0,
+        outside=0,
+        move_failed=0,
+        cancelled=False,
+        destination=str(destination),
+    )
+    destination_dir = assert_destination_ok(folder, destination) if move else destination
+    done = 0
+    for spec in specs:
+        finished = _copy_summary(combined)
+
+        def on_progress(
+            processed: int,
+            _total: int,
+            summary: ScanSummary,
+            finished: ScanSummary = finished,
+            done: int = done,
+        ) -> None:
+            if progress is None:
+                return
+            live = _combine(finished, summary)
+            live.start_frames = total
+            progress(done + processed, total, live)
+
+        part = run_scan(
+            folder,
+            destination_dir,
+            spec["referenceName"],
+            spec["lineY"],
+            spec["tolerance"],
+            spec["searchRadius"],
+            spec["sensitivity"],
+            move=move,
+            progress=on_progress,
+            cancel=cancel,
+            first=spec["fromFrame"],
+            last=spec["toFrame"],
+            frames=ordered,
+            write_report=False,
+        )
+        combined = _combine(combined, part)
+        combined.start_frames = total
+        combined.destination = str(destination_dir)
+        done += spec["toFrame"] - spec["fromFrame"] + 1
+        if part.cancelled:
+            combined.cancelled = True
+            break
+
+    if move and combined.moved > 0:
+        combined.report = str(_write_batch_report(destination_dir, combined))
+        combined.destination = str(destination_dir)
+    return combined
 
 
 def _judge_frame(
@@ -238,6 +344,74 @@ def _judge_frame(
     )
 
 
+def _range_bounds(first: int | None, last: int | None, count: int) -> tuple[int, int]:
+    start = 1 if first is None else int(first)
+    end = count if last is None else int(last)
+    if start < 1 or end < start or end > count:
+        raise ScanError(f"Range {start} tot {end} valt buiten de {count} frames.")
+    return start - 1, end
+
+
+def _range_spec(item: object, count: int) -> dict[str, object]:
+    if not isinstance(item, dict):
+        raise ScanError("Een range is ongeldig.")
+    try:
+        first = int(item["fromFrame"])
+        last = int(item["toFrame"])
+        line_y = int(item.get("lineY", 0))
+        tolerance = int(item.get("tolerance", 8))
+        search_radius = int(item.get("searchRadius", 200))
+        sensitivity = int(item.get("sensitivity", DEFAULT_SENSITIVITY))
+    except (KeyError, TypeError, ValueError) as error:
+        raise ScanError("Een range mist een geldig framenummer of instelling.") from error
+    for value in (item["fromFrame"], item["toFrame"], item.get("lineY", 0), item.get("tolerance", 8)):
+        if isinstance(value, bool):
+            raise ScanError("Een range mist een geldig framenummer of instelling.")
+    _range_bounds(first, last, count)
+    reference = str(item.get("referenceName", "")).strip()
+    if not reference:
+        raise ScanError("Een range heeft geen referentieframe.")
+    if tolerance < 0 or search_radius < 0 or line_y < 0:
+        raise ScanError("Een range heeft een ongeldige instelling.")
+    return {
+        "fromFrame": first,
+        "toFrame": last,
+        "referenceName": reference,
+        "lineY": line_y,
+        "tolerance": tolerance,
+        "searchRadius": search_radius,
+        "sensitivity": clamp_sensitivity(sensitivity),
+    }
+
+
+def _copy_summary(summary: ScanSummary) -> ScanSummary:
+    return ScanSummary(
+        start_frames=summary.start_frames,
+        moved=summary.moved,
+        kept=summary.kept,
+        unreadable=summary.unreadable,
+        outside=summary.outside,
+        move_failed=summary.move_failed,
+        cancelled=summary.cancelled,
+        destination=summary.destination,
+        decisions=list(summary.decisions),
+    )
+
+
+def _combine(base: ScanSummary, extra: ScanSummary) -> ScanSummary:
+    return ScanSummary(
+        start_frames=base.start_frames + extra.start_frames,
+        moved=base.moved + extra.moved,
+        kept=base.kept + extra.kept,
+        unreadable=base.unreadable + extra.unreadable,
+        outside=base.outside + extra.outside,
+        move_failed=base.move_failed + extra.move_failed,
+        cancelled=base.cancelled or extra.cancelled,
+        destination=extra.destination or base.destination,
+        decisions=[*base.decisions, *extra.decisions],
+    )
+
+
 def _find_reference(frames: Sequence[Path], reference_name: str) -> Path:
     for path in frames:
         if path.name == reference_name:
@@ -286,6 +460,31 @@ def _write_report(
         "",
     ]
     for decision in summary.decisions:
+        if decision.action == "keep":
+            continue
+        shift = "" if decision.shift is None else str(decision.shift)
+        lines.append(f"{decision.action}\t{decision.name}\t{shift}\t{decision.detail}")
+    report = destination / "framepositie-rapport.txt"
+    report.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return report
+
+
+def _write_batch_report(destination: Path, summary: ScanSummary) -> Path:
+    lines = [
+        f"Gevonden startframes: {summary.start_frames}",
+        f"Verplaatste frames: {summary.moved}",
+        f"Buiten tolerantie: {summary.outside}",
+        f"Binnen tolerantie: {summary.kept}",
+        f"Niet leesbaar: {summary.unreadable}",
+        f"Verplaatsen mislukt: {summary.move_failed}",
+        "Elke range gebruikt zijn eigen instellingen.",
+        "",
+    ]
+    current = None
+    for decision in summary.decisions:
+        if decision.range_label != current:
+            current = decision.range_label
+            lines.append(f"Range: {current}")
         if decision.action == "keep":
             continue
         shift = "" if decision.shift is None else str(decision.shift)

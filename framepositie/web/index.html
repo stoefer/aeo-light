@@ -9,7 +9,7 @@
 <body>
   <header class="top">
     <div>
-      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.5</span></p>
+      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.6</span></p>
       <h1>Framepositie</h1>
     </div>
     <p class="lede">Zet een horizontale lijn op een goed frame. Alles wat verder dan de tolerantie van die lijn afwijkt, gaat naar een andere map.</p>
@@ -93,6 +93,23 @@
       </label>
       <p id="referenceLabel" class="reference">Referentieframe: nog niet gekozen.</p>
       <button type="button" id="useReference" class="secondary" disabled>Gebruik dit frame als referentie</button>
+
+      <h3>Ranges</h3>
+      <p class="hint">Bewaar een stuk van de rol, bijvoorbeeld frame 100 tot 200, met de gevoeligheid en de andere instellingen die nu gekozen zijn. Vink daarna de ranges aan en voer ze samen uit.</p>
+      <div class="split">
+        <label>Van frame
+          <input id="rangeFrom" type="number" min="1" step="1" value="1">
+        </label>
+        <label>Tot frame
+          <input id="rangeTo" type="number" min="1" step="1" value="1">
+        </label>
+      </div>
+      <div class="actions">
+        <button type="button" id="saveRange" class="secondary">Range toevoegen</button>
+        <button type="button" id="newRange" class="secondary">Nieuwe</button>
+      </div>
+      <ul id="rangeList" class="ranges"></ul>
+      <button type="button" id="runBatch" disabled>Batch uitvoeren</button>
 
       <label class="check">
         <input id="doMove" type="checkbox" checked>
