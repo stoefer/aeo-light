@@ -122,9 +122,11 @@ def _perforation_profile(gray: Image.Image) -> list[float] | None:
 
     A hole column is mostly dark film with a few bright openings. The picture
     in the middle is left out, so a scene change does not move this profile.
+    The band reaches past the clear outer edge: on 16mm the holes sit further
+    in, in the transparent rebate, just before the picture.
     """
     width, height = gray.size
-    margin = int(width * 0.16)
+    margin = int(width * 0.20)
     if margin < 8 or height < 16:
         return None
     pixels = gray.tobytes()
@@ -148,8 +150,8 @@ def _perforation_profile(gray: Image.Image) -> list[float] | None:
         dark_fraction = dark / seen
         if dark_fraction > 0.45 and 0.03 < bright_fraction < 0.55:
             chosen.append(x)
-    chosen = _largest_bands(chosen, step * 2, 4)
-    if len(chosen) < 4:
+    chosen = _largest_bands(chosen, step * 2, 3)
+    if len(chosen) < 3:
         return None
     scale = 1.0 / (255.0 * len(chosen))
     profile = [0.0] * height
@@ -251,7 +253,7 @@ def _load_dpx_profile(path: Path, sample_columns: int) -> FrameData:
         info = read_dpx_info(handle.read(2048))
         stride = row_stride_bytes(info)
         columns = _profile_columns(info.width, sample_columns)
-        margin = int(info.width * 0.16)
+        margin = int(info.width * 0.20)
         step = 4
         perf_columns = (
             list(range(0, margin, step)) + list(range(max(margin, info.width - margin), info.width, step))
@@ -330,9 +332,9 @@ def _perforation_from_samples(
         if dark[index] / seen > 0.45 and 0.03 < bright[index] / seen < 0.55
     ]
     chosen_columns = [columns[index] for index in chosen_index]
-    kept = set(_largest_bands(chosen_columns, 8, 4))
+    kept = set(_largest_bands(chosen_columns, 8, 3))
     selected = [index for index in chosen_index if columns[index] in kept]
-    if len(selected) < 4:
+    if len(selected) < 3:
         return None
     height = len(samples[0])
     scale = 1.0 / (255.0 * len(selected))

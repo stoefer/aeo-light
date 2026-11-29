@@ -76,6 +76,30 @@ def _render_film(path: Path, shift: int, line_y: int, hole_shift: int = 0) -> No
     image.save(path)
 
 
+def _render_clear_rebate(path: Path, hole_shift: int) -> None:
+    """16mm: a bright outer edge, then sprocket holes just before the picture."""
+    width, height = 500, 420
+    image = Image.new("L", (width, height), 150)
+    pixels = image.load()
+    for y in range(height):
+        for x in range(0, 70):
+            pixels[x, y] = 210
+        for x in range(70, 110):
+            pixels[x, y] = 12
+    for hole_y in (40, 250):
+        for y in range(hole_y + hole_shift, min(height, hole_y + hole_shift + 28)):
+            if y < 0:
+                continue
+            for x in range(78, 100):
+                pixels[x, y] = 230
+    bar = 249 + hole_shift
+    for y in range(bar - 9, bar + 9):
+        if 0 <= y < height:
+            for x in range(120, width - 20):
+                pixels[x, y] = 8
+    image.save(path)
+
+
 def _render_repeating(path: Path, bar_y: int, depth: int) -> None:
     """A repeating picture with one frame bar, and no sprocket holes.
 
@@ -330,6 +354,20 @@ class ImageScanTests(unittest.TestCase):
         self.assertIn("perforaties", by_name["sprong.png"].detail)
         self.assertGreaterEqual(abs(by_name["sprong.png"].shift), 66)
         self.assertFalse((folder / "overgang.png").exists())
+        self.assertFalse((folder / "sprong.png").exists())
+
+    def test_holes_in_the_clear_rebate_are_measured(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="framepositie-16mm-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        _render_clear_rebate(folder / "ref.png", 0)
+        _render_clear_rebate(folder / "sprong.png", 70)
+        reference = load_profile(folder / "ref.png")
+        self.assertIsNotNone(reference.perforations)
+        summary = run_scan(folder, folder / "uit", "ref.png", 249, 50, 30, move=True)
+        by_name = {item.name: item for item in summary.decisions}
+        self.assertEqual(by_name["sprong.png"].action, "move")
+        self.assertIn("perforaties", by_name["sprong.png"].detail)
+        self.assertGreaterEqual(abs(by_name["sprong.png"].shift), 60)
         self.assertFalse((folder / "sprong.png").exists())
 
     def test_a_hole_match_far_from_the_frame_bar_stays(self) -> None:
