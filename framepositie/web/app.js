@@ -30,6 +30,7 @@ const destPath = document.querySelector("#destPath");
 const lineInput = document.querySelector("#lineY");
 const toleranceInput = document.querySelector("#tolerance");
 const searchInput = document.querySelector("#searchRadius");
+const cutoff = document.querySelector("#cutoff");
 const sensitivityInput = document.querySelector("#sensitivity");
 const sensitivityValue = document.querySelector("#sensitivityValue");
 const searchArea = document.querySelector("#searchArea");
@@ -94,6 +95,7 @@ function visibleLine() {
 }
 
 function placeGuides() {
+  updateCutoff();
   if (!state.height || frame.hidden || !frame.clientHeight) {
     band.hidden = true;
     line.hidden = true;
@@ -116,6 +118,24 @@ function placeGuides() {
   searchArea.hidden = bottom - top < 1;
   searchArea.style.top = `${top}px`;
   searchArea.style.height = `${Math.max(0, bottom - top)}px`;
+}
+
+function allowancePixels() {
+  return Math.max(0, Math.round(Number(toleranceInput.value) || 0));
+}
+
+function searchPixels() {
+  return Math.max(0, Math.round(Number(searchInput.value) || 0));
+}
+
+function updateCutoff() {
+  const allowance = allowancePixels();
+  const search = searchPixels();
+  let text = `Wegfilteren boven ${allowance} px. De zoekafstand van ${search} px haalt geen frames weg.`;
+  if (search > allowance) {
+    text += ` ${search} px is dus niet de grens.`;
+  }
+  cutoff.textContent = text;
 }
 
 function settingsPayload() {
@@ -358,8 +378,13 @@ async function startScan(skipConfirm) {
     return;
   }
   if (move && !skipConfirm) {
+    const allowance = allowancePixels();
+    const search = searchPixels();
+    const warning = search > allowance
+      ? `Let op: ${search} px is alleen de zoekafstand, niet de grens.\n\n`
+      : "";
     const agreed = window.confirm(
-      `Frames buiten de tolerantie verplaatsen naar\n${destination}\n\nZe verdwijnen uit de bronmap.`
+      `${warning}Toegestane afwijking: ${allowance} px.\nFrames met een grotere afwijking gaan naar\n${destination}\n\nZe verdwijnen uit de bronmap.`
     );
     if (!agreed) return;
   }
@@ -444,6 +469,7 @@ function updateSensitivityLabel() {
 lineInput.addEventListener("input", () => setLine(Number(lineInput.value)));
 toleranceInput.addEventListener("input", placeGuides);
 searchInput.addEventListener("input", placeGuides);
+updateCutoff();
 sensitivityInput.addEventListener("input", () => {
   updateSensitivityLabel();
   scheduleSave();

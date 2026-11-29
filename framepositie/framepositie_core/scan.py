@@ -278,8 +278,10 @@ def _write_report(
         f"Niet leesbaar: {summary.unreadable}",
         f"Verplaatsen mislukt: {summary.move_failed}",
         f"Referentielijn: {line_y} px",
+        f"Wegfilteren boven: {tolerance} px",
         f"Tolerantie: {tolerance} px",
         f"Zoekbereik: {search_radius} px",
+        "Zoekbereik filtert niets weg.",
         f"Gevoeligheid: {sensitivity}",
         "",
     ]

@@ -125,6 +125,8 @@ class ImageScanTests(unittest.TestCase):
         report = (destination / "framepositie-rapport.txt").read_text(encoding="utf-8")
         self.assertIn("Gevonden startframes: 12", report)
         self.assertIn("Verplaatste frames: 3", report)
+        self.assertIn("Wegfilteren boven: 8 px", report)
+        self.assertIn("Zoekbereik filtert niets weg.", report)
 
     def test_dry_run_does_not_move_files(self) -> None:
         demo = create_demo()
@@ -278,6 +280,8 @@ class ServerTests(unittest.TestCase):
         self.assertIn("Vaste map voor verwijderde frames", html)
         self.assertIn('draggable="false"', html)
         self.assertIn("zoekgebied", html)
+        self.assertIn("Toegestane afwijking", html)
+        self.assertIn("Wegfilteren boven", html)
         self.assertIn("Weinig contrast", html)
         self.assertIn("Hoog contrast", html)
 
