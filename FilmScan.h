@@ -193,8 +193,6 @@ public:
 	double SourceFpsHint() const;
 	const char *GetPath() const { return path; }
 	const char *GetBaseName() const { return name; }
-	// Path of one sequence frame. Does not write fnbuf.
-	QString ResolvedFramePath(long frameNum) const;
 
 	double *GetFrame(long frameNum, double *buf) const;
 	FrameTexture *GetFrameImage(long frameNum, FrameTexture *frame) const;

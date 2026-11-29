@@ -26,8 +26,6 @@ uniform vec3 color_balance; // per-channel gain for cast correction (R,G,B)
 uniform vec3 manip_controls; //thresh,threshold amount,  blur
 uniform vec4 overlap; //   y_search Area ,y_ offset,  bottom,  top;
 uniform vec2 video_crop; // top and bottom crop margins for video frame guides
-uniform float show_position_reference_line;
-uniform vec2 position_reference; // x = line y in flip_coord space (0 at top), y = tolerance half-height normalized
 uniform vec2 left_pix_search_bounds; // start/end x of left yellow-line search zone
 uniform float horizontal_stabilize_shift; // normalized X shift for horizontal stabilization
 uniform float vertical_stabilize_shift; // normalized Y shift for vertical stabilization
@@ -675,16 +673,6 @@ vTexRotated = vTexRotated +vec2(0.5,0.5);
             if(abs(flip_coord.y - video_bottom) < 0.002)
                 texel = vec4(1.0, 0.6, 0.0, 0.0); // orange: video bottom guide
 
-        }
-
-        if(show_position_reference_line > 0.5)
-        {
-            float ref_y = clamp(position_reference.x, 0.0, 1.0);
-            float half_band = max(position_reference.y, 0.0);
-            if(half_band > 0.0 && abs(flip_coord.y - ref_y) < half_band)
-                texel = mix(texel, vec4(1.0, 0.78, 0.15, 0.0), 0.18);
-            if(abs(flip_coord.y - ref_y) < 0.0025)
-                texel = vec4(1.0, 0.78, 0.15, 0.0); // gold: position reference
         }
     }
 

@@ -48,7 +48,7 @@ TEMPLATE = app
 
 # The version of AEO-Light
 APP_NAME = AEO-Light
-VERSION = 3.1.63
+VERSION = 3.1.62
 
 # nb: when updating the version number, be sure to update LICENSE.txt too
 
@@ -111,8 +111,7 @@ SOURCES += \
     preferencesdialog.cpp \
     extractdialog.cpp \
     metadata.cpp \
-    videoencoder.cpp \
-    framepositionqc.cpp
+    videoencoder.cpp
 
 HEADERS  += mainwindow.h \
     FilmScan.h \
@@ -134,8 +133,7 @@ HEADERS  += mainwindow.h \
     preferencesdialog.h \
     extractdialog.h \
     metadata.h \
-    videoencoder.h \
-    framepositionqc.h
+    videoencoder.h
 
 FORMS    += mainwindow.ui \
     savesampledialog.ui \

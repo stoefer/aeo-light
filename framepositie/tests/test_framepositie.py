@@ -1,0 +1,302 @@
+"""Controle van de referentielijn, de tolerantie en het verplaatsen."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import struct
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from framepositie_core.demo import create_demo, render_pattern
+from framepositie_core.detect import classify_shift, match_vertical_shift
+from framepositie_core.images import load_profile
+from framepositie_core.scan import ScanError, list_frames, run_scan
+from framepositie_core.server import make_server, reset_state
+
+
+def roll(profile: list[float], shift: int, fill: float = 0.2) -> list[float]:
+    moved = [fill] * len(profile)
+    for index, value in enumerate(profile):
+        target = index + shift
+        if 0 <= target < len(moved):
+            moved[target] = value
+    return moved
+
+
+class DetectTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.reference = [0.2 + ((index * 3) % 5) * 0.04 for index in range(180)]
+        self.reference[70] = 0.0
+        self.reference[71] = 1.0
+        self.reference[72] = 0.05
+
+    def test_same_profile_stays_on_the_line(self) -> None:
+        shift, correlation = match_vertical_shift(self.reference, self.reference, 71, 40)
+        self.assertEqual(shift, 0)
+        self.assertGreater(correlation, 0.99)
+        self.assertEqual(classify_shift(shift, correlation, 8), "keep")
+
+    def test_downward_shift_is_positive(self) -> None:
+        shift, correlation = match_vertical_shift(
+            self.reference, roll(self.reference, 20), 71, 40
+        )
+        self.assertEqual(shift, 20)
+        self.assertGreater(correlation, 0.9)
+        self.assertEqual(classify_shift(shift, correlation, 8), "move")
+
+    def test_upward_shift_is_negative(self) -> None:
+        shift, _correlation = match_vertical_shift(
+            self.reference, roll(self.reference, -12), 71, 40
+        )
+        self.assertEqual(shift, -12)
+
+    def test_tolerance_boundary_keeps_equal_deviation(self) -> None:
+        self.assertEqual(classify_shift(8, 0.95, 8), "keep")
+        self.assertEqual(classify_shift(-8, 0.95, 8), "keep")
+        self.assertEqual(classify_shift(9, 0.95, 8), "move")
+
+    def test_low_correlation_is_outside(self) -> None:
+        self.assertEqual(classify_shift(0, 0.1, 8), "move")
+        self.assertEqual(classify_shift(None, 0.0, 8), "unreadable")
+
+    def test_equal_match_prefers_the_line(self) -> None:
+        shift, _correlation = match_vertical_shift(self.reference, list(self.reference), 71, 30)
+        self.assertEqual(shift, 0)
+
+
+class ImageScanTests(unittest.TestCase):
+    def test_png_sequence_moves_only_frames_outside_tolerance(self) -> None:
+        demo = create_demo()
+        folder = Path(str(demo["folder"]))
+        self.addCleanup(shutil.rmtree, folder, True)
+        summary = run_scan(
+            folder,
+            Path(str(demo["destination"])),
+            str(demo["referenceName"]),
+            int(demo["lineY"]),
+            int(demo["tolerance"]),
+            int(demo["searchRadius"]),
+            move=True,
+        )
+        self.assertEqual(summary.start_frames, 12)
+        self.assertEqual(summary.moved, 3)
+        self.assertEqual(summary.outside, 3)
+        self.assertEqual(summary.kept, 9)
+        self.assertEqual(summary.unreadable, 0)
+        self.assertTrue((folder / "frame_0000.png").exists())
+        self.assertTrue((folder / "frame_0002.png").exists())
+        self.assertFalse((folder / "frame_0003.png").exists())
+        self.assertFalse((folder / "frame_0007.png").exists())
+        self.assertFalse((folder / "frame_0010.png").exists())
+        destination = Path(str(demo["destination"]))
+        self.assertTrue((destination / "frame_0003.png").exists())
+        report = (destination / "framepositie-rapport.txt").read_text(encoding="utf-8")
+        self.assertIn("Gevonden startframes: 12", report)
+        self.assertIn("Verplaatste frames: 3", report)
+
+    def test_dry_run_does_not_move_files(self) -> None:
+        demo = create_demo()
+        folder = Path(str(demo["folder"]))
+        self.addCleanup(shutil.rmtree, folder, True)
+        summary = run_scan(
+            folder,
+            Path(str(demo["destination"])),
+            str(demo["referenceName"]),
+            int(demo["lineY"]),
+            int(demo["tolerance"]),
+            int(demo["searchRadius"]),
+            move=False,
+        )
+        self.assertEqual(summary.moved, 0)
+        self.assertEqual(summary.outside, 3)
+        self.assertEqual(len(list_frames(folder)), 12)
+
+    def test_same_folder_is_refused(self) -> None:
+        demo = create_demo()
+        folder = Path(str(demo["folder"]))
+        self.addCleanup(shutil.rmtree, folder, True)
+        with self.assertRaises(ScanError):
+            run_scan(folder, folder, "frame_0000.png", 120, 8, 80, move=True)
+
+    def test_existing_destination_name_gets_a_suffix(self) -> None:
+        demo = create_demo()
+        folder = Path(str(demo["folder"]))
+        self.addCleanup(shutil.rmtree, folder, True)
+        destination = Path(str(demo["destination"]))
+        destination.mkdir()
+        (destination / "frame_0003.png").write_bytes(b"already")
+        run_scan(folder, destination, "frame_0000.png", 120, 8, 80, move=True)
+        self.assertEqual((destination / "frame_0003.png").read_bytes(), b"already")
+        self.assertTrue((destination / "frame_0003-1.png").exists())
+
+    def test_unreadable_frame_stays(self) -> None:
+        demo = create_demo()
+        folder = Path(str(demo["folder"]))
+        self.addCleanup(shutil.rmtree, folder, True)
+        (folder / "frame_0099.png").write_text("geen beeld", encoding="utf-8")
+        summary = run_scan(folder, Path(str(demo["destination"])), "frame_0000.png", 120, 8, 80)
+        self.assertEqual(summary.start_frames, 13)
+        self.assertEqual(summary.unreadable, 1)
+        self.assertTrue((folder / "frame_0099.png").exists())
+
+    def test_cancel_stops_before_the_end(self) -> None:
+        demo = create_demo()
+        folder = Path(str(demo["folder"]))
+        self.addCleanup(shutil.rmtree, folder, True)
+        seen = {"count": 0}
+
+        def cancel() -> bool:
+            seen["count"] += 1
+            return seen["count"] > 2
+
+        summary = run_scan(
+            folder,
+            Path(str(demo["destination"])),
+            "frame_0000.png",
+            120,
+            8,
+            80,
+            cancel=cancel,
+        )
+        self.assertTrue(summary.cancelled)
+        self.assertLess(len(summary.decisions), 12)
+        self.assertEqual(summary.start_frames, 12)
+
+    def test_natural_order(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="framepositie-order-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        for name in ("frame_10.png", "frame_2.png", "frame_1.png"):
+            render_pattern(40, 30, 12, 0).save(folder / name)
+        names = [path.name for path in list_frames(folder)]
+        self.assertEqual(names, ["frame_1.png", "frame_2.png", "frame_10.png"])
+
+
+class DpxTests(unittest.TestCase):
+    def test_eight_bit_and_ten_bit_profiles_follow_the_bright_row(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="framepositie-dpx-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        eight = folder / "eight.dpx"
+        _write_dpx(eight, width=4, height=6, bit_size=8, bright_row=4)
+        profile = load_profile(eight)
+        self.assertEqual(profile.height, 6)
+        self.assertEqual(profile.profile.index(max(profile.profile)), 4)
+
+        ten = folder / "ten.dpx"
+        _write_dpx(ten, width=2, height=2, bit_size=10, bright_row=1)
+        profile = load_profile(ten)
+        self.assertGreater(profile.profile[1], profile.profile[0])
+
+    def test_bottom_up_orientation_flips_the_profile(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="framepositie-dpx-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = folder / "bottom.dpx"
+        _write_dpx(path, width=4, height=5, bit_size=8, bright_row=0, orientation=2)
+        profile = load_profile(path)
+        self.assertEqual(profile.profile.index(max(profile.profile)), 4)
+
+
+class ServerTests(unittest.TestCase):
+    def setUp(self) -> None:
+        reset_state()
+        self.server = make_server("127.0.0.1", 0)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def tearDown(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        reset_state()
+
+    def test_demo_scan_reports_start_and_moved_counts(self) -> None:
+        demo = self._post("/api/demo", {})
+        folder = Path(demo["folder"])
+        self.addCleanup(shutil.rmtree, folder, True)
+        self.assertEqual(demo["startFrames"], 12)
+        self._post(
+            "/api/scan",
+            {
+                "referenceName": demo["referenceName"],
+                "lineY": demo["lineY"],
+                "tolerance": demo["tolerance"],
+                "searchRadius": demo["searchRadius"],
+                "destination": demo["destination"],
+                "move": True,
+            },
+        )
+        job = self._wait_until_done()
+        self.assertEqual(job["startFrames"], 12)
+        self.assertEqual(job["moved"], 3)
+        self.assertEqual(len(job["movedFiles"]), 3)
+        self.assertEqual(len(job["frames"]), 9)
+        page = urllib.request.urlopen(self.base + "/", timeout=5)
+        html = page.read().decode("utf-8")
+        self.assertIn("Gevonden startframes", html)
+        self.assertIn("Verplaatste frames", html)
+
+    def _post(self, path: str, payload: dict) -> dict:
+        request = urllib.request.Request(
+            self.base + path,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return json.loads(response.read().decode("utf-8"))
+
+    def _wait_until_done(self) -> dict:
+        for _ in range(100):
+            with urllib.request.urlopen(self.base + "/api/job", timeout=5) as response:
+                job = json.loads(response.read().decode("utf-8"))
+            if job.get("error"):
+                self.fail(job["error"])
+            if job.get("done") and not job.get("running"):
+                return job
+            threading.Event().wait(0.05)
+        self.fail("scan werd niet op tijd klaar")
+
+
+def _write_dpx(
+    path: Path,
+    width: int,
+    height: int,
+    bit_size: int,
+    bright_row: int,
+    orientation: int = 0,
+) -> None:
+    header = bytearray(2048)
+    header[0:4] = b"SDPX"
+    struct.pack_into(">I", header, 4, 2048)
+    header[8:16] = b"V1.0\x00\x00\x00\x00"
+    struct.pack_into(">H", header, 768, orientation)
+    struct.pack_into(">H", header, 770, 1)
+    struct.pack_into(">I", header, 772, width)
+    struct.pack_into(">I", header, 776, height)
+    header[800] = 50
+    header[803] = bit_size
+    struct.pack_into(">H", header, 804, 0)
+    struct.pack_into(">H", header, 806, 0)
+    struct.pack_into(">I", header, 808, 2048)
+    rows = []
+    for y in range(height):
+        bright = y == bright_row
+        if bit_size == 8:
+            value = 255 if bright else 0
+            rows.append(bytes([value, value, value]) * width)
+        else:
+            value = 1023 if bright else 0
+            word = (value << 22) | (value << 12) | (value << 2)
+            rows.append(struct.pack(">I", word) * width)
+    path.write_bytes(bytes(header) + b"".join(rows))
+
+
+if __name__ == "__main__":
+    unittest.main()

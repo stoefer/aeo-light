@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Framepositie</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="top">
+    <div>
+      <p class="eyebrow">Filmframes</p>
+      <h1>Framepositie</h1>
+    </div>
+    <p class="lede">Zet een horizontale lijn op een goed frame. Alles wat verder dan de tolerantie van die lijn afwijkt, gaat naar een andere map.</p>
+  </header>
+
+  <main>
+    <section class="stage-panel" aria-label="Preview">
+      <div class="viewer" id="viewer">
+        <div class="gate" id="gate">
+          <img id="frame" alt="Huidig filmframe" hidden>
+          <div id="band" class="band" hidden></div>
+          <div id="line" class="line" hidden>
+            <span id="lineLabel">referentie</span>
+          </div>
+        </div>
+        <p id="empty" class="empty">Open een map om het eerste frame te zien.</p>
+      </div>
+      <div class="transport">
+        <button type="button" id="prevFrame" disabled aria-label="Vorig frame">←</button>
+        <input id="frameSlider" type="range" min="0" max="0" value="0" disabled>
+        <button type="button" id="nextFrame" disabled aria-label="Volgend frame">→</button>
+      </div>
+      <p id="frameMeta" class="meta">Geen frames geladen.</p>
+      <p id="frameVerdict" class="verdict"></p>
+    </section>
+
+    <aside class="controls">
+      <section class="counts" aria-live="polite">
+        <article>
+          <h2>Gevonden startframes</h2>
+          <p id="startCount">—</p>
+        </article>
+        <article>
+          <h2>Verplaatste frames</h2>
+          <p id="movedCount">—</p>
+        </article>
+      </section>
+      <p id="extraCounts" class="extra"></p>
+      <p id="status" class="status" role="status"></p>
+
+      <label class="field">Bronmap
+        <span class="row">
+          <input id="sourcePath" type="text" spellcheck="false" placeholder="/pad/naar/frames">
+          <button type="button" id="browseSource">Kies</button>
+        </span>
+      </label>
+      <label class="field">Bestemmingsmap
+        <span class="row">
+          <input id="destPath" type="text" spellcheck="false" placeholder="/pad/naar/fout-gepositioneerd">
+          <button type="button" id="browseDest">Kies</button>
+        </span>
+      </label>
+      <button type="button" id="openFolder" class="secondary">Map openen</button>
+
+      <div class="split">
+        <label>Referentielijn (px)
+          <input id="lineY" type="number" min="0" value="0" disabled>
+        </label>
+        <label>Tolerantie (px)
+          <input id="tolerance" type="number" min="0" max="2000" value="8">
+        </label>
+      </div>
+      <label class="field">Zoekbereik (px)
+        <input id="searchRadius" type="number" min="0" max="4000" value="200">
+      </label>
+      <p id="referenceLabel" class="reference">Referentieframe: nog niet gekozen.</p>
+      <button type="button" id="useReference" class="secondary" disabled>Gebruik dit frame als referentie</button>
+
+      <label class="check">
+        <input id="doMove" type="checkbox" checked>
+        Frames buiten de tolerantie verplaatsen
+      </label>
+
+      <div class="actions">
+        <button type="button" id="scan" disabled>Detecteer en verplaats</button>
+        <button type="button" id="cancel" class="secondary" hidden>Stoppen</button>
+      </div>
+      <p class="hint">Zoekbereik = hoe ver het kenmerk nog herkend wordt. Tolerantie = wat op zijn plek mag blijven.</p>
+      <div class="progress" id="progressWrap" hidden>
+        <div id="progressBar"></div>
+      </div>
+      <p id="progressText" class="meta"></p>
+
+      <h3>Verplaatst</h3>
+      <ul id="movedList" class="moved"></ul>
+      <p class="hint"><button type="button" id="demo" class="link">Probeer met een voorbeeldreeks</button></p>
+    </aside>
+  </main>
+
+  <div id="modal" class="modal" hidden>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="browseTitle">
+      <h2 id="browseTitle">Map kiezen</h2>
+      <p id="browsePath" class="path"></p>
+      <p id="browseCount" class="meta"></p>
+      <div class="browse-actions">
+        <button type="button" id="browseUp" class="secondary">Omhoog</button>
+        <button type="button" id="browseUse">Deze map gebruiken</button>
+        <button type="button" id="browseClose" class="secondary">Sluiten</button>
+      </div>
+      <ul id="browseList" class="browse"></ul>
+    </div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
