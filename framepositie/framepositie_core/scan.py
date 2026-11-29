@@ -10,11 +10,13 @@ import shutil
 
 from framepositie_core.detect import (
     DEFAULT_SENSITIVITY,
+    HOLE_REACH,
     PERF_MIN_CORRELATION,
     classify_shift,
     clamp_search_radius,
     clamp_sensitivity,
     match_frame_bar,
+    match_hole_positions,
     match_perforation_shift,
     match_vertical_shift,
     min_correlation_for,
@@ -197,7 +199,27 @@ def run_scan(
         decision.range_label = range_label
         if decision.action == "move":
             summary.outside += 1
-            if move:
+        elif decision.action == "keep":
+            summary.kept += 1
+        elif decision.action == "unreadable":
+            summary.unreadable += 1
+        summary.decisions.append(decision)
+        if progress is not None:
+            progress(index + 1, total, summary)
+
+    if not summary.cancelled:
+        _keep_shared_shifts(summary.decisions, tolerance)
+        summary.kept = sum(1 for item in summary.decisions if item.action == "keep")
+        summary.outside = sum(1 for item in summary.decisions if item.action == "move")
+        summary.unreadable = sum(1 for item in summary.decisions if item.action == "unreadable")
+        paths = {path.name: path for path in chosen}
+        if move:
+            for decision in summary.decisions:
+                if decision.action != "move":
+                    continue
+                path = paths.get(decision.name)
+                if path is None or not path.exists():
+                    continue
                 try:
                     target = move_frame(path, destination_dir)
                 except OSError as error:
@@ -207,13 +229,11 @@ def run_scan(
                 else:
                     decision.destination = str(target)
                     summary.moved += 1
-        elif decision.action == "keep":
-            summary.kept += 1
-        elif decision.action == "unreadable":
-            summary.unreadable += 1
-        summary.decisions.append(decision)
+            summary.outside = sum(
+                1 for item in summary.decisions if item.action in ("move", "move_failed")
+            )
         if progress is not None:
-            progress(index + 1, total, summary)
+            progress(total, total, summary)
 
     if write_report and move and summary.moved > 0:
         summary.report = str(
@@ -357,39 +377,58 @@ def _judge_frame(
             detail=str(error),
         )
     floor = min_correlation_for(sensitivity)
-    perf_shift, perf_correlation = match_perforation_shift(
+    hole_reach = max(HOLE_REACH, int(tolerance) + 40)
+    perf_shift, perf_correlation = match_hole_positions(
         reference_perforations,
         candidate.perforations,
-        search_radius,
+        line_y,
+        hole_reach,
     )
+    if perf_shift is None:
+        perf_shift, perf_correlation = match_perforation_shift(
+            reference_perforations,
+            candidate.perforations,
+            min(int(search_radius), hole_reach),
+        )
+        perf_clear = perf_shift is not None and perf_correlation >= PERF_MIN_CORRELATION
+    else:
+        perf_clear = True
     bar_shift = match_frame_bar(
         reference_profile, candidate.profile, line_y, search_radius
     )
-    perf_clear = perf_shift is not None and perf_correlation >= PERF_MIN_CORRELATION
     allowance = int(tolerance)
     perf_outside = perf_clear and abs(int(perf_shift)) > allowance
     bar_inside = bar_shift is not None and abs(int(bar_shift)) <= allowance
-    # Fog or a light leak can make the hole match lock onto another bright
-    # patch hundreds of pixels away. The frame bar then still sits inside
-    # the allowance, and that frame stays.
-    hole_miss = (
+    bar_outside = bar_shift is not None and abs(int(bar_shift)) > allowance
+    # The hole and the frame bar describe one jump when they sit on the same
+    # side of the allowance and within one allowance of each other.
+    agreed = (
         perf_outside
-        and bar_inside
-        and abs(int(perf_shift) - int(bar_shift)) > allowance
+        and bar_outside
+        and abs(int(perf_shift) - int(bar_shift)) <= allowance
     )
-    if perf_outside and not hole_miss:
-        bar_note = "" if bar_shift is None else f", beeldovergang {int(bar_shift):+d} px"
+    if agreed:
         return FrameDecision(
             name=path.name,
             action="move",
             shift=int(perf_shift),
             correlation=perf_correlation,
-            detail=f"perforaties {int(perf_shift):+d} px{bar_note}",
+            detail=f"perforaties {int(perf_shift):+d} px, beeldovergang {int(bar_shift):+d} px",
+        )
+    # A hole that jumps while the frame bar stays has locked onto another
+    # bright patch. The bar is the position of the film, so the frame stays.
+    if perf_outside and bar_inside:
+        return FrameDecision(
+            name=path.name,
+            action="keep",
+            shift=int(bar_shift),
+            correlation=1.0,
+            detail=f"beeldovergang {int(bar_shift):+d} px, perforaties {int(perf_shift):+d} px",
         )
     # The frame bar is the second measurement. It catches a bad scan whose
     # holes stayed inside the allowance, including an upward jump whose
     # picture match locks onto a nearby edge. A scene change leaves the bar.
-    if bar_shift is not None and abs(int(bar_shift)) > int(tolerance):
+    if bar_outside:
         perf_note = "" if not perf_clear else f", perforaties {int(perf_shift):+d} px"
         return FrameDecision(
             name=path.name,
@@ -398,7 +437,15 @@ def _judge_frame(
             correlation=1.0,
             detail=f"beeldovergang {int(bar_shift):+d} px{perf_note}",
         )
-    if perf_clear and not hole_miss:
+    if perf_outside:
+        return FrameDecision(
+            name=path.name,
+            action="move",
+            shift=int(perf_shift),
+            correlation=perf_correlation,
+            detail=f"perforaties {int(perf_shift):+d} px",
+        )
+    if perf_clear:
         bar_note = "" if bar_shift is None else f", beeldovergang {int(bar_shift):+d} px"
         return FrameDecision(
             name=path.name,
@@ -466,6 +513,52 @@ def _judge_frame(
         correlation=correlation,
         detail=detail,
     )
+
+
+def _film_measurement(detail: str) -> bool:
+    return detail.startswith("perforaties") or detail.startswith("beeldovergang")
+
+
+def _keep_shared_shifts(decisions: list[FrameDecision], tolerance: int) -> None:
+    """Keep a modest shift that repeats on three frames in a row.
+
+    A bad scan is one frame that jumps while its neighbours stay on the
+    reference. The same shift on a run of frames is the measurement, not a
+    shock. A jump larger than 120 px still goes, even when several frames
+    share it.
+    """
+    allowance = max(0, int(tolerance))
+    modest = 120
+    slack = max(12, allowance // 2)
+    group: list[int] = []
+
+    def close_group() -> None:
+        if len(group) >= 3:
+            for index in group:
+                decision = decisions[index]
+                decision.action = "keep"
+                decision.detail = (
+                    f"zelfde verschuiving als de omliggende frames ({int(decision.shift):+d} px)"
+                )
+        group.clear()
+
+    for index, decision in enumerate(decisions):
+        shift = decision.shift
+        in_run = (
+            decision.action == "move"
+            and shift is not None
+            and _film_measurement(decision.detail)
+            and allowance < abs(int(shift)) <= modest
+        )
+        if not in_run:
+            close_group()
+            continue
+        if group:
+            previous = decisions[group[-1]].shift
+            if previous is None or abs(int(shift) - int(previous)) > slack:
+                close_group()
+        group.append(index)
+    close_group()
 
 
 def _range_bounds(first: int | None, last: int | None, count: int) -> tuple[int, int]:
@@ -653,8 +746,12 @@ def _write_report(
         "De zoekafstand wordt verbreed tot de framelijn een top heeft.",
         "Wegfilteren gebeurt alleen boven de toegestane afwijking.",
         "Perforaties zijn de primaire meting.",
+        "Het gat is de positie van de heldere opening.",
         "De beeldovergang is de tweede meting.",
+        "Een frame gaat weg wanneer gat en beeldovergang dezelfde sprong aangeven.",
+        "Een gat dat verspringt terwijl de lijn blijft liggen, blijft.",
         "Een sprong van die lijn gaat weg, ook als het beeld binnen de pixelafwijking lijkt te blijven.",
+        "Dezelfde verschuiving op drie opeenvolgende frames blijft liggen.",
         f"Gevoeligheid: {sensitivity}",
         "",
     ])
@@ -680,8 +777,12 @@ def _write_batch_report(destination: Path, summary: ScanSummary) -> Path:
         "De zoekafstand wordt verbreed tot de framelijn een top heeft.",
         "Wegfilteren gebeurt alleen boven de toegestane afwijking.",
         "Perforaties zijn de primaire meting.",
+        "Het gat is de positie van de heldere opening.",
         "De beeldovergang is de tweede meting.",
+        "Een frame gaat weg wanneer gat en beeldovergang dezelfde sprong aangeven.",
+        "Een gat dat verspringt terwijl de lijn blijft liggen, blijft.",
         "Een sprong van die lijn gaat weg, ook als het beeld binnen de pixelafwijking lijkt te blijven.",
+        "Dezelfde verschuiving op drie opeenvolgende frames blijft liggen.",
         "",
     ]
     current = None

@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT))
 from framepositie_core.demo import create_demo, render_pattern
 from framepositie_core.detect import (
     classify_shift,
+    match_hole_positions,
     match_vertical_shift,
     min_correlation_for,
     prepare_profile,
@@ -47,9 +48,9 @@ def _render_edges(path: Path, top_shift: int, bottom_shift: int) -> None:
     image.save(path)
 
 
-def _render_film(path: Path, shift: int, line_y: int, hole_shift: int = 0) -> None:
+def _render_film(path: Path, shift: int, line_y: int, hole_shift: int = 0, height: int = 420) -> None:
     """A scan with sprocket holes and a frame line in the picture."""
-    width, height = 220, 420
+    width = 220
     image = Image.new("L", (width, height), 40)
     pixels = image.load()
     for y in range(height):
@@ -208,6 +209,26 @@ class DetectTests(unittest.TestCase):
         self.assertEqual(resolve_shift(-50, -50, 40), (-50, "framelijn"))
         self.assertEqual(resolve_shift(10, 8, 40), (10, "framelijn"))
         self.assertEqual(resolve_shift(-45, None, 40), (-45, "framelijn"))
+
+    def test_hole_positions_follow_the_openings_and_ignore_a_far_patch(self) -> None:
+        reference = [0.04] * 420
+        moved = [0.04] * 420
+        patched = [0.04] * 420
+        for start in (40, 160, 280):
+            for offset in range(26):
+                reference[start + offset] = 0.92
+                moved[start + 70 + offset] = 0.92
+                patched[start + offset] = 0.92
+        for offset in range(26):
+            patched[230 + offset] = 0.98
+        same, confidence = match_hole_positions(reference, reference, 250)
+        self.assertEqual(same, 0)
+        self.assertGreaterEqual(confidence, 0.9)
+        shift, _confidence = match_hole_positions(reference, moved, 250)
+        self.assertGreaterEqual(shift, 66)
+        self.assertLessEqual(shift, 74)
+        false_shift, _confidence = match_hole_positions(reference, patched, 250)
+        self.assertEqual(false_shift, 0)
 
     def test_equal_match_prefers_the_line(self) -> None:
         shift, _correlation, _on_edge = match_vertical_shift(self.reference, list(self.reference), 71, 30)
@@ -384,6 +405,57 @@ class ImageScanTests(unittest.TestCase):
         self.assertEqual(by_name["sprong.png"].action, "move")
         self.assertTrue((folder / "mist.png").exists())
         self.assertFalse((folder / "sprong.png").exists())
+
+    def test_a_bright_patch_in_the_rebate_does_not_move_a_correct_frame(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="framepositie-vlek-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        line = 250
+        _render_film(folder / "ref.png", 0, line)
+        patch = folder / "vlek.png"
+        _render_film(patch, 0, line)
+        image = Image.open(patch)
+        pixels = image.load()
+        for y in range(200, 226):
+            for x in list(range(8, 30)) + list(range(image.width - 30, image.width - 8)):
+                pixels[x, y] = 250
+        image.save(patch)
+        summary = run_scan(folder, folder / "uit", "ref.png", line, 50, 30, move=True)
+        decision = next(item for item in summary.decisions if item.name == "vlek.png")
+        self.assertEqual(decision.action, "keep")
+        self.assertTrue(patch.exists())
+
+    def test_a_shared_modest_shift_stays_and_an_isolated_jump_goes(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="framepositie-reeks-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        line = 250
+        _render_film(folder / "frame_00.png", 0, line, height=720)
+        for name in ("frame_01.png", "frame_02.png", "frame_03.png"):
+            _render_film(folder / name, 60, line, hole_shift=60, height=720)
+        _render_film(folder / "frame_04.png", 0, line, height=720)
+        _render_film(folder / "frame_05.png", 160, line, hole_shift=160, height=720)
+        _render_film(folder / "frame_06.png", 0, line, height=720)
+        summary = run_scan(folder, folder / "uit", "frame_00.png", line, 50, 30, move=True)
+        by_name = {item.name: item for item in summary.decisions}
+        for name in ("frame_01.png", "frame_02.png", "frame_03.png"):
+            self.assertEqual(by_name[name].action, "keep", by_name[name].detail)
+            self.assertIn("omliggende", by_name[name].detail)
+            self.assertTrue((folder / name).exists())
+        self.assertEqual(by_name["frame_05.png"].action, "move")
+        self.assertGreaterEqual(abs(by_name["frame_05.png"].shift), 140)
+        self.assertFalse((folder / "frame_05.png").exists())
+        self.assertEqual(summary.moved, 1)
+
+    def test_a_run_of_large_jumps_is_still_removed(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="framepositie-grote-sprong-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        line = 250
+        _render_film(folder / "frame_00.png", 0, line, height=720)
+        for name in ("frame_01.png", "frame_02.png", "frame_03.png"):
+            _render_film(folder / name, 160, line, hole_shift=160, height=720)
+        summary = run_scan(folder, folder / "uit", "frame_00.png", line, 50, 30, move=True)
+        moved = {item.name for item in summary.decisions if item.action == "move"}
+        self.assertEqual(moved, {"frame_01.png", "frame_02.png", "frame_03.png"})
+        self.assertEqual(summary.moved, 3)
 
     def test_a_shallow_upward_jump_is_removed_when_the_picture_stays(self) -> None:
         folder = Path(tempfile.mkdtemp(prefix="framepositie-hoog-"))

@@ -18,6 +18,8 @@ TIE_MARGIN = 0.01
 DEFAULT_SENSITIVITY = 50
 PERF_MIN_CORRELATION = 0.72
 PERF_SAMPLE = 4
+HOLE_REACH = 320
+HOLE_MATCH_SLACK = 12
 
 
 def default_template_half(height: int) -> int:
@@ -391,6 +393,110 @@ def match_perforation_shift(
         return None, correlation
     refined = _refine_shift(reference, candidate, full_shift, factor)
     return refined, correlation
+
+
+def hole_centers(profile: Sequence[float]) -> list[int]:
+    """Row of each bright sprocket opening in a perforation profile.
+
+    The center is the brightness-weighted middle of the opening. A speck
+    narrower than six rows is left out, and a one-pixel gap does not split
+    one hole into two.
+    """
+    samples = [float(value) for value in profile]
+    count = len(samples)
+    if count < 16:
+        return []
+    median = sorted(samples)[count // 2]
+    threshold = max(0.35, median + 0.18)
+    runs: list[tuple[int, int]] = []
+    start: int | None = None
+    for index, value in enumerate(samples):
+        if value >= threshold:
+            if start is None:
+                start = index
+        elif start is not None:
+            runs.append((start, index))
+            start = None
+    if start is not None:
+        runs.append((start, count))
+    merged: list[tuple[int, int]] = []
+    for run_start, run_end in runs:
+        if merged and run_start - merged[-1][1] <= 2:
+            merged[-1] = (merged[-1][0], run_end)
+        else:
+            merged.append((run_start, run_end))
+    centers: list[int] = []
+    for run_start, run_end in merged:
+        if run_end - run_start < 6:
+            continue
+        centers.append(_weighted_center(samples, run_start, run_end))
+    return centers
+
+
+def _weighted_center(samples: Sequence[float], start: int, end: int) -> int:
+    total = 0.0
+    weight = 0.0
+    for index in range(start, end):
+        value = float(samples[index])
+        total += index * value
+        weight += value
+    if weight <= 0.0:
+        return (start + end - 1) // 2
+    return int(round(total / weight))
+
+
+def match_hole_positions(
+        reference: Sequence[float] | None,
+        candidate: Sequence[float] | None,
+        line_y: int,
+        reach: int = HOLE_REACH,
+) -> tuple[int | None, float]:
+    """Shift of the sprocket opening nearest the reference line.
+
+    Each hole is a position, not a sliding copy of the whole strip. The
+    shift that lines up the most openings wins. A bright patch that lines
+    up with only one opening loses to the shift that keeps the rest of the
+    holes together, and a patch outside the reach cannot become the match.
+    """
+    if not reference or not candidate:
+        return None, 0.0
+    ref = hole_centers(reference)
+    cand = hole_centers(candidate)
+    if not ref or not cand:
+        return None, 0.0
+    anchor = min(ref, key=lambda row: (abs(row - int(line_y)), row))
+    limit = max(80, int(reach))
+    shifts = {0}
+    for center in cand:
+        shift = int(center) - int(anchor)
+        if abs(shift) <= limit:
+            shifts.add(shift)
+
+    def ranked(shift: int) -> tuple[int, int, int]:
+        matched = 0
+        error = 0
+        for row in ref:
+            target = row + shift
+            nearest = min(cand, key=lambda other: abs(other - target))
+            delta = abs(int(nearest) - int(target))
+            if delta <= HOLE_MATCH_SLACK:
+                matched += 1
+                error += delta
+        return matched, -abs(int(shift)), -error
+
+    best_shift = max(shifts, key=ranked)
+    matched, _prefer_small, _prefer_tight = ranked(best_shift)
+    if matched < 1 or matched * 2 < len(ref):
+        return None, 0.0
+    deltas = []
+    for row in ref:
+        target = row + best_shift
+        nearest = min(cand, key=lambda other: abs(other - target))
+        if abs(int(nearest) - int(target)) <= HOLE_MATCH_SLACK:
+            deltas.append(int(nearest) - int(row))
+    deltas.sort()
+    refined = deltas[len(deltas) // 2]
+    return int(refined), matched / len(ref)
 
 
 def _refine_shift(
