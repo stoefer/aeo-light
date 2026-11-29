@@ -30,6 +30,9 @@ const destPath = document.querySelector("#destPath");
 const lineInput = document.querySelector("#lineY");
 const toleranceInput = document.querySelector("#tolerance");
 const searchInput = document.querySelector("#searchRadius");
+const sensitivityInput = document.querySelector("#sensitivity");
+const sensitivityValue = document.querySelector("#sensitivityValue");
+const searchArea = document.querySelector("#searchArea");
 const referenceLabel = document.querySelector("#referenceLabel");
 const startCount = document.querySelector("#startCount");
 const movedCount = document.querySelector("#movedCount");
@@ -94,18 +97,25 @@ function placeGuides() {
   if (!state.height || frame.hidden || !frame.clientHeight) {
     band.hidden = true;
     line.hidden = true;
+    searchArea.hidden = true;
     return;
   }
   const scale = frame.clientHeight / state.height;
   const shown = visibleLine();
   const y = shown * scale;
   const tolerance = Math.max(0, Number(toleranceInput.value) || 0) * scale;
+  const radius = Math.max(0, Number(searchInput.value) || 0) * scale;
+  const top = Math.max(0, y - radius);
+  const bottom = Math.min(frame.clientHeight, y + radius);
   line.hidden = false;
   line.style.top = `${y}px`;
   lineLabel.textContent = `referentie ${shown} px  ±${toleranceInput.value || 0}`;
   band.hidden = false;
   band.style.top = `${y - tolerance}px`;
   band.style.height = `${tolerance * 2}px`;
+  searchArea.hidden = bottom - top < 1;
+  searchArea.style.top = `${top}px`;
+  searchArea.style.height = `${Math.max(0, bottom - top)}px`;
 }
 
 function settingsPayload() {
@@ -113,6 +123,7 @@ function settingsPayload() {
     lineY: state.lineTouched ? state.lineY : null,
     fixedFolder: fixedFolder.checked,
     fixedDestination: destPath.value.trim(),
+    sensitivity: Number(sensitivityInput.value),
   };
 }
 
@@ -367,6 +378,7 @@ async function startScan(skipConfirm) {
         lineY: state.lineY,
         tolerance: Number(toleranceInput.value),
         searchRadius: Number(searchInput.value),
+        sensitivity: Number(sensitivityInput.value),
         destination,
         move,
       }),
@@ -425,8 +437,17 @@ viewer.addEventListener("pointercancel", () => {
   state.dragging = false;
 });
 
+function updateSensitivityLabel() {
+  sensitivityValue.textContent = String(sensitivityInput.value);
+}
+
 lineInput.addEventListener("input", () => setLine(Number(lineInput.value)));
 toleranceInput.addEventListener("input", placeGuides);
+searchInput.addEventListener("input", placeGuides);
+sensitivityInput.addEventListener("input", () => {
+  updateSensitivityLabel();
+  scheduleSave();
+});
 window.addEventListener("resize", placeGuides);
 
 frameSlider.addEventListener("input", () => showFrame(Number(frameSlider.value)));
@@ -583,6 +604,10 @@ api("/api/settings").then((data) => {
     fixedFolder.checked = true;
     state.destAuto = false;
     if (data.fixedDestination) destPath.value = data.fixedDestination;
+  }
+  if (typeof data.sensitivity === "number") {
+    sensitivityInput.value = String(data.sensitivity);
+    updateSensitivityLabel();
   }
   state.settingsReady = true;
   if (userMovedLine || fixedFolder.checked) saveSettings();

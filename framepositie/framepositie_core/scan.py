@@ -9,10 +9,13 @@ from pathlib import Path
 import shutil
 
 from framepositie_core.detect import (
+    DEFAULT_SENSITIVITY,
     classify_shift,
     clamp_search_radius,
+    clamp_sensitivity,
     default_template_half,
     match_vertical_shift,
+    min_correlation_for,
 )
 from framepositie_core.images import FRAME_EXTENSIONS, load_profile
 
@@ -104,6 +107,7 @@ def run_scan(
     line_y: int,
     tolerance: int,
     search_radius: int,
+    sensitivity: int = DEFAULT_SENSITIVITY,
     move: bool = True,
     progress: ProgressCallback | None = None,
     cancel: CancelCheck | None = None,
@@ -134,6 +138,7 @@ def run_scan(
 
     line = min(max(int(line_y), 0), len(reference.profile) - 1)
     radius = clamp_search_radius(search_radius, tolerance, len(reference.profile))
+    contrast = clamp_sensitivity(sensitivity)
     half = default_template_half(len(reference.profile))
     destination_dir = assert_destination_ok(folder, destination) if move else destination
 
@@ -149,6 +154,7 @@ def run_scan(
             radius,
             half,
             tolerance,
+            contrast,
             is_reference=path == reference_path,
         )
         if decision.action == "move":
@@ -173,7 +179,7 @@ def run_scan(
 
     if move and summary.moved > 0:
         summary.report = str(
-            _write_report(destination_dir, summary, line, tolerance, radius)
+            _write_report(destination_dir, summary, line, tolerance, radius, contrast)
         )
         summary.destination = str(destination_dir)
     return summary
@@ -186,6 +192,7 @@ def _judge_frame(
     search_radius: int,
     template_half: int,
     tolerance: int,
+    sensitivity: int,
     is_reference: bool,
 ) -> FrameDecision:
     if is_reference:
@@ -206,17 +213,19 @@ def _judge_frame(
             correlation=None,
             detail=str(error),
         )
+    floor = min_correlation_for(sensitivity)
     shift, correlation = match_vertical_shift(
         reference_profile,
         candidate.profile,
         line_y,
         search_radius,
         template_half,
+        sensitivity=sensitivity,
     )
-    action = classify_shift(shift, correlation, tolerance)
+    action = classify_shift(shift, correlation, tolerance, floor)
     if action == "unreadable":
         detail = "geen meting mogelijk binnen het zoekbereik"
-    elif action == "move" and (correlation < 0.35 or shift is None):
+    elif action == "move" and (correlation < floor or shift is None):
         detail = f"lage overeenkomst ({correlation:.2f})"
     else:
         detail = f"afwijking {int(shift):+d} px"
@@ -259,6 +268,7 @@ def _write_report(
     line_y: int,
     tolerance: int,
     search_radius: int,
+    sensitivity: int = DEFAULT_SENSITIVITY,
 ) -> Path:
     lines = [
         f"Gevonden startframes: {summary.start_frames}",
@@ -270,6 +280,7 @@ def _write_report(
         f"Referentielijn: {line_y} px",
         f"Tolerantie: {tolerance} px",
         f"Zoekbereik: {search_radius} px",
+        f"Gevoeligheid: {sensitivity}",
         "",
     ]
     for decision in summary.decisions:

@@ -29,7 +29,7 @@ def settings_path() -> Path:
 
 
 def default_settings() -> dict[str, object]:
-    return {"lineY": None, "fixedFolder": False, "fixedDestination": ""}
+    return {"lineY": None, "fixedFolder": False, "fixedDestination": "", "sensitivity": 50}
 
 
 def load_settings() -> dict[str, object]:
@@ -48,6 +48,9 @@ def load_settings() -> dict[str, object]:
     destination = data.get("fixedDestination")
     if isinstance(destination, str) and "\x00" not in destination and len(destination) <= 1024:
         settings["fixedDestination"] = destination.strip()
+    sensitivity = data.get("sensitivity")
+    if isinstance(sensitivity, int) and not isinstance(sensitivity, bool) and 0 <= sensitivity <= 100:
+        settings["sensitivity"] = sensitivity
     return settings
 
 
@@ -68,6 +71,11 @@ def update_settings(body: dict[str, object]) -> dict[str, object]:
         if not isinstance(destination, str) or "\x00" in destination or len(destination) > 1024:
             raise ValueError("Bestemmingsmap is ongeldig.")
         settings["fixedDestination"] = destination.strip()
+    if "sensitivity" in body:
+        sensitivity = body["sensitivity"]
+        if isinstance(sensitivity, bool) or not isinstance(sensitivity, int) or not 0 <= sensitivity <= 100:
+            raise ValueError("Gevoeligheid moet een geheel getal van 0 tot 100 zijn.")
+        settings["sensitivity"] = sensitivity
     path = settings_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
@@ -334,6 +342,10 @@ class Handler(BaseHTTPRequestHandler):
             line_y = int(body.get("lineY", 0))
             tolerance = int(body.get("tolerance", 8))
             search_radius = int(body.get("searchRadius", 200))
+            raw_sensitivity = body.get("sensitivity", 50)
+            if isinstance(raw_sensitivity, bool) or not isinstance(raw_sensitivity, (int, float)):
+                raise ScanError("Gevoeligheid moet een getal van 0 tot 100 zijn.")
+            sensitivity = int(raw_sensitivity)
         except (TypeError, ValueError) as error:
             raise ScanError("Lijn, tolerantie en zoekbereik moeten hele getallen zijn.") from error
         move = bool(body.get("move", True))
@@ -363,6 +375,7 @@ class Handler(BaseHTTPRequestHandler):
                     line_y,
                     tolerance,
                     search_radius,
+                    sensitivity,
                     move=move,
                     progress=progress,
                     cancel=cancel_event.is_set,

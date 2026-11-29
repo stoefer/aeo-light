@@ -15,6 +15,7 @@ import math
 
 MIN_CORRELATION = 0.35
 TIE_MARGIN = 0.01
+DEFAULT_SENSITIVITY = 50
 
 
 def default_template_half(height: int) -> int:
@@ -22,6 +23,69 @@ def default_template_half(height: int) -> int:
     if height <= 0:
         return 1
     return max(8, min(32, height // 10))
+
+
+def clamp_sensitivity(sensitivity: int) -> int:
+    """0 is weinig contrast, 100 is hoog contrast."""
+    return min(100, max(0, int(sensitivity)))
+
+
+def min_correlation_for(sensitivity: int = DEFAULT_SENSITIVITY) -> float:
+    """Acceptance floor. Faint frames may match more loosely than sharp ones."""
+    level = clamp_sensitivity(sensitivity) / 100
+    return 0.15 + level * 0.40
+
+
+def prepare_profile(profile: Sequence[float], sensitivity: int = DEFAULT_SENSITIVITY) -> list[float]:
+    """Shape a row profile for the chosen contrast.
+
+    The middle setting leaves the profile unchanged. Toward weinig contrast,
+    a percentile stretch lifts a faint step out of a crushed range. Toward
+    hoog contrast, the profile becomes edge strength so only a sharp feature
+    remains.
+    """
+    samples = [float(value) for value in profile]
+    level = clamp_sensitivity(sensitivity) / 100
+    if not samples or abs(level - 0.5) < 1e-9:
+        return samples
+    if level < 0.5:
+        amount = (0.5 - level) / 0.5
+        lifted = _stretch_faint(samples)
+        return [
+            (1.0 - amount) * value + amount * shaped
+            for value, shaped in zip(samples, lifted)
+        ]
+    amount = (level - 0.5) / 0.5
+    edges = _edge_strength(samples)
+    return [
+        (1.0 - amount) * value + amount * shaped
+        for value, shaped in zip(samples, edges)
+    ]
+
+
+def _stretch_faint(samples: list[float]) -> list[float]:
+    ordered = sorted(samples)
+    last = len(ordered) - 1
+    low = ordered[int(round(0.05 * last))]
+    high = ordered[int(round(0.95 * last))]
+    span = high - low
+    if span < 1e-8:
+        return list(samples)
+    return [min(1.0, max(0.0, (value - low) / span)) for value in samples]
+
+
+def _edge_strength(samples: list[float]) -> list[float]:
+    if len(samples) < 2:
+        return [0.0 for _ in samples]
+    edges: list[float] = []
+    for index, value in enumerate(samples):
+        previous = samples[index - 1] if index else value
+        following = samples[index + 1] if index + 1 < len(samples) else value
+        edges.append(abs(value - previous) * 0.5 + abs(following - value) * 0.5)
+    peak = max(edges)
+    if peak < 1e-8:
+        return edges
+    return [value / peak for value in edges]
 
 
 def clamp_search_radius(search_radius: int, tolerance: int, height: int) -> int:
@@ -57,6 +121,7 @@ def match_vertical_shift(
         search_radius: int,
         template_half: int | None = None,
         tie_margin: float = TIE_MARGIN,
+        sensitivity: int = DEFAULT_SENSITIVITY,
 ) -> tuple[int | None, float]:
     """Find how far the reference feature moved in the candidate profile.
 
@@ -66,6 +131,9 @@ def match_vertical_shift(
     """
     if len(reference) == 0 or len(candidate) == 0:
         return None, 0.0
+    if clamp_sensitivity(sensitivity) != DEFAULT_SENSITIVITY:
+        reference = prepare_profile(reference, sensitivity)
+        candidate = prepare_profile(candidate, sensitivity)
 
     height = len(reference)
     line_y = min(max(int(reference_y), 0), height - 1)

@@ -30,6 +30,12 @@ def main(argv: list[str] | None = None) -> int:
     scan.add_argument("--tolerantie", type=int, default=8)
     scan.add_argument("--zoekbereik", type=int, default=200)
     scan.add_argument(
+        "--gevoeligheid",
+        type=int,
+        default=50,
+        help="0 is weinig contrast, 100 is hoog contrast.",
+    )
+    scan.add_argument(
         "--niet-verplaatsen",
         action="store_true",
         help="Alleen meten. Er worden geen bestanden verplaatst.",
@@ -68,6 +74,7 @@ def _scan(args: argparse.Namespace) -> int:
             args.lijn,
             args.tolerantie,
             args.zoekbereik,
+            args.gevoeligheid,
             move=not args.niet_verplaatsen,
             progress=progress,
         )

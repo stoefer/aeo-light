@@ -18,7 +18,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from framepositie_core.demo import create_demo, render_pattern
-from framepositie_core.detect import classify_shift, match_vertical_shift
+from framepositie_core.detect import (
+    classify_shift,
+    match_vertical_shift,
+    min_correlation_for,
+    prepare_profile,
+)
 from framepositie_core.images import load_profile
 from framepositie_core.scan import ScanError, list_frames, run_scan
 from framepositie_core.server import make_server, reset_state
@@ -68,6 +73,23 @@ class DetectTests(unittest.TestCase):
     def test_low_correlation_is_outside(self) -> None:
         self.assertEqual(classify_shift(0, 0.1, 8), "move")
         self.assertEqual(classify_shift(None, 0.0, 8), "unreadable")
+
+    def test_sensitivity_accepts_a_faint_match_and_rejects_it_when_sharp(self) -> None:
+        self.assertAlmostEqual(min_correlation_for(50), 0.35)
+        self.assertEqual(classify_shift(3, 0.22, 8, min_correlation_for(0)), "keep")
+        self.assertEqual(classify_shift(3, 0.22, 8, min_correlation_for(100)), "move")
+
+    def test_low_contrast_lifts_a_faint_band_and_high_contrast_keeps_the_edge(self) -> None:
+        profile = [0.40] * 100
+        for index in range(40, 60):
+            profile[index] = 0.43
+        profile[5] = 1.0
+        faint = prepare_profile(profile, 0)
+        self.assertGreater(faint[50] - faint[10], 0.5)
+        self.assertLess(abs((faint[5] - faint[10]) - (faint[50] - faint[10])), 0.05)
+        sharp = prepare_profile(profile, 100)
+        self.assertGreater(sharp[5], sharp[50])
+        self.assertEqual(prepare_profile(profile, 50), profile)
 
     def test_equal_match_prefers_the_line(self) -> None:
         shift, _correlation = match_vertical_shift(self.reference, list(self.reference), 71, 30)
@@ -255,6 +277,9 @@ class ServerTests(unittest.TestCase):
         self.assertIn("Startframe", html)
         self.assertIn("Vaste map voor verwijderde frames", html)
         self.assertIn('draggable="false"', html)
+        self.assertIn("zoekgebied", html)
+        self.assertIn("Weinig contrast", html)
+        self.assertIn("Hoog contrast", html)
 
     def test_settings_keep_the_line_and_fixed_removed_folder(self) -> None:
         saved = self._post(
@@ -267,6 +292,9 @@ class ServerTests(unittest.TestCase):
             again = json.loads(response.read().decode("utf-8"))
         self.assertEqual(again["fixedDestination"], "D:\\verwijderd")
         self.assertEqual(again["lineY"], 840)
+        tuned = self._post("/api/settings", {"sensitivity": 15})
+        self.assertEqual(tuned["sensitivity"], 15)
+        self.assertEqual(tuned["lineY"], 840)
         with self.assertRaises(urllib.error.HTTPError):
             self._post("/api/settings", {"lineY": -3})
 
