@@ -378,7 +378,8 @@ def _judge_frame(
             detail=f"perforaties {int(perf_shift):+d} px{bar_note}",
         )
     # The frame bar is the second measurement. It catches a bad scan whose
-    # holes stayed inside the allowance, and it ignores a scene change.
+    # holes stayed inside the allowance, including an upward jump whose
+    # picture match locks onto a nearby edge. A scene change leaves the bar.
     if bar_shift is not None and abs(int(bar_shift)) > int(tolerance):
         perf_note = "" if not perf_clear else f", perforaties {int(perf_shift):+d} px"
         return FrameDecision(
@@ -635,6 +636,7 @@ def _write_report(
         "Wegfilteren gebeurt alleen boven de toegestane afwijking.",
         "Perforaties zijn de primaire meting.",
         "De beeldovergang is de tweede meting.",
+        "Een sprong van die lijn gaat weg, ook als het beeld binnen de pixelafwijking lijkt te blijven.",
         f"Gevoeligheid: {sensitivity}",
         "",
     ])
@@ -661,6 +663,7 @@ def _write_batch_report(destination: Path, summary: ScanSummary) -> Path:
         "Wegfilteren gebeurt alleen boven de toegestane afwijking.",
         "Perforaties zijn de primaire meting.",
         "De beeldovergang is de tweede meting.",
+        "Een sprong van die lijn gaat weg, ook als het beeld binnen de pixelafwijking lijkt te blijven.",
         "",
     ]
     current = None

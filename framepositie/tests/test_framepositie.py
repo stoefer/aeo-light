@@ -76,6 +76,26 @@ def _render_film(path: Path, shift: int, line_y: int, hole_shift: int = 0) -> No
     image.save(path)
 
 
+def _render_repeating(path: Path, bar_y: int, depth: int) -> None:
+    """A repeating picture with one frame bar, and no sprocket holes.
+
+    The picture matches at shift 0. Only the bar carries the real position.
+    """
+    width, height = 160, 900
+    image = Image.new("L", (width, height), 30)
+    pixels = image.load()
+    for y in range(height):
+        value = min(255, 140 + (y % 18) * 4)
+        for x in range(24, width - 24):
+            pixels[x, y] = value
+        distance = abs(y - bar_y)
+        if distance <= 18:
+            loss = int(depth * (1 - distance / 18))
+            for x in range(24, width - 24):
+                pixels[x, y] = max(4, pixels[x, y] - loss)
+    image.save(path)
+
+
 def _save_profile(path: Path, profile: list[float]) -> None:
     image = Image.new("L", (8, len(profile)))
     pixels = image.load()
@@ -311,6 +331,21 @@ class ImageScanTests(unittest.TestCase):
         self.assertGreaterEqual(abs(by_name["sprong.png"].shift), 66)
         self.assertFalse((folder / "overgang.png").exists())
         self.assertFalse((folder / "sprong.png").exists())
+
+    def test_a_shallow_upward_jump_is_removed_when_the_picture_stays(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="framepositie-hoog-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        _render_repeating(folder / "ref.png", 560, 180)
+        _render_repeating(folder / "hoog.png", 400, 40)
+        _render_repeating(folder / "zelfde.png", 560, 40)
+        summary = run_scan(folder, folder / "uit", "ref.png", 620, 50, 200, move=True)
+        by_name = {item.name: item for item in summary.decisions}
+        self.assertEqual(by_name["hoog.png"].action, "move")
+        self.assertIn("beeldovergang", by_name["hoog.png"].detail)
+        self.assertLess(by_name["hoog.png"].shift, -50)
+        self.assertEqual(by_name["zelfde.png"].action, "keep")
+        self.assertFalse((folder / "hoog.png").exists())
+        self.assertTrue((folder / "zelfde.png").exists())
 
     def test_top_edge_keeps_a_false_frame_line_and_removes_a_real_jump(self) -> None:
         folder = Path(tempfile.mkdtemp(prefix="framepositie-bovenrand-"))

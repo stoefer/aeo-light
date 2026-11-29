@@ -418,45 +418,37 @@ def _refine_shift(
 
 
 def _dark_bar(profile: Sequence[float], center: int, radius: int) -> tuple[int | None, float]:
-    """Center of the dark frame bar nearest the reference line.
+    """Row of the thin dark frame bar in the window, and how deep it is.
 
-    The bar is the dark run between two pictures. Its depth is how far it
-    sits below the picture in the same window.
+    The bar is a dip with picture on both sides. A wide dark coat scores
+    low, because the shoulders a short distance away are still dark. The
+    depth is measured against those shoulders, not against the whole window,
+    so a bright reference and a darker scan can still be compared.
     """
-    if len(profile) < 16:
+    height = len(profile)
+    half = 40
+    if height < half * 2 + 4:
         return None, 0.0
-    start = max(0, int(center) - int(radius))
-    end = min(len(profile), int(center) + int(radius) + 1)
-    window = list(profile[start:end])
-    if len(window) < 8:
+    inner = max(8, half // 3)
+    start = max(half, int(center) - int(radius))
+    end = min(height - half, int(center) + int(radius) + 1)
+    if end - start < 8:
         return None, 0.0
-    ordered = sorted(window)
-    median = ordered[len(ordered) // 2]
-    floor = min(window)
-    level = median - max(0.04, (median - floor) * 0.45)
-    runs: list[tuple[int, int]] = []
-    run_start: int | None = None
-    for index, value in enumerate(window):
-        if value <= level and run_start is None:
-            run_start = index
-        elif value > level and run_start is not None:
-            runs.append((run_start, index - 1))
-            run_start = None
-    if run_start is not None:
-        runs.append((run_start, len(window) - 1))
-    runs = [(first, last) for first, last in runs if 2 <= (last - first + 1) <= 80]
-    if not runs:
+    best_row: int | None = None
+    best_score = 0.0
+    for row in range(start, end):
+        value = float(profile[row])
+        if value > float(profile[row - 1]) or value > float(profile[row + 1]):
+            continue
+        above = max(float(sample) for sample in profile[row - half: row - inner])
+        below = max(float(sample) for sample in profile[row + inner: row + half + 1])
+        score = min(above, below) - value
+        if score > best_score:
+            best_score = score
+            best_row = row
+    if best_row is None or best_score < 0.05:
         return None, 0.0
-
-    def rank(run: tuple[int, int]) -> tuple[float, int]:
-        first, last = run
-        mean = sum(window[first:last + 1]) / (last - first + 1)
-        middle = start + (first + last) // 2
-        return (mean, abs(middle - int(center)))
-
-    first, last = min(runs, key=rank)
-    mean = sum(window[first:last + 1]) / (last - first + 1)
-    return start + (first + last) // 2, median - mean
+    return best_row, best_score
 
 
 def match_frame_bar(
@@ -468,13 +460,17 @@ def match_frame_bar(
     """How far the dark bar between two frames moved.
 
     This is the beeldovergang. It is independent of the picture above it,
-    so a scene change does not move it and a bad scan does.
+    so a scene change does not move it and a bad scan does. The reference
+    search is wide enough that the line may sit a little below the bar.
+    A shallower dip on a darker scan still counts: rejecting it when the
+    reference picture was brighter kept upward jumps of about 150 px.
     """
-    reference_row, reference_score = _dark_bar(reference, line_y, 80)
-    if reference_row is None or reference_score < 0.04:
+    reach = max(int(search_radius), 240)
+    reference_row, _reference_score = _dark_bar(reference, line_y, 240)
+    if reference_row is None:
         return None
-    candidate_row, candidate_score = _dark_bar(candidate, line_y, search_radius)
-    if candidate_row is None or candidate_score < max(0.03, reference_score * 0.45):
+    candidate_row, _candidate_score = _dark_bar(candidate, line_y, reach)
+    if candidate_row is None:
         return None
     return int(candidate_row) - int(reference_row)
 

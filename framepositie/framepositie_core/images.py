@@ -8,6 +8,7 @@ scans niet telkens een volledig beeld in het geheugen hoeft te houden.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 import struct
 from pathlib import Path
 
@@ -137,7 +138,7 @@ def _perforation_profile(gray: Image.Image) -> list[float] | None:
         for y in range(0, height, 8):
             value = pixels[y * width + x]
             seen += 1
-            if value > 170:
+            if value > 140:
                 bright += 1
             elif value < 80:
                 dark += 1
@@ -148,8 +149,7 @@ def _perforation_profile(gray: Image.Image) -> list[float] | None:
         if dark_fraction > 0.45 and 0.03 < bright_fraction < 0.55:
             chosen.append(x)
     chosen = _largest_bands(chosen, step * 2, 4)
-    # A full-width stripe lights every margin column. Sprocket holes do not.
-    if len(chosen) < 4 or len(chosen) > 0.8 * len(columns):
+    if len(chosen) < 4:
         return None
     scale = 1.0 / (255.0 * len(chosen))
     profile = [0.0] * height
@@ -159,6 +159,12 @@ def _perforation_profile(gray: Image.Image) -> list[float] | None:
         for x in chosen:
             total += pixels[row + x]
         profile[y] = total * scale
+    # A full-width stripe lights the margin and the picture together.
+    # A wide sprocket band does not, so that profile stays usable.
+    if len(chosen) > 0.8 * len(columns):
+        center = _profile_from_luma(gray, PROFILE_COLUMNS)
+        if _tracks_center(profile, center):
+            return None
     return profile
 
 
@@ -273,16 +279,39 @@ def _load_dpx_profile(path: Path, sample_columns: int) -> FrameData:
                 value = _sample_luma(row, info, x)
                 perf_samples[index][y] = int(max(0.0, min(1.0, value)) * 255)
                 if y % 8 == 0:
-                    if value > 0.67:
+                    if value > 0.55:
                         bright[index] += 1
                     elif value < 0.31:
                         dark[index] += 1
-        perforations = _perforation_from_samples(perf_columns, perf_samples, bright, dark, seen)
+        perforations = _perforation_from_samples(
+            perf_columns, perf_samples, bright, dark, seen, profile
+        )
     if info.orientation in _BOTTOM_UP:
         profile.reverse()
         if perforations is not None:
             perforations.reverse()
     return FrameData(info.width, info.height, profile, perforations)
+
+
+def _tracks_center(edge: list[float], center: list[float]) -> bool:
+    """True when the margin profile is the same stripe as the picture."""
+    count = min(len(edge), len(center))
+    if count < 16:
+        return True
+    mean_edge = sum(edge[:count]) / count
+    mean_center = sum(center[:count]) / count
+    numerator = 0.0
+    energy_edge = 0.0
+    energy_center = 0.0
+    for edge_value, center_value in zip(edge[:count], center[:count]):
+        delta_edge = edge_value - mean_edge
+        delta_center = center_value - mean_center
+        numerator += delta_edge * delta_center
+        energy_edge += delta_edge * delta_edge
+        energy_center += delta_center * delta_center
+    if energy_edge < 1e-8 or energy_center < 1e-8:
+        return True
+    return numerator / math.sqrt(energy_edge * energy_center) > 0.8
 
 
 def _perforation_from_samples(
@@ -291,6 +320,7 @@ def _perforation_from_samples(
     bright: list[int],
     dark: list[int],
     seen: int,
+    center: list[float] | None = None,
 ) -> list[float] | None:
     if seen <= 0 or not columns:
         return None
@@ -302,7 +332,7 @@ def _perforation_from_samples(
     chosen_columns = [columns[index] for index in chosen_index]
     kept = set(_largest_bands(chosen_columns, 8, 4))
     selected = [index for index in chosen_index if columns[index] in kept]
-    if len(selected) < 4 or len(selected) > 0.8 * len(columns):
+    if len(selected) < 4:
         return None
     height = len(samples[0])
     scale = 1.0 / (255.0 * len(selected))
@@ -312,6 +342,8 @@ def _perforation_from_samples(
         for index in selected:
             total += samples[index][y]
         profile[y] = total * scale
+    if len(selected) > 0.8 * len(columns) and (center is None or _tracks_center(profile, center)):
+        return None
     return profile
 
 
