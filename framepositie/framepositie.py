@@ -19,6 +19,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--host", default="127.0.0.1", help="Alleen localhost is bedoeld.")
     parser.add_argument("--poort", type=int, default=8765)
+    parser.add_argument("--versie", action="store_true", help="Toon het versienummer en stop.")
     sub = parser.add_subparsers(dest="command")
 
     scan = sub.add_parser("scan", help="Controleer een map zonder de preview te openen.")
@@ -35,6 +36,11 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     args = parser.parse_args(argv)
+    if args.versie:
+        from framepositie_core import __version__
+
+        print(__version__)
+        return 0
     if args.command == "scan":
         return _scan(args)
 

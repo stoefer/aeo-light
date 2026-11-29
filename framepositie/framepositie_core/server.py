@@ -8,6 +8,7 @@ from pathlib import Path
 import threading
 from urllib.parse import parse_qs, urlparse
 
+from framepositie_core import __version__
 from framepositie_core.demo import create_demo
 from framepositie_core.images import preview_image
 from framepositie_core.scan import ScanError, list_frames, run_scan
@@ -52,7 +53,7 @@ def make_server(host: str, port: int) -> ThreadingHTTPServer:
 def serve(host: str, port: int) -> None:
     server = make_server(host, port)
     bound_host, bound_port = server.server_address[:2]
-    print(f"Framepositie luistert op http://{bound_host}:{bound_port}")
+    print(f"Framepositie {__version__} luistert op http://{bound_host}:{bound_port}")
     print("Stoppen met Ctrl+C.")
     try:
         server.serve_forever()
@@ -71,7 +72,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         if parsed.path == "/api/health":
-            self._send_json(200, {"ok": True})
+            self._send_json(200, {"ok": True, "version": __version__})
             return
         if parsed.path == "/api/browse":
             self._browse(parse_qs(parsed.query))

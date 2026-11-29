@@ -469,6 +469,10 @@ document.querySelector("#browseUse").addEventListener("click", async () => {
   }
 });
 
+api("/api/health").then((data) => {
+  if (data.version) document.querySelector("#version").textContent = data.version;
+}).catch(() => {});
+
 const query = new URLSearchParams(window.location.search);
 if (query.has("demo")) {
   loadDemo(query.get("demo") === "scan").catch((error) => setStatus(error.message, true));
