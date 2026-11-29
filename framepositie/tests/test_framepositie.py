@@ -47,8 +47,8 @@ def _render_edges(path: Path, top_shift: int, bottom_shift: int) -> None:
     image.save(path)
 
 
-def _render_film(path: Path, shift: int, line_y: int) -> None:
-    """A scan with fixed sprockets and a frame line that moves with the picture."""
+def _render_film(path: Path, shift: int, line_y: int, hole_shift: int = 0) -> None:
+    """A scan with sprocket holes and a frame line in the picture."""
     width, height = 220, 420
     image = Image.new("L", (width, height), 40)
     pixels = image.load()
@@ -56,7 +56,9 @@ def _render_film(path: Path, shift: int, line_y: int) -> None:
         for x in list(range(0, 40)) + list(range(width - 40, width)):
             pixels[x, y] = 8
     for hole_y in (24, 150, 280, 360):
-        for y in range(hole_y, min(height, hole_y + 26)):
+        for y in range(hole_y + hole_shift, min(height, hole_y + hole_shift + 26)):
+            if y < 0:
+                continue
             for x in list(range(8, 30)) + list(range(width - 30, width - 8)):
                 pixels[x, y] = 235
     for y in range(height):
@@ -158,7 +160,7 @@ class DetectTests(unittest.TestCase):
     def test_top_edge_decides_when_the_frame_line_disagrees(self) -> None:
         self.assertEqual(resolve_shift(-45, 0, 40), (0, "bovenrand"))
         self.assertEqual(resolve_shift(-206, -160, 40), (-160, "bovenrand"))
-        self.assertEqual(resolve_shift(-8, -180, 40), (-180, "bovenrand"))
+        self.assertEqual(resolve_shift(-8, -180, 40), (-8, "framelijn"))
         self.assertEqual(resolve_shift(-50, -50, 40), (-50, "framelijn"))
         self.assertEqual(resolve_shift(10, 8, 40), (10, "framelijn"))
         self.assertEqual(resolve_shift(-45, None, 40), (-45, "framelijn"))
@@ -256,17 +258,35 @@ class ImageScanTests(unittest.TestCase):
         _render_film(folder / "ref.png", 0, line)
         _render_film(folder / "binnen.png", 20, line)
         _render_film(folder / "ook-binnen.png", -15, line)
-        _render_film(folder / "IMG00539.png", 70, line)
+        _render_film(folder / "IMG00539.png", 70, line, hole_shift=70)
         summary = run_scan(folder, folder / "uit", "ref.png", line, 50, 30, move=True)
         moved = {item.name for item in summary.decisions if item.action == "move"}
         self.assertEqual(moved, {"IMG00539.png"})
         kept = {item.name: item.shift for item in summary.decisions if item.action == "keep"}
-        self.assertEqual(kept["binnen.png"], 20)
-        self.assertEqual(kept["ook-binnen.png"], -15)
+        self.assertEqual(kept["binnen.png"], 0)
+        self.assertEqual(kept["ook-binnen.png"], 0)
         bad = next(item for item in summary.decisions if item.name == "IMG00539.png")
-        self.assertEqual(bad.shift, 70)
+        self.assertGreaterEqual(bad.shift, 66)
+        self.assertLessEqual(bad.shift, 74)
+        self.assertIn("perforaties", bad.detail)
         self.assertFalse((folder / "IMG00539.png").exists())
         self.assertTrue((folder / "binnen.png").exists())
+
+    def test_perforations_keep_a_scene_change_and_remove_a_jumped_scan(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="framepositie-perf-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        line = 250
+        _render_film(folder / "ref.png", 0, line)
+        _render_film(folder / "overgang.png", 80, line)
+        _render_film(folder / "sprong.png", 80, line, hole_shift=80)
+        summary = run_scan(folder, folder / "uit", "ref.png", line, 50, 30, move=True)
+        by_name = {item.name: item for item in summary.decisions}
+        self.assertEqual(by_name["overgang.png"].action, "keep")
+        self.assertIn("beeldovergang", by_name["overgang.png"].detail)
+        self.assertEqual(by_name["sprong.png"].action, "move")
+        self.assertGreaterEqual(abs(by_name["sprong.png"].shift), 66)
+        self.assertTrue((folder / "overgang.png").exists())
+        self.assertFalse((folder / "sprong.png").exists())
 
     def test_top_edge_keeps_a_false_frame_line_and_removes_a_real_jump(self) -> None:
         folder = Path(tempfile.mkdtemp(prefix="framepositie-bovenrand-"))
@@ -283,10 +303,10 @@ class ImageScanTests(unittest.TestCase):
         self.assertEqual(by_name["vals.png"].action, "keep")
         self.assertIn("bovenrand", by_name["vals.png"].detail)
         self.assertEqual(by_name["echt.png"].action, "move")
-        self.assertEqual(by_name["sliver.png"].action, "move")
+        self.assertEqual(by_name["sliver.png"].action, "keep")
         self.assertTrue((folder / "vals.png").exists())
         self.assertFalse((folder / "echt.png").exists())
-        self.assertFalse((folder / "sliver.png").exists())
+        self.assertTrue((folder / "sliver.png").exists())
         report = (folder / "uit" / "framepositie-rapport.txt").read_text(encoding="utf-8")
         self.assertIn("Bovenrand: 91 px", report)
         self.assertIn("Bij twijfel beslist de bovenrand.", report)
@@ -471,6 +491,7 @@ class ServerTests(unittest.TestCase):
         self.assertIn("Pixelafwijking", html)
         self.assertIn("De gouden band rond de lijn is diezelfde afwijking.", html)
         self.assertIn("Bovenrand", html)
+        self.assertIn("perforaties", html)
         self.assertIn("Wegfilteren boven", html)
         self.assertIn("Range toevoegen", html)
         self.assertIn("Batch uitvoeren", html)

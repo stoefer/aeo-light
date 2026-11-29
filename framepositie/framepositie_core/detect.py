@@ -16,6 +16,8 @@ import math
 MIN_CORRELATION = 0.35
 TIE_MARGIN = 0.01
 DEFAULT_SENSITIVITY = 50
+PERF_MIN_CORRELATION = 0.72
+PERF_SAMPLE = 4
 
 
 def default_template_half(height: int) -> int:
@@ -347,6 +349,74 @@ def _prefer(
     return False
 
 
+def _box_downsample(profile: Sequence[float], factor: int) -> list[float]:
+    count = len(profile) // factor
+    return [
+        sum(profile[index * factor:(index + 1) * factor]) / factor
+        for index in range(count)
+    ]
+
+
+def match_perforation_shift(
+        reference: Sequence[float] | None,
+        candidate: Sequence[float] | None,
+        search_radius: int,
+) -> tuple[int | None, float]:
+    """Shift of the sprocket holes, in full-resolution rows.
+
+    The holes are reduced before the search. A clear match is exact enough
+    for the pixel allowance and stays clear of the next hole in the strip.
+    """
+    if not reference or not candidate:
+        return None, 0.0
+    factor = PERF_SAMPLE
+    if len(reference) < factor * 16 or len(candidate) < factor * 16:
+        return None, 0.0
+    reduced_reference = _box_downsample(reference, factor)
+    reduced_candidate = _box_downsample(candidate, factor)
+    peak = max(range(len(reduced_reference)), key=reduced_reference.__getitem__)
+    radius = max(8, int(search_radius) // factor)
+    shift, correlation, on_edge = match_vertical_shift(
+        reduced_reference,
+        reduced_candidate,
+        peak,
+        radius,
+        follow=True,
+    )
+    if shift is None:
+        return None, 0.0
+    full_shift = int(shift) * factor
+    parked = on_edge and abs(full_shift) >= max(0, int(search_radius) - factor)
+    if correlation < PERF_MIN_CORRELATION or parked:
+        return None, correlation
+    refined = _refine_shift(reference, candidate, full_shift, factor)
+    return refined, correlation
+
+
+def _refine_shift(
+        reference: Sequence[float],
+        candidate: Sequence[float],
+        coarse: int,
+        factor: int,
+) -> int:
+    """Check the rows around a coarse perforation shift and keep the best one."""
+    peak = max(range(len(reference)), key=reference.__getitem__)
+    half = max(6, factor * 4)
+    start = max(0, peak - half)
+    end = min(len(reference), peak + half + 1)
+    template = list(reference[start:end])
+    best_shift = coarse
+    best_correlation = -2.0
+    for shift in range(coarse - factor, coarse + factor + 1):
+        correlation = _correlation_at(template, candidate, start, shift)
+        if correlation is None:
+            continue
+        if correlation > best_correlation:
+            best_correlation = correlation
+            best_shift = shift
+    return best_shift
+
+
 def resolve_shift(
         bottom_shift: int | None,
         top_shift: int | None,
@@ -354,10 +424,10 @@ def resolve_shift(
 ) -> tuple[int | None, str]:
     """Pick the shift that decides, and which line it came from.
 
-    The frame line and the top edge normally move together. When they
-    disagree, the frame-line match has locked onto a nearby edge. The top
-    edge then decides: a real upward jump takes the previous-frame sliver
-    with it, a false match leaves that sliver in place.
+    The frame line and the top edge normally move together. A frame line
+    inside the allowance is kept: a scene change can move the top edge
+    without moving the film. When the frame line is outside and the two
+    disagree, the top edge decides.
     """
     if top_shift is None:
         return bottom_shift, "framelijn"
@@ -365,8 +435,10 @@ def resolve_shift(
         return int(top_shift), "bovenrand"
     allowance = int(tolerance)
     bottom_out = abs(int(bottom_shift)) > allowance
+    if not bottom_out:
+        return int(bottom_shift), "framelijn"
     top_out = abs(int(top_shift)) > allowance
-    if bottom_out != top_out or abs(int(bottom_shift) - int(top_shift)) > allowance:
+    if top_out != bottom_out or abs(int(bottom_shift) - int(top_shift)) > allowance:
         return int(top_shift), "bovenrand"
     return int(bottom_shift), "framelijn"
 

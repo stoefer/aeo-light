@@ -10,9 +10,11 @@ import shutil
 
 from framepositie_core.detect import (
     DEFAULT_SENSITIVITY,
+    PERF_MIN_CORRELATION,
     classify_shift,
     clamp_search_radius,
     clamp_sensitivity,
+    match_perforation_shift,
     match_vertical_shift,
     min_correlation_for,
     resolve_shift,
@@ -189,6 +191,7 @@ def run_scan(
             contrast,
             is_reference=path == reference_path,
             top_line_y=top_line,
+            reference_perforations=reference.perforations,
         )
         decision.range_label = range_label
         if decision.action == "move":
@@ -332,6 +335,7 @@ def _judge_frame(
     sensitivity: int,
     is_reference: bool,
     top_line_y: int | None = None,
+    reference_perforations: Sequence[float] | None = None,
 ) -> FrameDecision:
     if is_reference:
         return FrameDecision(
@@ -352,6 +356,28 @@ def _judge_frame(
             detail=str(error),
         )
     floor = min_correlation_for(sensitivity)
+    perf_shift, perf_correlation = match_perforation_shift(
+        reference_perforations,
+        candidate.perforations,
+        search_radius,
+    )
+    if perf_shift is not None and perf_correlation >= PERF_MIN_CORRELATION:
+        action = classify_shift(perf_shift, perf_correlation, tolerance, PERF_MIN_CORRELATION)
+        frame_shift, _frame_correlation, _on_edge = _measure(
+            reference_profile, candidate.profile, line_y, search_radius, sensitivity
+        )
+        frame_note = "" if frame_shift is None else f", framelijn {int(frame_shift):+d} px"
+        if action == "keep" and frame_shift is not None and abs(int(frame_shift)) > int(tolerance):
+            detail = f"perforaties {int(perf_shift):+d} px, beeldovergang niet gevolgd{frame_note}"
+        else:
+            detail = f"perforaties {int(perf_shift):+d} px{frame_note}"
+        return FrameDecision(
+            name=path.name,
+            action=action,
+            shift=perf_shift,
+            correlation=perf_correlation,
+            detail=detail,
+        )
     frame_shift, correlation, _on_edge = _measure(
         reference_profile, candidate.profile, line_y, search_radius, sensitivity
     )
@@ -588,6 +614,7 @@ def _write_report(
         f"Zoekbereik: {search_radius} px",
         "De zoekafstand wordt verbreed tot de framelijn een top heeft.",
         "Wegfilteren gebeurt alleen boven de toegestane afwijking.",
+        "Perforaties bepalen de positie als de gaten duidelijk zijn.",
         f"Gevoeligheid: {sensitivity}",
         "",
     ])
@@ -612,6 +639,7 @@ def _write_batch_report(destination: Path, summary: ScanSummary) -> Path:
         "Elke range gebruikt zijn eigen instellingen.",
         "De zoekafstand wordt verbreed tot de framelijn een top heeft.",
         "Wegfilteren gebeurt alleen boven de toegestane afwijking.",
+        "Perforaties bepalen de positie als de gaten duidelijk zijn.",
         "",
     ]
     current = None

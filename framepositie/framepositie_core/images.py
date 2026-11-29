@@ -29,6 +29,7 @@ class FrameData:
     width: int
     height: int
     profile: list[float]
+    perforations: list[float] | None = None
 
 
 @dataclass(frozen=True)
@@ -55,7 +56,12 @@ def load_profile(path: Path, sample_columns: int = PROFILE_COLUMNS) -> FrameData
         image = ImageOps.exif_transpose(image)
         image.load()
         gray = image.convert("L")
-        return FrameData(gray.width, gray.height, _profile_from_luma(gray, sample_columns))
+        return FrameData(
+            gray.width,
+            gray.height,
+            _profile_from_luma(gray, sample_columns),
+            _perforation_profile(gray),
+        )
 
 
 def preview_image(path: Path, max_edge: int = 1400) -> tuple[Image.Image, int, int]:
@@ -91,6 +97,69 @@ def _profile_columns(width: int, sample_columns: int) -> list[int]:
     step = max(1, (end - start) // max(1, sample_columns))
     columns = list(range(start, end, step))
     return columns or [width // 2]
+
+
+def _largest_bands(columns: list[int], gap: int, minimum: int) -> list[int]:
+    """Keep runs of neighbouring columns and drop stray pixels."""
+    if not columns:
+        return []
+    groups: list[list[int]] = [[columns[0]]]
+    for column in columns[1:]:
+        if column - groups[-1][-1] <= gap:
+            groups[-1].append(column)
+        else:
+            groups.append([column])
+    kept: list[int] = []
+    for group in groups:
+        if len(group) >= minimum:
+            kept.extend(group)
+    return kept
+
+
+def _perforation_profile(gray: Image.Image) -> list[float] | None:
+    """Mean brightness of the sprocket holes along the left and right edge.
+
+    A hole column is mostly dark film with a few bright openings. The picture
+    in the middle is left out, so a scene change does not move this profile.
+    """
+    width, height = gray.size
+    margin = int(width * 0.16)
+    if margin < 8 or height < 16:
+        return None
+    pixels = gray.tobytes()
+    step = 4
+    columns = list(range(0, margin, step)) + list(range(width - margin, width, step))
+    chosen: list[int] = []
+    for x in columns:
+        bright = 0
+        dark = 0
+        seen = 0
+        for y in range(0, height, 8):
+            value = pixels[y * width + x]
+            seen += 1
+            if value > 170:
+                bright += 1
+            elif value < 80:
+                dark += 1
+        if seen == 0:
+            continue
+        bright_fraction = bright / seen
+        dark_fraction = dark / seen
+        if dark_fraction > 0.45 and 0.03 < bright_fraction < 0.55:
+            chosen.append(x)
+    chosen = _largest_bands(chosen, step * 2, 4)
+    # A full-width stripe lights every margin column. Sprocket holes do not.
+    if len(chosen) < 4 or len(chosen) > 0.8 * len(columns):
+        return None
+    scale = 1.0 / (255.0 * len(chosen))
+    profile = [0.0] * height
+    for y in range(height):
+        row = y * width
+        total = 0
+        for x in chosen:
+            total += pixels[row + x]
+        profile[y] = total * scale
+    return profile
 
 
 def _profile_from_luma(gray: Image.Image, sample_columns: int) -> list[float]:
@@ -176,9 +245,20 @@ def _load_dpx_profile(path: Path, sample_columns: int) -> FrameData:
         info = read_dpx_info(handle.read(2048))
         stride = row_stride_bytes(info)
         columns = _profile_columns(info.width, sample_columns)
+        margin = int(info.width * 0.16)
+        step = 4
+        perf_columns = (
+            list(range(0, margin, step)) + list(range(max(margin, info.width - margin), info.width, step))
+            if margin >= 8
+            else []
+        )
         handle.seek(info.offset)
         profile = [0.0] * info.height
         scale = 1.0 / len(columns)
+        perf_samples = [bytearray(info.height) for _ in perf_columns]
+        bright = [0] * len(perf_columns)
+        dark = [0] * len(perf_columns)
+        seen = 0
         for y in range(info.height):
             row = handle.read(stride)
             if len(row) != stride:
@@ -187,9 +267,52 @@ def _load_dpx_profile(path: Path, sample_columns: int) -> FrameData:
             for x in columns:
                 total += _sample_luma(row, info, x)
             profile[y] = total * scale
+            if y % 8 == 0:
+                seen += 1
+            for index, x in enumerate(perf_columns):
+                value = _sample_luma(row, info, x)
+                perf_samples[index][y] = int(max(0.0, min(1.0, value)) * 255)
+                if y % 8 == 0:
+                    if value > 0.67:
+                        bright[index] += 1
+                    elif value < 0.31:
+                        dark[index] += 1
+        perforations = _perforation_from_samples(perf_columns, perf_samples, bright, dark, seen)
     if info.orientation in _BOTTOM_UP:
         profile.reverse()
-    return FrameData(info.width, info.height, profile)
+        if perforations is not None:
+            perforations.reverse()
+    return FrameData(info.width, info.height, profile, perforations)
+
+
+def _perforation_from_samples(
+    columns: list[int],
+    samples: list[bytearray],
+    bright: list[int],
+    dark: list[int],
+    seen: int,
+) -> list[float] | None:
+    if seen <= 0 or not columns:
+        return None
+    chosen_index = [
+        index
+        for index, column in enumerate(columns)
+        if dark[index] / seen > 0.45 and 0.03 < bright[index] / seen < 0.55
+    ]
+    chosen_columns = [columns[index] for index in chosen_index]
+    kept = set(_largest_bands(chosen_columns, 8, 4))
+    selected = [index for index in chosen_index if columns[index] in kept]
+    if len(selected) < 4 or len(selected) > 0.8 * len(columns):
+        return None
+    height = len(samples[0])
+    scale = 1.0 / (255.0 * len(selected))
+    profile = [0.0] * height
+    for y in range(height):
+        total = 0
+        for index in selected:
+            total += samples[index][y]
+        profile[y] = total * scale
+    return profile
 
 
 def _dpx_preview(path: Path, max_edge: int) -> tuple[Image.Image, int, int]:
