@@ -332,6 +332,21 @@ class ImageScanTests(unittest.TestCase):
         self.assertFalse((folder / "overgang.png").exists())
         self.assertFalse((folder / "sprong.png").exists())
 
+    def test_a_hole_match_far_from_the_frame_bar_stays(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="framepositie-gat-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        line = 250
+        _render_film(folder / "ref.png", 0, line)
+        _render_film(folder / "mist.png", 0, line, hole_shift=120)
+        _render_film(folder / "sprong.png", 120, line, hole_shift=120)
+        summary = run_scan(folder, folder / "uit", "ref.png", line, 50, 30, move=True)
+        by_name = {item.name: item for item in summary.decisions}
+        self.assertEqual(by_name["mist.png"].action, "keep")
+        self.assertIn("beeldovergang", by_name["mist.png"].detail)
+        self.assertEqual(by_name["sprong.png"].action, "move")
+        self.assertTrue((folder / "mist.png").exists())
+        self.assertFalse((folder / "sprong.png").exists())
+
     def test_a_shallow_upward_jump_is_removed_when_the_picture_stays(self) -> None:
         folder = Path(tempfile.mkdtemp(prefix="framepositie-hoog-"))
         self.addCleanup(shutil.rmtree, folder, True)

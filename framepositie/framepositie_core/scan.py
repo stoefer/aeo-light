@@ -366,9 +366,18 @@ def _judge_frame(
         reference_profile, candidate.profile, line_y, search_radius
     )
     perf_clear = perf_shift is not None and perf_correlation >= PERF_MIN_CORRELATION
-    # The holes are the film position. A shift past the allowance is removed
-    # before the picture is considered.
-    if perf_clear and abs(int(perf_shift)) > int(tolerance):
+    allowance = int(tolerance)
+    perf_outside = perf_clear and abs(int(perf_shift)) > allowance
+    bar_inside = bar_shift is not None and abs(int(bar_shift)) <= allowance
+    # Fog or a light leak can make the hole match lock onto another bright
+    # patch hundreds of pixels away. The frame bar then still sits inside
+    # the allowance, and that frame stays.
+    hole_miss = (
+        perf_outside
+        and bar_inside
+        and abs(int(perf_shift) - int(bar_shift)) > allowance
+    )
+    if perf_outside and not hole_miss:
         bar_note = "" if bar_shift is None else f", beeldovergang {int(bar_shift):+d} px"
         return FrameDecision(
             name=path.name,
@@ -389,7 +398,7 @@ def _judge_frame(
             correlation=1.0,
             detail=f"beeldovergang {int(bar_shift):+d} px{perf_note}",
         )
-    if perf_clear:
+    if perf_clear and not hole_miss:
         bar_note = "" if bar_shift is None else f", beeldovergang {int(bar_shift):+d} px"
         return FrameDecision(
             name=path.name,
@@ -397,6 +406,15 @@ def _judge_frame(
             shift=int(perf_shift),
             correlation=perf_correlation,
             detail=f"perforaties {int(perf_shift):+d} px{bar_note}",
+        )
+    if bar_inside:
+        perf_note = "" if not perf_clear else f", perforaties {int(perf_shift):+d} px"
+        return FrameDecision(
+            name=path.name,
+            action="keep",
+            shift=int(bar_shift),
+            correlation=1.0,
+            detail=f"beeldovergang {int(bar_shift):+d} px{perf_note}",
         )
     frame_shift, correlation, _on_edge = _measure(
         reference_profile, candidate.profile, line_y, search_radius, sensitivity
