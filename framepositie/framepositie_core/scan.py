@@ -320,7 +320,7 @@ def _judge_frame(
             detail=str(error),
         )
     floor = min_correlation_for(sensitivity)
-    shift, correlation = match_vertical_shift(
+    shift, correlation, on_edge = match_vertical_shift(
         reference_profile,
         candidate.profile,
         line_y,
@@ -329,7 +329,10 @@ def _judge_frame(
         sensitivity=sensitivity,
     )
     action = classify_shift(shift, correlation, tolerance, floor)
-    if action == "unreadable":
+    if on_edge and shift is not None and abs(int(shift)) > int(tolerance):
+        action = "keep"
+        detail = "op de rand van het zoekbereik, daarom niet verplaatst"
+    elif action == "unreadable":
         detail = "geen meting mogelijk binnen het zoekbereik"
     elif action == "move" and (correlation < floor or shift is None):
         detail = f"lage overeenkomst ({correlation:.2f})"
@@ -436,6 +439,15 @@ def _unique_destination(directory: Path, name: str) -> Path:
         number += 1
 
 
+def _edge_line(summary: ScanSummary) -> str:
+    edge = sum(
+        1
+        for decision in summary.decisions
+        if decision.detail.startswith("op de rand van het zoekbereik")
+    )
+    return f"Op de rand van het zoekbereik, niet verplaatst: {edge}"
+
+
 def _write_report(
     destination: Path,
     summary: ScanSummary,
@@ -455,12 +467,13 @@ def _write_report(
         f"Wegfilteren boven: {tolerance} px",
         f"Tolerantie: {tolerance} px",
         f"Zoekbereik: {search_radius} px",
-        "Zoekbereik filtert niets weg.",
+        "Een meting op de rand van het zoekbereik blijft liggen.",
+        _edge_line(summary),
         f"Gevoeligheid: {sensitivity}",
         "",
     ]
     for decision in summary.decisions:
-        if decision.action == "keep":
+        if decision.action == "keep" and not decision.detail.startswith("op de rand"):
             continue
         shift = "" if decision.shift is None else str(decision.shift)
         lines.append(f"{decision.action}\t{decision.name}\t{shift}\t{decision.detail}")
@@ -478,6 +491,8 @@ def _write_batch_report(destination: Path, summary: ScanSummary) -> Path:
         f"Niet leesbaar: {summary.unreadable}",
         f"Verplaatsen mislukt: {summary.move_failed}",
         "Elke range gebruikt zijn eigen instellingen.",
+        "Een meting op de rand van het zoekbereik blijft liggen.",
+        _edge_line(summary),
         "",
     ]
     current = None
@@ -485,7 +500,7 @@ def _write_batch_report(destination: Path, summary: ScanSummary) -> Path:
         if decision.range_label != current:
             current = decision.range_label
             lines.append(f"Range: {current}")
-        if decision.action == "keep":
+        if decision.action == "keep" and not decision.detail.startswith("op de rand"):
             continue
         shift = "" if decision.shift is None else str(decision.shift)
         lines.append(f"{decision.action}\t{decision.name}\t{shift}\t{decision.detail}")

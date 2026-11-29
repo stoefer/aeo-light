@@ -133,7 +133,7 @@ function searchPixels() {
 function updateCutoff() {
   const allowance = allowancePixels();
   const search = searchPixels();
-  let text = `Wegfilteren boven ${allowance} px. De zoekafstand van ${search} px haalt geen frames weg.`;
+  let text = `Wegfilteren boven ${allowance} px. De zoekafstand van ${search} px haalt geen frames weg. Een meting op die rand blijft liggen.`;
   if (search > allowance) {
     text += ` ${search} px is dus niet de grens.`;
   }

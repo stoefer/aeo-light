@@ -122,7 +122,7 @@ def match_vertical_shift(
         template_half: int | None = None,
         tie_margin: float = TIE_MARGIN,
         sensitivity: int = DEFAULT_SENSITIVITY,
-) -> tuple[int | None, float]:
+) -> tuple[int | None, float, bool]:
     """Find how far the reference feature moved in the candidate profile.
 
     Returns ``(shift, correlation)``. ``shift`` is None when the template
@@ -154,11 +154,15 @@ def match_vertical_shift(
     radius = max(0, int(search_radius))
     best_shift: int | None = None
     best_correlation = -2.0
+    lowest: int | None = None
+    highest: int | None = None
     for shift in range(-radius, radius + 1):
         candidate_start = start + shift
         candidate_end = end + shift
         if candidate_start < 0 or candidate_end > len(candidate):
             continue
+        lowest = shift if lowest is None else min(lowest, shift)
+        highest = shift if highest is None else max(highest, shift)
         correlation = normalized_cross_correlation(
                 template, candidate[candidate_start:candidate_end])
         if _prefer(shift, correlation, best_shift, best_correlation, tie_margin):
@@ -166,8 +170,11 @@ def match_vertical_shift(
             best_correlation = correlation
 
     if best_shift is None:
-        return None, 0.0
-    return best_shift, best_correlation
+        return None, 0.0, False
+    on_edge = lowest is not None and highest is not None and lowest != highest and (
+        best_shift == lowest or best_shift == highest
+    )
+    return best_shift, best_correlation, on_edge
 
 
 def _prefer(

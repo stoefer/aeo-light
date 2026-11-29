@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from PIL import Image
 import shutil
 import struct
 import sys
@@ -29,6 +30,16 @@ from framepositie_core.scan import ScanError, list_frames, run_batch, run_scan
 from framepositie_core.server import make_server, reset_state
 
 
+def _save_profile(path: Path, profile: list[float]) -> None:
+    image = Image.new("L", (8, len(profile)))
+    pixels = image.load()
+    for y, value in enumerate(profile):
+        level = max(0, min(255, int(round(value * 255))))
+        for x in range(8):
+            pixels[x, y] = level
+    image.save(path)
+
+
 def roll(profile: list[float], shift: int, fill: float = 0.2) -> list[float]:
     moved = [fill] * len(profile)
     for index, value in enumerate(profile):
@@ -46,13 +57,14 @@ class DetectTests(unittest.TestCase):
         self.reference[72] = 0.05
 
     def test_same_profile_stays_on_the_line(self) -> None:
-        shift, correlation = match_vertical_shift(self.reference, self.reference, 71, 40)
+        shift, correlation, on_edge = match_vertical_shift(self.reference, self.reference, 71, 40)
+        self.assertFalse(on_edge)
         self.assertEqual(shift, 0)
         self.assertGreater(correlation, 0.99)
         self.assertEqual(classify_shift(shift, correlation, 8), "keep")
 
     def test_downward_shift_is_positive(self) -> None:
-        shift, correlation = match_vertical_shift(
+        shift, correlation, _on_edge = match_vertical_shift(
             self.reference, roll(self.reference, 20), 71, 40
         )
         self.assertEqual(shift, 20)
@@ -60,7 +72,7 @@ class DetectTests(unittest.TestCase):
         self.assertEqual(classify_shift(shift, correlation, 8), "move")
 
     def test_upward_shift_is_negative(self) -> None:
-        shift, _correlation = match_vertical_shift(
+        shift, _correlation, _on_edge = match_vertical_shift(
             self.reference, roll(self.reference, -12), 71, 40
         )
         self.assertEqual(shift, -12)
@@ -91,8 +103,16 @@ class DetectTests(unittest.TestCase):
         self.assertGreater(sharp[5], sharp[50])
         self.assertEqual(prepare_profile(profile, 50), profile)
 
+    def test_a_match_on_the_search_edge_is_not_a_measured_shift(self) -> None:
+        shift, correlation, on_edge = match_vertical_shift(
+            self.reference, roll(self.reference, 10), 71, 10
+        )
+        self.assertEqual(shift, 10)
+        self.assertTrue(on_edge)
+        self.assertGreater(correlation, 0.9)
+
     def test_equal_match_prefers_the_line(self) -> None:
-        shift, _correlation = match_vertical_shift(self.reference, list(self.reference), 71, 30)
+        shift, _correlation, _on_edge = match_vertical_shift(self.reference, list(self.reference), 71, 30)
         self.assertEqual(shift, 0)
 
 
@@ -126,7 +146,7 @@ class ImageScanTests(unittest.TestCase):
         self.assertIn("Gevonden startframes: 12", report)
         self.assertIn("Verplaatste frames: 3", report)
         self.assertIn("Wegfilteren boven: 8 px", report)
-        self.assertIn("Zoekbereik filtert niets weg.", report)
+        self.assertIn("Een meting op de rand van het zoekbereik blijft liggen.", report)
 
     def test_batch_keeps_each_range_settings_and_moves_only_inside_them(self) -> None:
         demo = create_demo()
@@ -176,6 +196,22 @@ class ImageScanTests(unittest.TestCase):
                 Path(str(demo["destination"])),
                 [{"fromFrame": 100, "toFrame": 200, "referenceName": "frame_0000.png", "lineY": 120, "tolerance": 8, "searchRadius": 80, "sensitivity": 50}],
             )
+
+    def test_a_frame_measured_on_the_search_edge_stays(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="framepositie-edge-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        reference = [0.2 + ((index * 3) % 5) * 0.04 for index in range(180)]
+        reference[70] = 0.0
+        reference[71] = 1.0
+        reference[72] = 0.05
+        _save_profile(folder / "a.png", reference)
+        _save_profile(folder / "b.png", roll(reference, 10))
+        summary = run_scan(folder, folder / "uit", "a.png", 71, 8, 10, move=True)
+        self.assertEqual(summary.moved, 0)
+        self.assertTrue((folder / "b.png").exists())
+        edge = [item for item in summary.decisions if item.name == "b.png"]
+        self.assertEqual(edge[0].action, "keep")
+        self.assertIn("rand van het zoekbereik", edge[0].detail)
 
     def test_dry_run_does_not_move_files(self) -> None:
         demo = create_demo()
