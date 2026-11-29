@@ -33,7 +33,13 @@ def default_settings() -> dict[str, object]:
         "lineY": None,
         "fixedFolder": False,
         "fixedDestination": "",
+        "sourcePath": "",
+        "destination": "",
         "sensitivity": 50,
+        "tolerance": 8,
+        "referenceName": "",
+        "moveFiles": True,
+        "frameIndex": 0,
         "ranges": [],
     }
 
@@ -106,7 +112,30 @@ def load_settings() -> dict[str, object]:
     if isinstance(sensitivity, int) and not isinstance(sensitivity, bool) and 0 <= sensitivity <= 100:
         settings["sensitivity"] = sensitivity
     settings["ranges"] = clean_ranges(data.get("ranges"))
+    source = data.get("sourcePath")
+    if isinstance(source, str) and "\x00" not in source and len(source) <= 1024:
+        settings["sourcePath"] = source.strip()
+    destination = data.get("destination")
+    if isinstance(destination, str) and "\x00" not in destination and len(destination) <= 1024:
+        settings["destination"] = destination.strip()
+    tolerance = data.get("tolerance")
+    if isinstance(tolerance, int) and not isinstance(tolerance, bool) and 0 <= tolerance <= 100_000:
+        settings["tolerance"] = tolerance
+    reference = data.get("referenceName")
+    if isinstance(reference, str) and "\x00" not in reference and len(reference) <= 255:
+        settings["referenceName"] = reference.strip()
+    if "moveFiles" in data:
+        settings["moveFiles"] = bool(data.get("moveFiles"))
+    frame_index = data.get("frameIndex")
+    if isinstance(frame_index, int) and not isinstance(frame_index, bool) and 0 <= frame_index <= 1_000_000:
+        settings["frameIndex"] = frame_index
     return settings
+
+
+def _clean_path(value: object, message: str) -> str:
+    if not isinstance(value, str) or "\x00" in value or len(value) > 1024:
+        raise ValueError(message)
+    return value.strip()
 
 
 def update_settings(body: dict[str, object]) -> dict[str, object]:
@@ -133,6 +162,27 @@ def update_settings(body: dict[str, object]) -> dict[str, object]:
         settings["sensitivity"] = sensitivity
     if "ranges" in body:
         settings["ranges"] = clean_ranges(body.get("ranges"))
+    if "sourcePath" in body:
+        settings["sourcePath"] = _clean_path(body.get("sourcePath"), "Bronmap is ongeldig.")
+    if "destination" in body:
+        settings["destination"] = _clean_path(body.get("destination"), "Bestemmingsmap is ongeldig.")
+    if "tolerance" in body:
+        tolerance = body.get("tolerance")
+        if isinstance(tolerance, bool) or not isinstance(tolerance, int) or not 0 <= tolerance <= 100_000:
+            raise ValueError("Pixelafwijking moet een geheel getal zijn.")
+        settings["tolerance"] = tolerance
+    if "referenceName" in body:
+        reference = body.get("referenceName")
+        if not isinstance(reference, str) or "\x00" in reference or len(reference) > 255:
+            raise ValueError("Referentieframe is ongeldig.")
+        settings["referenceName"] = reference.strip()
+    if "moveFiles" in body:
+        settings["moveFiles"] = bool(body.get("moveFiles"))
+    if "frameIndex" in body:
+        frame_index = body.get("frameIndex")
+        if isinstance(frame_index, bool) or not isinstance(frame_index, int) or not 0 <= frame_index <= 1_000_000:
+            raise ValueError("Framenummer is ongeldig.")
+        settings["frameIndex"] = frame_index
     path = settings_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")

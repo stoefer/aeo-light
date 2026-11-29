@@ -128,7 +128,13 @@ function settingsPayload() {
     lineY: state.lineTouched ? state.lineY : null,
     fixedFolder: fixedFolder.checked,
     fixedDestination: destPath.value.trim(),
+    destination: destPath.value.trim(),
+    sourcePath: sourcePath.value.trim(),
     sensitivity: Number(sensitivityInput.value),
+    tolerance: allowancePixels(),
+    referenceName: state.referenceName,
+    moveFiles: doMove.checked,
+    frameIndex: state.index,
     ranges: state.ranges,
   };
 }
@@ -201,7 +207,7 @@ async function showFrame(index) {
   state.height = Number(response.headers.get("X-Height")) || 0;
   lineInput.max = String(Math.max(0, state.height - 1));
   lineInput.disabled = false;
-  if (!state.lineTouched) state.lineY = Math.round(state.height * 0.4);
+  if (!state.lineTouched && state.lineY == null) state.lineY = Math.round(state.height * 0.4);
   lineInput.value = String(visibleLine());
   const blob = await response.blob();
   if (token !== state.previewToken) return;
@@ -212,6 +218,7 @@ async function showFrame(index) {
   frame.hidden = false;
   empty.hidden = true;
   frame.onload = () => placeGuides();
+  scheduleSave();
 }
 
 function setFrames(frames, startFrames) {
@@ -240,9 +247,11 @@ function setFrames(frames, startFrames) {
     updateReferenceLabel();
     return;
   }
-  state.referenceName = state.frames[0].name;
+  const known = state.frames.some((item) => item.name === state.referenceName);
+  if (!known) state.referenceName = state.frames[0].name;
   updateReferenceLabel();
-  showFrame(0);
+  const index = state.index >= 0 && state.index < state.frames.length ? state.index : 0;
+  showFrame(index);
 }
 
 function defaultDestination(folder) {
@@ -252,9 +261,10 @@ function defaultDestination(folder) {
 function applyFolder(data, keepLine) {
   sourcePath.value = data.folder;
   if (!fixedFolder.checked && state.destAuto) destPath.value = defaultDestination(data.folder);
-  if (!keepLine) state.lineTouched = false;
+  if (keepLine) state.lineTouched = state.lineTouched || state.lineY != null;
   setFrames(data.frames, data.startFrames);
-  setStatus(`${data.startFrames} startframes gevonden.`);
+  setStatus(`${data.startFrames} startframes gevonden. De referentielijn blijft op ${visibleLine()} px.`);
+  saveSettings();
   const count = String(Math.max(1, state.frames.length));
   document.querySelector("#rangeFrom").max = count;
   document.querySelector("#rangeTo").max = count;
@@ -492,7 +502,10 @@ function updateSensitivityLabel() {
 }
 
 lineInput.addEventListener("input", () => setLine(Number(lineInput.value)));
-toleranceInput.addEventListener("input", placeGuides);
+toleranceInput.addEventListener("input", () => {
+  placeGuides();
+  scheduleSave();
+});
 updateCutoff();
 sensitivityInput.addEventListener("input", () => {
   updateSensitivityLabel();
@@ -521,12 +534,13 @@ document.querySelector("#useReference").addEventListener("click", () => {
   if (!item) return;
   state.referenceName = item.name;
   updateReferenceLabel();
-  setStatus(`Referentie is nu ${item.name}. Zet de lijn op het kenmerk in dit frame.`);
+  saveSettings();
+  setStatus(`Referentie is ${item.name}. De lijn op ${visibleLine()} px geldt voor de hele map.`);
 });
 
 destPath.addEventListener("input", () => {
   state.destAuto = false;
-  if (fixedFolder.checked) scheduleSave();
+  scheduleSave();
 });
 fixedFolder.addEventListener("change", () => {
   if (fixedFolder.checked) {
@@ -540,7 +554,7 @@ fixedFolder.addEventListener("change", () => {
 
 document.querySelector("#openFolder").addEventListener("click", async () => {
   try {
-    await openFolder(sourcePath.value.trim());
+    await openFolder(sourcePath.value.trim(), true);
   } catch (error) {
     setStatus(error.message, true);
   }
@@ -548,6 +562,7 @@ document.querySelector("#openFolder").addEventListener("click", async () => {
 
 doMove.addEventListener("change", () => {
   scanButton.textContent = doMove.checked ? "Detecteer en verplaats" : "Alleen detecteren";
+  saveSettings();
 });
 
 scanButton.addEventListener("click", () => startScan(false));
@@ -793,7 +808,7 @@ document.querySelector("#browseUse").addEventListener("click", async () => {
   }
   sourcePath.value = state.browsePath;
   try {
-    await openFolder(state.browsePath);
+    await openFolder(state.browsePath, true);
   } catch (error) {
     setStatus(error.message, true);
   }
@@ -813,28 +828,35 @@ api("/api/health").then((data) => {
 }).catch(() => {});
 
 api("/api/settings").then((data) => {
-  const userMovedLine = state.lineTouched;
-  if (!userMovedLine && typeof data.lineY === "number") {
+  if (typeof data.lineY === "number") {
     state.lineY = data.lineY;
     state.lineTouched = true;
     lineInput.value = String(data.lineY);
     lineInput.disabled = false;
-    placeGuides();
   }
-  if (data.fixedFolder) {
-    fixedFolder.checked = true;
-    state.destAuto = false;
-    if (data.fixedDestination) destPath.value = data.fixedDestination;
-  }
+  if (typeof data.tolerance === "number") toleranceInput.value = String(data.tolerance);
   if (typeof data.sensitivity === "number") {
     sensitivityInput.value = String(data.sensitivity);
     updateSensitivityLabel();
   }
+  if (typeof data.referenceName === "string") state.referenceName = data.referenceName;
+  if (typeof data.frameIndex === "number") state.index = data.frameIndex;
+  if (data.moveFiles === false) {
+    doMove.checked = false;
+    scanButton.textContent = "Alleen detecteren";
+  }
+  const destination = data.destination || (data.fixedFolder ? data.fixedDestination : "");
+  if (destination) {
+    destPath.value = destination;
+    state.destAuto = false;
+  }
+  if (data.fixedFolder) fixedFolder.checked = true;
   if (Array.isArray(data.ranges)) state.ranges = data.ranges;
+  updateCutoff();
   state.settingsReady = true;
-  if (userMovedLine || fixedFolder.checked) saveSettings();
   if (query.has("demo")) {
     return loadDemo(query.get("demo") === "scan");
   }
+  if (data.sourcePath) return openFolder(data.sourcePath, true);
   return null;
 }).catch((error) => setStatus(error.message, true));

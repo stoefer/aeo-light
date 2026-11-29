@@ -9,10 +9,10 @@
 <body>
   <header class="top">
     <div>
-      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.9</span></p>
+      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.10</span></p>
       <h1>Framepositie</h1>
     </div>
-    <p class="lede">Zet een horizontale lijn op een goed frame. Alles wat verder dan de tolerantie van die lijn afwijkt, gaat naar een andere map.</p>
+    <p class="lede">Zet de lijn eenmaal op een goed frame. Die pixelrij blijft staan en is de referentie voor de hele map, of voor een bewaarde range. Een frame dat verder springt dan de pixelafwijking gaat weg.</p>
   </header>
 
   <main>
@@ -88,6 +88,7 @@
         <span class="scale"><span>Weinig contrast</span><span id="sensitivityValue">50</span><span>Hoog contrast</span></span>
       </label>
       <p id="referenceLabel" class="reference">Referentieframe: nog niet gekozen.</p>
+      <p class="hint">De lijn beweegt niet als je door de frames bladert. Zonder ranges geldt ze voor elk frame in de map. Een sprong omhoog of omlaag groter dan de pixelafwijking wordt weggehaald.</p>
       <button type="button" id="useReference" class="secondary" disabled>Gebruik dit frame als referentie</button>
 
       <h3>Ranges</h3>

@@ -443,6 +443,24 @@ class ServerTests(unittest.TestCase):
         tuned = self._post("/api/settings", {"sensitivity": 15})
         self.assertEqual(tuned["sensitivity"], 15)
         self.assertEqual(tuned["lineY"], 840)
+        full = self._post(
+            "/api/settings",
+            {
+                "sourcePath": "D:\\frames",
+                "destination": "D:\\verwijderd",
+                "tolerance": 50,
+                "referenceName": "IMG00500.JPG",
+                "moveFiles": False,
+                "frameIndex": 12,
+            },
+        )
+        self.assertEqual(full["sourcePath"], "D:\\frames")
+        self.assertEqual(full["destination"], "D:\\verwijderd")
+        self.assertEqual(full["tolerance"], 50)
+        self.assertEqual(full["referenceName"], "IMG00500.JPG")
+        self.assertFalse(full["moveFiles"])
+        self.assertEqual(full["frameIndex"], 12)
+        self.assertEqual(full["lineY"], 840)
         stored = self._post(
             "/api/settings",
             {
