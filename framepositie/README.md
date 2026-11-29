@@ -1,6 +1,6 @@
 # Framepositie
 
-Testrelease **0.1.8**. Onafhankelijk programma om fout gepositioneerde filmframes uit een map te halen. Het gebruikt geen AEO-Light.
+Testrelease **0.1.9**. Onafhankelijk programma om fout gepositioneerde filmframes uit een map te halen. Het gebruikt geen AEO-Light.
 
 Je zet een horizontale lijn op de preview van een goed frame. Die lijn is de referentie, bijvoorbeeld op de framelijn. Per frame wordt gekeken hoe ver datzelfde beeldkenmerk verschoof. Een afwijking tot en met de tolerantie blijft liggen. Alles daarbuiten gaat naar een andere map.
 
@@ -41,12 +41,12 @@ Open het adres dat in de terminal verschijnt (standaard `http://127.0.0.1:8765`)
 
 1. Kies de map met de scans. In het keuzescherm staan de schijven (C:, D:, …) bovenaan, zodat je eerst de gewenste schijf kiest. Alleen bestanden in die map zelf tellen mee, geen submappen.
 2. Zet met **Gebruik dit frame als referentie** een goed gepositioneerd frame vast.
-3. Sleep de gouden lijn aan de ronde greep, op de framelijn. De gouden band is de **toegestane afwijking**: alleen een grotere afwijking wordt verplaatst. Het blauwe vlak is de eerste zoekafstand. Ligt de framelijn verder, dan zoekt de meting door tot ze de top vindt. De perforaties links en rechts tellen niet mee. De lijnpositie blijft bewaard als je het programma sluit, in je gebruikersmap onder `.framepositie/settings.json`.
+3. Sleep de gouden lijn aan de ronde greep, op de framelijn. Vul **Pixelafwijking** in. De gouden band tekent diezelfde afwijking rond de lijn: daarbinnen blijft een frame, daarbuiten gaat het weg. De perforaties links en rechts tellen niet mee. De lijnpositie blijft bewaard als je het programma sluit, in je gebruikersmap onder `.framepositie/settings.json`.
 4. Zet **Gevoeligheid** naar weinig contrast bij een fletse scan, en naar hoog contrast als de framelijn een scherpe overgang is.
 5. Typ een **startframe** en gebruik **Omhoog** of **Omlaag** om vanaf dat beeld verder te zoeken.
 6. Kies de bestemmingsmap. Standaard is dat `fout-gepositioneerd` in de bronmap. Vink **Vaste map voor verwijderde frames** aan als elke volgende map naar dezelfde plek moet gaan.
 7. Klik **Detecteer en verplaats** voor de hele map, of bewaar eerst ranges.
-8. Een range, bijvoorbeeld frame 100 tot 200, bewaart de lijn, de toegestane afwijking, de zoekafstand en de gevoeligheid. Vink meerdere ranges aan en kies **Batch uitvoeren**. Elke range houdt zijn eigen instellingen, ook na het sluiten.
+8. Een range, bijvoorbeeld frame 100 tot 200, bewaart de lijn, de pixelafwijking en de gevoeligheid. Vink meerdere ranges aan en kies **Batch uitvoeren**. Elke range houdt zijn eigen instellingen, ook na het sluiten.
 
 Een afwijking gelijk aan de toegestane afwijking blijft. Pas een grotere afwijking wordt verplaatst. De meting volgt de framelijn in het beeld. Een frame dat niet gelezen kan worden blijft liggen. Een leesbaar frame zonder geloofwaardige overeenkomst gaat weg.
 

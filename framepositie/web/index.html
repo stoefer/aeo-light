@@ -9,7 +9,7 @@
 <body>
   <header class="top">
     <div>
-      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.8</span></p>
+      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.9</span></p>
       <h1>Framepositie</h1>
     </div>
     <p class="lede">Zet een horizontale lijn op een goed frame. Alles wat verder dan de tolerantie van die lijn afwijkt, gaat naar een andere map.</p>
@@ -20,7 +20,6 @@
       <div class="viewer" id="viewer">
         <div class="gate" id="gate">
           <img id="frame" alt="Huidig filmframe" draggable="false" hidden>
-          <div id="searchArea" class="search-area" hidden><span>zoekgebied</span></div>
           <div id="band" class="band" hidden></div>
           <div id="line" class="line" hidden>
             <span id="lineGrip" class="grip" aria-hidden="true"></span>
@@ -80,13 +79,10 @@
       <label class="field">Referentielijn (px)
         <input id="lineY" type="number" min="0" value="0" disabled>
       </label>
-      <label class="field">Toegestane afwijking (px)
+      <label class="field">Pixelafwijking (px)
         <input id="tolerance" type="number" min="0" max="4000" value="8">
       </label>
-      <label class="field">Zoekafstand (px)
-        <input id="searchRadius" type="number" min="0" max="4000" value="200">
-      </label>
-      <p id="cutoff" class="cutoff">Wegfilteren boven 8 px. De zoekafstand wordt verbreed tot de framelijn gevonden is.</p>
+      <p id="cutoff" class="cutoff">Wegfilteren boven 8 px. De gouden band rond de lijn is diezelfde afwijking.</p>
       <label class="field">Gevoeligheid
         <input id="sensitivity" type="range" min="0" max="100" value="50">
         <span class="scale"><span>Weinig contrast</span><span id="sensitivityValue">50</span><span>Hoog contrast</span></span>
@@ -113,7 +109,7 @@
 
       <label class="check">
         <input id="doMove" type="checkbox" checked>
-        Frames boven de toegestane afwijking verplaatsen
+        Frames boven de pixelafwijking verplaatsen
       </label>
 
       <div class="actions">
@@ -124,7 +120,7 @@
         <button type="button" id="restore" class="secondary">Terugzetten</button>
       </div>
       <p class="hint">Terugzetten haalt de frames uit de bestemmingsmap terug naar de bronmap en verwijdert het rapport. Daarna kan dezelfde map opnieuw starten.</p>
-      <p class="hint">De gouden band is de toegestane afwijking: daarbinnen blijft een frame liggen. Het blauwe vlak is de eerste zoekafstand. Ligt de framelijn verder, dan zoekt de meting door. Weinig contrast zoekt een zwak kenmerk, hoog contrast eist een scherpe lijn.</p>
+      <p class="hint">De gouden band tekent de pixelafwijking rond de referentielijn. Een framelijn daarbinnen blijft. Daarbuiten gaat het frame weg. Weinig contrast zoekt een zwak kenmerk, hoog contrast eist een scherpe lijn.</p>
       <div class="progress" id="progressWrap" hidden>
         <div id="progressBar"></div>
       </div>

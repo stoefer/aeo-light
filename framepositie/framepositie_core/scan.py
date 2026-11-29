@@ -153,7 +153,8 @@ def run_scan(
         ) from error
 
     line = min(max(int(line_y), 0), len(reference.profile) - 1)
-    radius = clamp_search_radius(search_radius, tolerance, len(reference.profile))
+    height = len(reference.profile)
+    radius = clamp_search_radius(max(int(search_radius), height // 3), tolerance, height)
     contrast = clamp_sensitivity(sensitivity)
     destination_dir = assert_destination_ok(folder, destination) if move else destination
 

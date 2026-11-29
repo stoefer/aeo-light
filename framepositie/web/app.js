@@ -31,11 +31,9 @@ const sourcePath = document.querySelector("#sourcePath");
 const destPath = document.querySelector("#destPath");
 const lineInput = document.querySelector("#lineY");
 const toleranceInput = document.querySelector("#tolerance");
-const searchInput = document.querySelector("#searchRadius");
 const cutoff = document.querySelector("#cutoff");
 const sensitivityInput = document.querySelector("#sensitivity");
 const sensitivityValue = document.querySelector("#sensitivityValue");
-const searchArea = document.querySelector("#searchArea");
 const referenceLabel = document.querySelector("#referenceLabel");
 const startCount = document.querySelector("#startCount");
 const movedCount = document.querySelector("#movedCount");
@@ -102,43 +100,27 @@ function placeGuides() {
   if (!state.height || frame.hidden || !frame.clientHeight) {
     band.hidden = true;
     line.hidden = true;
-    searchArea.hidden = true;
     return;
   }
   const scale = frame.clientHeight / state.height;
   const shown = visibleLine();
   const y = shown * scale;
   const tolerance = Math.max(0, Number(toleranceInput.value) || 0) * scale;
-  const radius = Math.max(0, Number(searchInput.value) || 0) * scale;
-  const top = Math.max(0, y - radius);
-  const bottom = Math.min(frame.clientHeight, y + radius);
   line.hidden = false;
   line.style.top = `${y}px`;
   lineLabel.textContent = `referentie ${shown} px  ±${toleranceInput.value || 0}`;
   band.hidden = false;
   band.style.top = `${y - tolerance}px`;
   band.style.height = `${tolerance * 2}px`;
-  searchArea.hidden = bottom - top < 1;
-  searchArea.style.top = `${top}px`;
-  searchArea.style.height = `${Math.max(0, bottom - top)}px`;
 }
 
 function allowancePixels() {
   return Math.max(0, Math.round(Number(toleranceInput.value) || 0));
 }
 
-function searchPixels() {
-  return Math.max(0, Math.round(Number(searchInput.value) || 0));
-}
-
 function updateCutoff() {
   const allowance = allowancePixels();
-  const search = searchPixels();
-  let text = `Wegfilteren boven ${allowance} px. De zoekafstand van ${search} px wordt verbreed tot de framelijn een top heeft.`;
-  if (search > allowance) {
-    text += ` ${search} px is dus niet de grens.`;
-  }
-  cutoff.textContent = text;
+  cutoff.textContent = `Wegfilteren boven ${allowance} px. De gouden band rond de lijn is diezelfde afwijking.`;
 }
 
 function settingsPayload() {
@@ -389,12 +371,8 @@ async function startScan(skipConfirm) {
   }
   if (move && !skipConfirm) {
     const allowance = allowancePixels();
-    const search = searchPixels();
-    const warning = search > allowance
-      ? `Let op: ${search} px is alleen de zoekafstand, niet de grens.\n\n`
-      : "";
     const agreed = window.confirm(
-      `${warning}Toegestane afwijking: ${allowance} px.\nFrames met een grotere afwijking gaan naar\n${destination}\n\nZe verdwijnen uit de bronmap.`
+      `Pixelafwijking: ${allowance} px.\nFrames met een grotere afwijking gaan naar\n${destination}\n\nZe verdwijnen uit de bronmap.`
     );
     if (!agreed) return;
   }
@@ -413,7 +391,6 @@ async function startScan(skipConfirm) {
         referenceName: item.name,
         lineY: state.lineY,
         tolerance: Number(toleranceInput.value),
-        searchRadius: Number(searchInput.value),
         sensitivity: Number(sensitivityInput.value),
         destination,
         move,
@@ -472,7 +449,6 @@ async function loadDemo(thenScan) {
   state.lineY = data.lineY;
   applyFolder(data, true);
   toleranceInput.value = String(data.tolerance);
-  searchInput.value = String(data.searchRadius);
   state.referenceName = data.referenceName;
   updateReferenceLabel();
   setLine(data.lineY);
@@ -517,7 +493,6 @@ function updateSensitivityLabel() {
 
 lineInput.addEventListener("input", () => setLine(Number(lineInput.value)));
 toleranceInput.addEventListener("input", placeGuides);
-searchInput.addEventListener("input", placeGuides);
 updateCutoff();
 sensitivityInput.addEventListener("input", () => {
   updateSensitivityLabel();
@@ -657,7 +632,7 @@ function currentRangeSettings() {
     referenceName: state.referenceName,
     lineY: state.lineY,
     tolerance: allowancePixels(),
-    searchRadius: searchPixels(),
+    searchRadius: 0,
     sensitivity: Math.max(0, Math.min(100, Math.round(Number(sensitivityInput.value) || 0))),
     selected: true,
   };
@@ -670,7 +645,6 @@ function loadRange(id) {
   rangeFrom.value = String(range.fromFrame);
   rangeTo.value = String(range.toFrame);
   toleranceInput.value = String(range.tolerance);
-  searchInput.value = String(range.searchRadius);
   sensitivityInput.value = String(range.sensitivity);
   updateSensitivityLabel();
   state.referenceName = range.referenceName;
