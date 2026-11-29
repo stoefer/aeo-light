@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
+import string
 import threading
 from urllib.parse import parse_qs, urlparse
 
@@ -17,6 +19,57 @@ import io
 
 
 WEB_ROOT = Path(__file__).resolve().parents[1] / "web"
+
+
+def list_drives() -> list[str]:
+    """Schijven of koppelpunten die in de mapkiezer gekozen kunnen worden."""
+    if os.name == "nt":
+        if hasattr(os, "listdrives"):
+            found = [item for item in os.listdrives() if item]
+            if found:
+                return found
+        found = []
+        for letter in string.ascii_uppercase:
+            root = f"{letter}:\\"
+            if Path(root).exists():
+                found.append(root)
+        return found
+
+    drives = ["/"]
+    for base in (Path("/mnt"), Path("/media"), Path("/run/media"), Path("/Volumes")):
+        if not base.is_dir():
+            continue
+        try:
+            children = sorted(base.iterdir(), key=lambda item: item.name.casefold())
+        except OSError:
+            continue
+        for child in children:
+            if child.is_dir() and not child.name.startswith("."):
+                drives.append(str(child))
+    return drives
+
+
+def current_drive(path: Path, drives: list[str]) -> str | None:
+    if os.name == "nt":
+        anchor = path.drive
+        if not anchor:
+            return None
+        for candidate in drives:
+            if Path(candidate).drive.upper() == anchor.upper():
+                return candidate
+        return anchor + "\\"
+    resolved = str(path)
+    best = None
+    best_length = -1
+    for candidate in drives:
+        prefix = candidate.rstrip("/") or "/"
+        matches = resolved == prefix or resolved.startswith(prefix + "/")
+        if prefix == "/":
+            matches = resolved.startswith("/")
+        if matches and len(prefix) > best_length:
+            best = candidate
+            best_length = len(prefix)
+    return best
 
 def _fresh_job() -> dict[str, object]:
     return {
@@ -143,6 +196,7 @@ class Handler(BaseHTTPRequestHandler):
             elif entry.is_file() and entry.suffix.lower() in FRAME_EXTENSIONS:
                 image_count += 1
         parent = None if resolved.parent == resolved else str(resolved.parent)
+        drives = list_drives()
         self._send_json(
             200,
             {
@@ -150,6 +204,8 @@ class Handler(BaseHTTPRequestHandler):
                 "parent": parent,
                 "dirs": dirs,
                 "imageCount": image_count,
+                "drives": drives,
+                "drive": current_drive(resolved, drives),
             },
         )
 

@@ -427,6 +427,17 @@ async function browse(path) {
   state.browseParent = data.parent;
   document.querySelector("#browsePath").textContent = data.path;
   document.querySelector("#browseCount").textContent = `${data.imageCount} filmframes in deze map`;
+  const driveRow = document.querySelector("#driveRow");
+  driveRow.replaceChildren();
+  for (const drive of data.drives || []) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = driveLabel(drive);
+    button.className = drive === data.drive ? "active" : "";
+    button.addEventListener("click", () => browse(drive).catch((error) => setStatus(error.message, true)));
+    driveRow.appendChild(button);
+  }
+  document.querySelector("#driveLabel").hidden = !(data.drives || []).length;
   browseList.replaceChildren();
   for (const name of data.dirs) {
     const li = document.createElement("li");
@@ -439,9 +450,17 @@ async function browse(path) {
   }
 }
 
+function driveLabel(drive) {
+  const text = String(drive).replace(/[\\/]+$/, "");
+  return text || "/";
+}
+
 function openBrowse(target) {
   state.browseTarget = target;
   modal.hidden = false;
+  document.querySelector("#browseTitle").textContent = target === "dest"
+    ? "Bestemmingsmap kiezen"
+    : "Frames-map kiezen";
   const start = target === "dest" ? destPath.value : sourcePath.value;
   browse(start || ".").catch((error) => setStatus(error.message, true));
 }

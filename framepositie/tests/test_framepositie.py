@@ -241,6 +241,13 @@ class ServerTests(unittest.TestCase):
         html = page.read().decode("utf-8")
         self.assertIn("Gevonden startframes", html)
         self.assertIn("Verplaatste frames", html)
+        self.assertIn("Schijf", html)
+
+    def test_browse_lists_drives_for_the_frame_folder(self) -> None:
+        with urllib.request.urlopen(self.base + "/api/browse?path=.", timeout=5) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+        self.assertIn("/", payload["drives"])
+        self.assertEqual(payload["drive"], "/")
 
     def _post(self, path: str, payload: dict) -> dict:
         request = urllib.request.Request(
