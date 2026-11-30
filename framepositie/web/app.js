@@ -83,6 +83,8 @@ const savePresetButton = document.querySelector("#savePreset");
 const referenceLabel = document.querySelector("#referenceLabel");
 const startCount = document.querySelector("#startCount");
 const movedCount = document.querySelector("#movedCount");
+const keptCount = document.querySelector("#keptCount");
+const outsideCount = document.querySelector("#outsideCount");
 const extraCounts = document.querySelector("#extraCounts");
 const statusLine = document.querySelector("#status");
 const movedList = document.querySelector("#movedList");
@@ -616,6 +618,8 @@ function setFrames(frames, startFrames) {
   scanButton.disabled = state.frames.length === 0;
   startCount.textContent = String(startFrames);
   movedCount.textContent = "—";
+  keptCount.textContent = "—";
+  outsideCount.textContent = "—";
   extraCounts.textContent = "";
   movedList.replaceChildren();
   if (!state.frames.length) {
@@ -686,9 +690,9 @@ function renderMoved(files, moved) {
 function applyJob(data) {
   if (typeof data.startFrames === "number") startCount.textContent = String(data.startFrames);
   if (typeof data.moved === "number") movedCount.textContent = String(data.moved);
+  if (typeof data.kept === "number") keptCount.textContent = String(data.kept);
+  if (typeof data.outside === "number") outsideCount.textContent = String(data.outside);
   const bits = [];
-  if (typeof data.kept === "number") bits.push(`binnen tolerantie ${data.kept}`);
-  if (typeof data.outside === "number") bits.push(`buiten tolerantie ${data.outside}`);
   if (typeof data.unreadable === "number" && data.unreadable) bits.push(`niet leesbaar ${data.unreadable}`);
   if (typeof data.moveFailed === "number" && data.moveFailed) bits.push(`mislukt ${data.moveFailed}`);
   if (data.cancelled) bits.push("afgebroken");

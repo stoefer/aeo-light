@@ -9,7 +9,7 @@
 <body>
   <header class="top">
     <div>
-      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.26</span></p>
+      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.27</span></p>
       <h1>Framepositie</h1>
     </div>
     <p class="lede">Zet de lijn eenmaal op een goed frame. Die pixelrij blijft staan en is de referentie voor de hele map, of voor een bewaarde range. Een frame dat verder springt dan de pixelafwijking gaat weg.</p>
@@ -69,11 +69,19 @@
       <section class="counts" aria-live="polite">
         <article>
           <h2>Gevonden startframes</h2>
-          <p id="startCount">—</p>
+          <p id="startCount" class="count-ok">—</p>
         </article>
         <article>
           <h2>Verplaatste frames</h2>
-          <p id="movedCount">—</p>
+          <p id="movedCount" class="count-bad">—</p>
+        </article>
+        <article>
+          <h2>Binnen tolerantie</h2>
+          <p id="keptCount" class="count-ok">—</p>
+        </article>
+        <article>
+          <h2>Buiten tolerantie</h2>
+          <p id="outsideCount" class="count-bad">—</p>
         </article>
       </section>
       <p id="extraCounts" class="extra"></p>

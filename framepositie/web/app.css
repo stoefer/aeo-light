@@ -324,8 +324,8 @@ input[type="range"] {
   line-height: 1;
 }
 
-.counts article:last-child p { color: var(--bad); }
-.counts article:first-child p { color: var(--ok); }
+.counts p.count-ok { color: var(--ok); }
+.counts p.count-bad { color: var(--bad); }
 
 .field, .split label, .modes legend, .region-box legend, .check {
   display: block;
