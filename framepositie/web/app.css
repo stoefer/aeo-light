@@ -17,9 +17,14 @@
 
 * { box-sizing: border-box; }
 
+html, body { height: 100%; }
+
 body {
   margin: 0;
-  min-height: 100vh;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   background:
     radial-gradient(1200px 500px at 10% -10%, #3a3124 0%, transparent 55%),
     var(--bg);
@@ -30,8 +35,9 @@ body {
   display: flex;
   justify-content: space-between;
   gap: 24px;
-  padding: 28px 32px 8px;
+  padding: 20px 32px 8px;
   align-items: end;
+  flex: none;
 }
 
 .eyebrow {
@@ -58,10 +64,13 @@ h1 {
 }
 
 main {
+  flex: 1 1 auto;
+  min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 360px;
-  gap: 22px;
-  padding: 18px 32px 40px;
+  grid-template-columns: minmax(280px, 1fr) 14px minmax(400px, 38%);
+  gap: 0;
+  padding: 12px 32px 16px;
+  overflow: hidden;
 }
 
 .stage-panel, .controls {
@@ -70,14 +79,70 @@ main {
   border-radius: 18px;
   padding: 16px;
   text-align: left;
+  min-height: 0;
 }
+
+.stage-panel {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.controls {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.controls-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.controls.roomy .controls-scroll {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-content: start;
+  column-gap: 18px;
+}
+
+.controls.roomy .controls-scroll > :not(details) { grid-column: 1 / -1; }
+
+.controls-dock {
+  flex: none;
+  border-top: 1px solid var(--border);
+  margin-top: 8px;
+  padding-top: 4px;
+}
+
+.split-handle {
+  cursor: col-resize;
+  touch-action: none;
+  position: relative;
+}
+
+.split-handle::before {
+  content: "";
+  position: absolute;
+  top: 24px;
+  bottom: 24px;
+  left: 6px;
+  width: 2px;
+  border-radius: 99px;
+  background: var(--border);
+}
+
+.split-handle:hover::before,
+.split-handle:focus-visible::before { background: var(--line); }
 
 .viewer {
   position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 320px;
   background: #0c0b09;
   border-radius: 12px;
   overflow: hidden;
@@ -87,14 +152,19 @@ main {
 
 .gate {
   position: relative;
-  width: 100%;
+  width: fit-content;
+  max-width: 100%;
+  max-height: 100%;
   line-height: 0;
 }
 
 .viewer img {
   display: block;
-  width: 100%;
+  width: auto;
   height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
   pointer-events: none;
   user-select: none;
   -webkit-user-drag: none;
@@ -463,10 +533,13 @@ h3 { margin: 18px 0 0; font-size: 14px; }
 .browse button.project-file { color: var(--line); }
 
 @media (max-width: 900px) {
+  body { height: auto; overflow: auto; }
   .top, main { padding-left: 16px; padding-right: 16px; }
   .top, main { display: flex; flex-direction: column; }
+  main { overflow: visible; }
+  .split-handle { display: none; }
   h1 { font-size: 32px; }
-  .viewer { min-height: 220px; }
-  .viewer { min-height: 180px; }
+  .viewer { flex: none; height: 42vh; min-height: 180px; }
+  .controls, .controls-scroll { overflow: visible; }
   .counts p { font-size: 34px; }
 }

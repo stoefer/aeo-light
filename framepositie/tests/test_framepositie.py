@@ -813,6 +813,7 @@ class ServerTests(unittest.TestCase):
         self.assertIn(">Bewaren<", html)
         self.assertIn(">Nieuw<", html)
         self.assertIn('class="panel-name"', html)
+        self.assertIn('aria-label="Previewgrootte"', html)
         with urllib.request.urlopen(self.base + "/app.css", timeout=5) as style:
             css = style.read().decode("utf-8")
         self.assertIn("justify-content: flex-start", css)
@@ -926,6 +927,10 @@ class ServerTests(unittest.TestCase):
         self.assertFalse(named["panels"]["folders"])
         self.assertTrue(named["panels"]["perforations"])
         self.assertEqual(named["lineY"], 840)
+        sized = self._post("/api/settings", {"panelRatio": 0.42})
+        self.assertEqual(sized["panelRatio"], 0.42)
+        automatic = self._post("/api/settings", {"panelRatio": None})
+        self.assertIsNone(automatic["panelRatio"])
         with self.assertRaises(urllib.error.HTTPError):
             self._post("/api/settings", {"lineY": -3})
 

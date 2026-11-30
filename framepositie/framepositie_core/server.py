@@ -49,6 +49,7 @@ def default_settings() -> dict[str, object]:
         "ranges": [],
         "projectPath": "",
         "projectName": "",
+        "panelRatio": None,
     }
 
 
@@ -253,7 +254,20 @@ def _interpret_settings(data: object) -> dict[str, object]:
     project_name = data.get("projectName")
     if isinstance(project_name, str) and "\x00" not in project_name and len(project_name) <= 80:
         settings["projectName"] = " ".join(project_name.split())
+    settings["panelRatio"] = clean_panel_ratio(data.get("panelRatio"))
     return settings
+
+
+def clean_panel_ratio(value: object) -> float | None:
+    """Share of the workspace used by the control panel. None keeps the automatic fit."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    ratio = float(value)
+    if not 0.18 <= ratio <= 0.72:
+        return None
+    return round(ratio, 4)
 
 
 def clean_project_name(value: object) -> str:
@@ -428,6 +442,15 @@ def update_settings(body: dict[str, object]) -> dict[str, object]:
             settings["projectName"] = ""
         else:
             settings["projectName"] = clean_project_name(raw_name)
+    if "panelRatio" in body:
+        ratio = body.get("panelRatio")
+        if ratio is None:
+            settings["panelRatio"] = None
+        else:
+            cleaned = clean_panel_ratio(ratio)
+            if cleaned is None:
+                raise ValueError("Previewverdeling is ongeldig.")
+            settings["panelRatio"] = cleaned
     _write_json(settings_path(), settings)
     settings["presets"] = preset_payload()
     return settings

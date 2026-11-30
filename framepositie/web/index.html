@@ -9,7 +9,7 @@
 <body>
   <header class="top">
     <div>
-      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.22</span></p>
+      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.23</span></p>
       <h1>Framepositie</h1>
     </div>
     <p class="lede">Zet de lijn eenmaal op een goed frame. Die pixelrij blijft staan en is de referentie voor de hele map, of voor een bewaarde range. Een frame dat verder springt dan de pixelafwijking gaat weg.</p>
@@ -49,7 +49,10 @@
       <p id="frameVerdict" class="verdict"></p>
     </section>
 
+    <div id="split" class="split-handle" role="separator" aria-orientation="vertical" aria-label="Previewgrootte" title="Sleep om de preview te veranderen. Dubbelklik past het beeld opnieuw aan de ruimte aan." tabindex="0"></div>
+
     <aside class="controls">
+      <div class="controls-scroll">
       <section class="project" aria-label="Project">
         <p id="projectLabel" class="project-label">Geen project</p>
         <label class="field">Projectnaam
@@ -190,7 +193,18 @@
         <ul id="rangeList" class="ranges"></ul>
         <button type="button" id="runBatch" disabled>Batch uitvoeren</button>
       </details>
+      <p class="hint">Terugzetten haalt de frames uit de bestemmingsmap terug naar de bronmap en verwijdert het rapport. Daarna kan dezelfde map opnieuw starten.</p>
+      <p class="hint">De gouden band tekent de pixelafwijking rond de referentielijn. Een framelijn daarbinnen blijft. Daarbuiten gaat het frame weg. Weinig contrast zoekt een zwak kenmerk, hoog contrast eist een scherpe lijn.</p>
+      <div class="progress" id="progressWrap" hidden>
+        <div id="progressBar"></div>
+      </div>
+      <p id="progressText" class="meta"></p>
+      <h3>Verplaatst</h3>
+      <ul id="movedList" class="moved"></ul>
+      <p class="hint"><button type="button" id="demo" class="link">Probeer met een voorbeeldreeks</button></p>
+      </div>
 
+      <div class="controls-dock">
       <label class="check">
         <input id="doMove" type="checkbox" checked>
         Frames boven de pixelafwijking verplaatsen
@@ -203,16 +217,7 @@
       <div class="actions">
         <button type="button" id="restore" class="secondary">Terugzetten</button>
       </div>
-      <p class="hint">Terugzetten haalt de frames uit de bestemmingsmap terug naar de bronmap en verwijdert het rapport. Daarna kan dezelfde map opnieuw starten.</p>
-      <p class="hint">De gouden band tekent de pixelafwijking rond de referentielijn. Een framelijn daarbinnen blijft. Daarbuiten gaat het frame weg. Weinig contrast zoekt een zwak kenmerk, hoog contrast eist een scherpe lijn.</p>
-      <div class="progress" id="progressWrap" hidden>
-        <div id="progressBar"></div>
       </div>
-      <p id="progressText" class="meta"></p>
-
-      <h3>Verplaatst</h3>
-      <ul id="movedList" class="moved"></ul>
-      <p class="hint"><button type="button" id="demo" class="link">Probeer met een voorbeeldreeks</button></p>
     </aside>
   </main>
 

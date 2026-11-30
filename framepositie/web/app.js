@@ -30,6 +30,7 @@ const state = {
   projectName: "",
   projectDirty: false,
   applying: false,
+  panelRatio: null,
 };
 
 const MODE_PRESETS = {
@@ -213,7 +214,79 @@ function settingsPayload() {
     ranges: state.ranges,
     projectPath: state.projectPath || "",
     projectName: projectNameInput.value.trim(),
+    panelRatio: state.panelRatio,
   };
+}
+
+const MIN_CONTROLS = 400;
+const MIN_PREVIEW = 320;
+const SPLIT_WIDTH = 14;
+
+function workspaceWidth() {
+  const main = document.querySelector("main");
+  const styles = getComputedStyle(main);
+  return main.clientWidth - parseFloat(styles.paddingLeft) - parseFloat(styles.paddingRight);
+}
+
+function clampControls(width, inner) {
+  const maxControls = Math.max(MIN_CONTROLS, inner - MIN_PREVIEW - SPLIT_WIDTH);
+  return Math.round(Math.min(maxControls, Math.max(MIN_CONTROLS, width)));
+}
+
+function applyControlsWidth(width) {
+  const main = document.querySelector("main");
+  const controls = document.querySelector(".controls");
+  main.style.gridTemplateColumns = `minmax(0, 1fr) ${SPLIT_WIDTH}px ${Math.round(width)}px`;
+  controls.classList.toggle("roomy", width >= 760);
+}
+
+function fitImage() {
+  if (frame.hidden || !state.width || !state.height) {
+    frame.style.width = "";
+    frame.style.height = "";
+    return;
+  }
+  const maxW = viewer.clientWidth;
+  const maxH = viewer.clientHeight;
+  if (maxW < 2 || maxH < 2) return;
+  const aspect = state.width / state.height;
+  let width = maxW;
+  let height = width / aspect;
+  if (height > maxH) {
+    height = maxH;
+    width = height * aspect;
+  }
+  frame.style.width = `${Math.floor(width)}px`;
+  frame.style.height = `${Math.floor(height)}px`;
+}
+
+function fitLayout() {
+  const main = document.querySelector("main");
+  const controls = document.querySelector(".controls");
+  if (window.innerWidth <= 900) {
+    main.style.gridTemplateColumns = "";
+    controls.classList.remove("roomy");
+    frame.style.width = "";
+    frame.style.height = "";
+    placeGuides();
+    return;
+  }
+  const inner = workspaceWidth();
+  let controlsWidth = state.panelRatio == null
+    ? MIN_CONTROLS
+    : inner * state.panelRatio;
+  controlsWidth = clampControls(controlsWidth, inner);
+  applyControlsWidth(controlsWidth);
+  fitImage();
+  if (state.panelRatio == null && !frame.hidden && frame.offsetWidth) {
+    const slack = viewer.clientWidth - frame.offsetWidth;
+    if (slack > 12) {
+      controlsWidth = clampControls(controlsWidth + slack, inner);
+      applyControlsWidth(controlsWidth);
+      fitImage();
+    }
+  }
+  placeGuides();
 }
 
 function refreshProjectLabel() {
@@ -275,6 +348,7 @@ async function applyStoredSettings(data) {
   updateReferenceLabel();
   state.projectPath = typeof data.projectPath === "string" ? data.projectPath : "";
   state.projectName = typeof data.projectName === "string" ? data.projectName : "";
+  state.panelRatio = typeof data.panelRatio === "number" ? data.panelRatio : null;
   projectNameInput.value = state.projectName;
   refreshProjectLabel();
   state.projectDirty = false;
@@ -521,7 +595,8 @@ async function showFrame(index) {
   frame.src = url;
   frame.hidden = false;
   empty.hidden = true;
-  frame.onload = () => placeGuides();
+  frame.onload = () => fitLayout();
+  fitLayout();
   scheduleSave(false);
 }
 
@@ -546,7 +621,10 @@ function setFrames(frames, startFrames) {
   if (!state.frames.length) {
     frame.hidden = true;
     empty.hidden = false;
+    frame.style.width = "";
+    frame.style.height = "";
     frameMeta.textContent = "Geen filmframes in deze map.";
+    fitLayout();
     state.referenceName = "";
     updateReferenceLabel();
     return;
@@ -986,8 +1064,45 @@ document.querySelector("#newPreset").addEventListener("click", () => {
 document.querySelectorAll("details.panel").forEach((panel) => {
   panel.addEventListener("toggle", () => {
     refreshSummaries();
+    fitLayout();
     scheduleSave();
   });
+});
+const splitHandle = document.querySelector("#split");
+splitHandle.addEventListener("pointerdown", (event) => {
+  if (event.button > 0) return;
+  try { splitHandle.setPointerCapture(event.pointerId); } catch (_error) { /* synthetic events have no capture */ }
+  const move = (ev) => {
+    const main = document.querySelector("main");
+    const rect = main.getBoundingClientRect();
+    const styles = getComputedStyle(main);
+    const inner = rect.width - parseFloat(styles.paddingLeft) - parseFloat(styles.paddingRight);
+    const fromRight = rect.right - parseFloat(styles.paddingRight) - ev.clientX;
+    const width = clampControls(fromRight, inner);
+    state.panelRatio = width / inner;
+    fitLayout();
+  };
+  const stop = () => {
+    splitHandle.removeEventListener("pointermove", move);
+    splitHandle.removeEventListener("pointerup", stop);
+    scheduleSave();
+  };
+  splitHandle.addEventListener("pointermove", move);
+  splitHandle.addEventListener("pointerup", stop);
+});
+splitHandle.addEventListener("dblclick", () => {
+  state.panelRatio = null;
+  fitLayout();
+  scheduleSave();
+});
+splitHandle.addEventListener("keydown", (event) => {
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  const inner = workspaceWidth();
+  const currentWidth = document.querySelector(".controls").getBoundingClientRect().width;
+  const delta = event.key === "ArrowLeft" ? 48 : -48;
+  state.panelRatio = clampControls(currentWidth + delta, inner) / inner;
+  fitLayout();
+  scheduleSave();
 });
 sourcePath.addEventListener("input", refreshSummaries);
 
@@ -1010,7 +1125,7 @@ document.querySelector("#clearRegion").addEventListener("click", () => {
     if (next) setStatus("Perforatiegebied gezet. Een gat daarbinnen blijft, een gat daarbuiten gaat weg.");
   });
 });
-window.addEventListener("resize", placeGuides);
+window.addEventListener("resize", fitLayout);
 
 frameSlider.addEventListener("input", () => showFrame(Number(frameSlider.value)));
 document.querySelector("#prevFrame").addEventListener("click", () => showFrame(state.index - 1));
@@ -1386,6 +1501,8 @@ window.addEventListener("beforeunload", () => {
   }
 });
 
+fitLayout();
+
 const query = new URLSearchParams(window.location.search);
 api("/api/health").then((data) => {
   if (data.version) document.querySelector("#version").textContent = data.version;
@@ -1488,5 +1605,6 @@ api("/api/settings").then(async (data) => {
     await openFolder(data.sourcePath, true);
     state.projectDirty = false;
   }
+  fitLayout();
   return null;
 }).catch((error) => setStatus(error.message, true));
