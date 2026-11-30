@@ -9,7 +9,7 @@
 <body>
   <header class="top">
     <div>
-      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.24</span></p>
+      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.25</span></p>
       <h1>Framepositie</h1>
     </div>
     <p class="lede">Zet de lijn eenmaal op een goed frame. Die pixelrij blijft staan en is de referentie voor de hele map, of voor een bewaarde range. Een frame dat verder springt dan de pixelafwijking gaat weg.</p>
@@ -39,11 +39,11 @@
         <button type="button" id="nextFrame" disabled aria-label="Volgend frame">→</button>
       </div>
       <div class="frame-seek">
-        <button type="button" id="frameUp" class="secondary" disabled>Omhoog</button>
+        <button type="button" id="frameUp" class="secondary" disabled>◀ Omhoog</button>
         <label>Startframe
           <input id="frameNumber" type="number" min="1" step="1" value="1" inputmode="numeric" disabled>
         </label>
-        <button type="button" id="frameDown" class="secondary" disabled>Omlaag</button>
+        <button type="button" id="frameDown" class="secondary" disabled>Omlaag ▶</button>
       </div>
       <p id="frameMeta" class="meta">Geen frames geladen.</p>
       <p id="frameVerdict" class="verdict"></p>
@@ -60,10 +60,10 @@
         </label>
         <p id="projectFile" class="meta">Nog niet bewaard</p>
         <div class="project-actions">
-          <button type="button" id="projectClose" class="secondary">Sluiten</button>
-          <button type="button" id="projectOpen" class="secondary">Openen</button>
-          <button type="button" id="projectSave" class="secondary">Bewaren</button>
-          <button type="button" id="projectNew" class="secondary">Nieuw</button>
+          <button type="button" id="projectClose" class="tone-orange">Sluiten</button>
+          <button type="button" id="projectOpen" class="tone-green">Openen</button>
+          <button type="button" id="projectSave" class="tone-red">Bewaren</button>
+          <button type="button" id="projectNew" class="tone-green">Nieuw</button>
         </div>
       </section>
       <section class="counts" aria-live="polite">
@@ -146,8 +146,8 @@
             </label>
           </div>
           <div class="actions">
-            <button type="button" id="drawRegion" class="secondary">Gebied tekenen</button>
-            <button type="button" id="clearRegion" class="secondary">Wissen</button>
+            <button type="button" id="drawRegion" class="tone-green">Gebied tekenen</button>
+            <button type="button" id="clearRegion" class="tone-red">Wissen</button>
           </div>
           <label class="field">Naam van dit vak
             <input id="presetName" type="text" maxlength="80" spellcheck="false" placeholder="Leeg gebruikt de pixelwaarden">
@@ -157,12 +157,12 @@
               <select id="presetPicker">
                 <option value="">Nog geen presets</option>
               </select>
-              <button type="button" id="loadPresetButton">Laden</button>
+              <button type="button" id="loadPresetButton" class="tone-green">Laden</button>
             </span>
           </label>
           <div class="actions">
-            <button type="button" id="savePreset" class="secondary">Preset bewaren</button>
-            <button type="button" id="newPreset" class="secondary">Nieuwe</button>
+            <button type="button" id="savePreset" class="tone-red">Preset bewaren</button>
+            <button type="button" id="newPreset" class="tone-green">Nieuwe</button>
           </div>
           <ul id="presetList" class="ranges"></ul>
         </fieldset>
@@ -196,7 +196,7 @@
         </div>
         <div class="actions">
           <button type="button" id="saveRange" class="secondary">Range toevoegen</button>
-          <button type="button" id="newRange" class="secondary">Nieuwe</button>
+          <button type="button" id="newRange" class="tone-green">Nieuwe</button>
         </div>
         <ul id="rangeList" class="ranges"></ul>
         <button type="button" id="runBatch" disabled>Batch uitvoeren</button>
@@ -223,7 +223,7 @@
         <button type="button" id="cancel" class="secondary" hidden>Stoppen</button>
       </div>
       <div class="actions">
-        <button type="button" id="restore" class="secondary">Terugzetten</button>
+        <button type="button" id="restore" class="tone-red">Terugzetten</button>
       </div>
       </div>
     </aside>
@@ -242,7 +242,7 @@
       <div class="browse-actions">
         <button type="button" id="browseUp" class="secondary">Omhoog</button>
         <button type="button" id="browseUse">Deze map gebruiken</button>
-        <button type="button" id="browseClose" class="secondary">Sluiten</button>
+        <button type="button" id="browseClose" class="tone-orange">Sluiten</button>
       </div>
       <ul id="browseList" class="browse"></ul>
     </div>

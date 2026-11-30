@@ -986,18 +986,18 @@ function renderPresets() {
     text.textContent = preset.name === pixels ? preset.name : `${preset.name} · ${pixels}`;
     const loadButton = document.createElement("button");
     loadButton.type = "button";
-    loadButton.className = "secondary";
+    loadButton.className = "tone-green";
     loadButton.textContent = "Laden";
     loadButton.addEventListener("click", () => loadPreset(preset.id, false));
     const editButton = document.createElement("button");
     editButton.type = "button";
-    editButton.className = "secondary";
+    editButton.className = "tone-yellow";
     editButton.textContent = "Bewerken";
     editButton.addEventListener("click", () => loadPreset(preset.id, true));
     const removeButton = document.createElement("button");
     removeButton.type = "button";
-    removeButton.className = "secondary";
-    removeButton.textContent = "Weg";
+    removeButton.className = "tone-red";
+    removeButton.textContent = "Wissen";
     removeButton.addEventListener("click", () => {
       state.regionPresets = state.regionPresets.filter((item) => item.id !== preset.id);
       if (state.editingPresetId === preset.id) {
@@ -1251,13 +1251,13 @@ function renderRanges() {
     label.append(box, text);
     const loadButton = document.createElement("button");
     loadButton.type = "button";
-    loadButton.className = "secondary";
+    loadButton.className = "tone-green";
     loadButton.textContent = "Laden";
     loadButton.addEventListener("click", () => loadRange(range.id));
     const removeButton = document.createElement("button");
     removeButton.type = "button";
-    removeButton.className = "secondary";
-    removeButton.textContent = "Weg";
+    removeButton.className = "tone-red";
+    removeButton.textContent = "Wissen";
     removeButton.addEventListener("click", () => {
       state.ranges = state.ranges.filter((item) => item.id !== range.id);
       if (state.editingId === range.id) clearRangeEdit();
