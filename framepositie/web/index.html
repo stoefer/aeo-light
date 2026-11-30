@@ -9,7 +9,7 @@
 <body>
   <header class="top">
     <div>
-      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.18</span></p>
+      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.19</span></p>
       <h1>Framepositie</h1>
     </div>
     <p class="lede">Zet de lijn eenmaal op een goed frame. Die pixelrij blijft staan en is de referentie voor de hele map, of voor een bewaarde range. Een frame dat verder springt dan de pixelafwijking gaat weg.</p>
@@ -90,6 +90,15 @@
         </span>
       </label>
       <p class="hint">De perforaties zijn de eerste meting, ook als ze in het heldere deel van de film liggen. Een gat telt alleen wanneer de openingen samen schuiven. Eén opening die verspringt, of een lichte vlek in het gat, laat het frame liggen. De donkere lijn tussen de frames is de tweede meting. Springt ze verder dan de pixelafwijking, ook naar boven, dan gaat het frame weg. De bovenrand en de framelijn verplaatsen een frame alleen wanneer ze dezelfde sprong aangeven. Wijzen ze een andere kant op, dan blijft het frame.</p>
+      <fieldset class="modes" id="perforationModes">
+        <legend>Achtergrond bij de perforaties</legend>
+        <div class="mode-row" role="radiogroup" aria-label="Achtergrond bij de perforaties">
+          <button type="button" data-mode="donker" aria-pressed="true">Donker</button>
+          <button type="button" data-mode="grijs" aria-pressed="false">Grijs</button>
+          <button type="button" data-mode="transparant" aria-pressed="false">Transparant</button>
+        </div>
+      </fieldset>
+      <p id="modeHint" class="hint">Zwarte film. De gaten zijn helder in een donkere rand.</p>
       <label class="field">Pixelafwijking (px)
         <input id="tolerance" type="number" min="0" max="4000" value="8">
       </label>

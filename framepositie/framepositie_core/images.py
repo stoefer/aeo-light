@@ -7,12 +7,15 @@ scans niet telkens een volledig beeld in het geheugen hoeft te houden.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 import math
 import struct
 from pathlib import Path
 
 from PIL import Image, ImageOps
+
+from framepositie_core.detect import normalize_perforation_mode
 
 
 Image.MAX_IMAGE_PIXELS = 500_000_000
@@ -47,10 +50,15 @@ class DpxInfo:
     components: int
 
 
-def load_profile(path: Path, sample_columns: int = PROFILE_COLUMNS) -> FrameData:
+def load_profile(
+    path: Path,
+    sample_columns: int = PROFILE_COLUMNS,
+    perforation_mode: str = "donker",
+) -> FrameData:
     suffix = path.suffix.lower()
+    mode = normalize_perforation_mode(perforation_mode)
     if suffix == DPX_EXTENSION:
-        return _load_dpx_profile(path, sample_columns)
+        return _load_dpx_profile(path, sample_columns, mode)
     if suffix not in STILL_EXTENSIONS:
         raise ValueError(f"Bestandstype niet ondersteund: {path.name}")
     with Image.open(path) as image:
@@ -61,7 +69,7 @@ def load_profile(path: Path, sample_columns: int = PROFILE_COLUMNS) -> FrameData
             gray.width,
             gray.height,
             _profile_from_luma(gray, sample_columns),
-            _perforation_profile(gray),
+            _perforation_profile(gray, mode),
         )
 
 
@@ -117,7 +125,40 @@ def _largest_bands(columns: list[int], gap: int, minimum: int) -> list[int]:
     return kept
 
 
-def _perforation_profile(gray: Image.Image) -> list[float] | None:
+def _column_is_hole(samples: Sequence[int], mode: str) -> bool:
+    """True when this edge column is a sprocket strip for the chosen background.
+
+    Donker: bright openings in black film. Grijs: openings above a mid-gray
+    base. Transparant: openings in a clear rebate, and also the darker hole
+    column that sits just inside that rebate.
+    """
+    count = len(samples)
+    if count < 8:
+        return False
+    kind = normalize_perforation_mode(mode)
+    if kind == "grijs":
+        median = sorted(samples)[count // 2]
+        if not 70 <= median <= 175:
+            return False
+        bright = sum(1 for value in samples if value > median + 36)
+        return 0.03 < bright / count < 0.40
+    if kind == "transparant":
+        dark_black = sum(1 for value in samples if value < 80)
+        bright_hole = sum(1 for value in samples if value > 140)
+        classic = dark_black / count > 0.45 and 0.03 < bright_hole / count < 0.55
+        median = sorted(samples)[count // 2]
+        peaks = sum(1 for value in samples if value > max(175, median + 20))
+        clear_peaks = median >= 150 and 0.03 < peaks / count < 0.45
+        bright = sum(1 for value in samples if value > 170)
+        dark = sum(1 for value in samples if value < 120)
+        clear_gaps = bright / count > 0.35 and 0.05 < dark / count < 0.55
+        return classic or clear_peaks or clear_gaps
+    dark = sum(1 for value in samples if value < 80)
+    bright = sum(1 for value in samples if value > 140)
+    return dark / count > 0.45 and 0.03 < bright / count < 0.55
+
+
+def _perforation_profile(gray: Image.Image, mode: str = "donker") -> list[float] | None:
     """Mean brightness of the sprocket holes along the left and right edge.
 
     A hole column is mostly dark film with a few bright openings. The picture
@@ -134,21 +175,8 @@ def _perforation_profile(gray: Image.Image) -> list[float] | None:
     columns = list(range(0, margin, step)) + list(range(width - margin, width, step))
     chosen: list[int] = []
     for x in columns:
-        bright = 0
-        dark = 0
-        seen = 0
-        for y in range(0, height, 8):
-            value = pixels[y * width + x]
-            seen += 1
-            if value > 140:
-                bright += 1
-            elif value < 80:
-                dark += 1
-        if seen == 0:
-            continue
-        bright_fraction = bright / seen
-        dark_fraction = dark / seen
-        if dark_fraction > 0.45 and 0.03 < bright_fraction < 0.55:
+        samples = [pixels[y * width + x] for y in range(0, height, 8)]
+        if _column_is_hole(samples, mode):
             chosen.append(x)
     chosen = _largest_bands(chosen, step * 2, 3)
     if len(chosen) < 3:
@@ -248,7 +276,7 @@ def row_stride_bytes(info: DpxInfo) -> int:
     raise ValueError("DPX-rijgrootte kan niet worden bepaald.")
 
 
-def _load_dpx_profile(path: Path, sample_columns: int) -> FrameData:
+def _load_dpx_profile(path: Path, sample_columns: int, mode: str = "donker") -> FrameData:
     with path.open("rb") as handle:
         info = read_dpx_info(handle.read(2048))
         stride = row_stride_bytes(info)
@@ -264,9 +292,6 @@ def _load_dpx_profile(path: Path, sample_columns: int) -> FrameData:
         profile = [0.0] * info.height
         scale = 1.0 / len(columns)
         perf_samples = [bytearray(info.height) for _ in perf_columns]
-        bright = [0] * len(perf_columns)
-        dark = [0] * len(perf_columns)
-        seen = 0
         for y in range(info.height):
             row = handle.read(stride)
             if len(row) != stride:
@@ -275,19 +300,10 @@ def _load_dpx_profile(path: Path, sample_columns: int) -> FrameData:
             for x in columns:
                 total += _sample_luma(row, info, x)
             profile[y] = total * scale
-            if y % 8 == 0:
-                seen += 1
             for index, x in enumerate(perf_columns):
                 value = _sample_luma(row, info, x)
                 perf_samples[index][y] = int(max(0.0, min(1.0, value)) * 255)
-                if y % 8 == 0:
-                    if value > 0.55:
-                        bright[index] += 1
-                    elif value < 0.31:
-                        dark[index] += 1
-        perforations = _perforation_from_samples(
-            perf_columns, perf_samples, bright, dark, seen, profile
-        )
+        perforations = _perforation_from_samples(perf_columns, perf_samples, profile, mode)
     if info.orientation in _BOTTOM_UP:
         profile.reverse()
         if perforations is not None:
@@ -319,17 +335,15 @@ def _tracks_center(edge: list[float], center: list[float]) -> bool:
 def _perforation_from_samples(
     columns: list[int],
     samples: list[bytearray],
-    bright: list[int],
-    dark: list[int],
-    seen: int,
     center: list[float] | None = None,
+    mode: str = "donker",
 ) -> list[float] | None:
-    if seen <= 0 or not columns:
+    if not columns or not samples or not samples[0]:
         return None
     chosen_index = [
         index
-        for index, column in enumerate(columns)
-        if dark[index] / seen > 0.45 and 0.03 < bright[index] / seen < 0.55
+        for index in range(len(columns))
+        if _column_is_hole(list(samples[index][::8]), mode)
     ]
     chosen_columns = [columns[index] for index in chosen_index]
     kept = set(_largest_bands(chosen_columns, 8, 3))

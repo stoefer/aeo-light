@@ -102,6 +102,34 @@ def _render_clear_rebate(path: Path, hole_shift: int) -> None:
     image.save(path)
 
 
+def _render_gray_base(path: Path, hole_shift: int) -> None:
+    """Mid-gray rebate with bright sprocket openings and no dark film."""
+    width, height = 240, 480
+    image = Image.new("L", (width, height), 110)
+    pixels = image.load()
+    for hole_y in (60, 260):
+        for y in range(hole_y + hole_shift, min(height, hole_y + hole_shift + 48)):
+            if y < 0:
+                continue
+            for x in range(8, 28):
+                pixels[x, y] = 210
+    image.save(path)
+
+
+def _render_clear_base(path: Path, hole_shift: int) -> None:
+    """A transparent rebate whose openings are brighter than the clear film."""
+    width, height = 240, 480
+    image = Image.new("L", (width, height), 200)
+    pixels = image.load()
+    for hole_y in (60, 260):
+        for y in range(hole_y + hole_shift, min(height, hole_y + hole_shift + 48)):
+            if y < 0:
+                continue
+            for x in range(8, 28):
+                pixels[x, y] = 250
+    image.save(path)
+
+
 def _render_repeating(path: Path, bar_y: int, depth: int) -> None:
     """A repeating picture with one frame bar, and no sprocket holes.
 
@@ -291,6 +319,49 @@ class ImageScanTests(unittest.TestCase):
         self.assertIn("Verplaatste frames: 3", report)
         self.assertIn("Wegfilteren boven: 8 px", report)
         self.assertIn("Wegfilteren gebeurt alleen boven de toegestane afwijking.", report)
+        self.assertIn("Perforatie-achtergrond: donker", report)
+
+    def test_each_perforation_background_uses_its_own_hole_columns(self) -> None:
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        gray = folder / "grijs.png"
+        shifted = folder / "grijs-70.png"
+        clear = folder / "helder.png"
+        dark = folder / "zwart.png"
+        _render_gray_base(gray, 0)
+        _render_gray_base(shifted, 70)
+        _render_clear_base(clear, 0)
+        _render_film(dark, 0, 220)
+        self.assertIsNone(load_profile(gray).perforations)
+        gray_profile = load_profile(gray, perforation_mode="grijs")
+        self.assertIsNotNone(gray_profile.perforations)
+        moved = load_profile(shifted, perforation_mode="grijs")
+        shift, _correlation = match_hole_positions(
+            gray_profile.perforations,
+            moved.perforations,
+            200,
+            background="grijs",
+        )
+        self.assertEqual(shift, 70)
+        self.assertIsNone(load_profile(clear).perforations)
+        self.assertIsNotNone(load_profile(clear, perforation_mode="transparant").perforations)
+        self.assertIsNotNone(load_profile(dark).perforations)
+        self.assertIsNotNone(load_profile(dark, perforation_mode="transparant").perforations)
+        destination = folder / "weg"
+        summary = run_scan(
+            folder,
+            destination,
+            "grijs.png",
+            200,
+            50,
+            0,
+            40,
+            move=True,
+            perforation_mode="grijs",
+        )
+        self.assertIn("grijs-70.png", {item.name for item in summary.decisions if item.action == "move"})
+        report = (destination / "framepositie-rapport.txt").read_text(encoding="utf-8")
+        self.assertIn("Perforatie-achtergrond: grijs", report)
 
     def test_batch_keeps_each_range_settings_and_moves_only_inside_them(self) -> None:
         demo = create_demo()
@@ -701,6 +772,10 @@ class ServerTests(unittest.TestCase):
         self.assertIn("De gouden band rond de lijn is diezelfde afwijking.", html)
         self.assertIn("Bovenrand", html)
         self.assertIn("perforaties", html)
+        self.assertIn("Achtergrond bij de perforaties", html)
+        self.assertIn("Donker", html)
+        self.assertIn("Grijs", html)
+        self.assertIn("Transparant", html)
         self.assertIn("Wegfilteren boven", html)
         self.assertIn("Range toevoegen", html)
         self.assertIn("Batch uitvoeren", html)
@@ -759,6 +834,7 @@ class ServerTests(unittest.TestCase):
                         "tolerance": 12,
                         "searchRadius": 200,
                         "sensitivity": 20,
+                        "perforationMode": "transparant",
                         "selected": True,
                     }
                 ]
@@ -766,6 +842,15 @@ class ServerTests(unittest.TestCase):
         )
         self.assertEqual(stored["ranges"][0]["sensitivity"], 20)
         self.assertEqual(stored["ranges"][0]["toFrame"], 200)
+        self.assertEqual(stored["ranges"][0]["perforationMode"], "transparant")
+        chosen = self._post("/api/settings", {"perforationMode": "grijs", "tolerance": 12})
+        self.assertEqual(chosen["perforationMode"], "grijs")
+        self.assertEqual(chosen["tolerance"], 12)
+        self.assertEqual(chosen["presets"]["grijs"]["sensitivity"], 40)
+        self.assertEqual(chosen["presets"]["transparant"]["tolerance"], 80)
+        self.assertEqual(chosen["lineY"], 840)
+        with self.assertRaises(urllib.error.HTTPError):
+            self._post("/api/settings", {"perforationMode": "blauw"})
         with self.assertRaises(urllib.error.HTTPError):
             self._post("/api/settings", {"lineY": -3})
 

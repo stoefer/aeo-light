@@ -36,6 +36,12 @@ def main(argv: list[str] | None = None) -> int:
         help="0 is weinig contrast, 100 is hoog contrast.",
     )
     scan.add_argument(
+        "--perforaties",
+        choices=("donker", "grijs", "transparant"),
+        default="donker",
+        help="Achtergrond van de perforaties: donker, grijs of transparant.",
+    )
+    scan.add_argument(
         "--niet-verplaatsen",
         action="store_true",
         help="Alleen meten. Er worden geen bestanden verplaatst.",
@@ -76,6 +82,7 @@ def _scan(args: argparse.Namespace) -> int:
             args.zoekbereik,
             args.gevoeligheid,
             move=not args.niet_verplaatsen,
+            perforation_mode=args.perforaties,
             progress=progress,
         )
     except ScanError as error:

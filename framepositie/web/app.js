@@ -19,6 +19,26 @@ const state = {
   settingsReady: false,
   ranges: [],
   editingId: null,
+  perforationMode: "donker",
+  presets: {},
+};
+
+const MODE_PRESETS = {
+  donker: {
+    tolerance: 50,
+    sensitivity: 55,
+    hint: "Zwarte film. De gaten zijn helder in een donkere rand.",
+  },
+  grijs: {
+    tolerance: 60,
+    sensitivity: 40,
+    hint: "Grijze film. De gaten liggen boven een gemiddelde grijswaarde.",
+  },
+  transparant: {
+    tolerance: 80,
+    sensitivity: 30,
+    hint: "Heldere rand. De gaten liggen in het transparante deel.",
+  },
 };
 
 const frame = document.querySelector("#frame");
@@ -41,6 +61,7 @@ const toleranceInput = document.querySelector("#tolerance");
 const cutoff = document.querySelector("#cutoff");
 const sensitivityInput = document.querySelector("#sensitivity");
 const sensitivityValue = document.querySelector("#sensitivityValue");
+const modeHint = document.querySelector("#modeHint");
 const referenceLabel = document.querySelector("#referenceLabel");
 const startCount = document.querySelector("#startCount");
 const movedCount = document.querySelector("#movedCount");
@@ -158,8 +179,36 @@ function settingsPayload() {
     referenceName: state.referenceName,
     moveFiles: doMove.checked,
     frameIndex: state.index,
+    perforationMode: state.perforationMode,
     ranges: state.ranges,
   };
+}
+
+function modePreset(mode) {
+  const known = MODE_PRESETS[mode] ? mode : "donker";
+  return state.presets[known] || MODE_PRESETS[known];
+}
+
+function showMode(mode) {
+  const next = MODE_PRESETS[mode] ? mode : "donker";
+  state.perforationMode = next;
+  document.querySelectorAll("#perforationModes button").forEach((button) => {
+    button.setAttribute("aria-pressed", button.dataset.mode === next ? "true" : "false");
+  });
+  modeHint.textContent = modePreset(next).hint;
+}
+
+function applyMode(mode) {
+  showMode(mode);
+  const preset = modePreset(state.perforationMode);
+  toleranceInput.value = String(preset.tolerance);
+  sensitivityInput.value = String(preset.sensitivity);
+  updateSensitivityLabel();
+  updateCutoff();
+  placeGuides();
+  saveSettings();
+  const label = state.perforationMode.charAt(0).toUpperCase() + state.perforationMode.slice(1);
+  setStatus(`${label}: pixelafwijking ${preset.tolerance} px, gevoeligheid ${preset.sensitivity}.`);
 }
 
 function saveSettings() {
@@ -456,6 +505,7 @@ async function startScan(skipConfirm) {
         sensitivity: Number(sensitivityInput.value),
         destination,
         move,
+        perforationMode: state.perforationMode,
       }),
     });
     pollJob();
@@ -586,6 +636,9 @@ sensitivityInput.addEventListener("input", () => {
   updateSensitivityLabel();
   scheduleSave();
 });
+document.querySelectorAll("#perforationModes button").forEach((button) => {
+  button.addEventListener("click", () => applyMode(button.dataset.mode));
+});
 window.addEventListener("resize", placeGuides);
 
 frameSlider.addEventListener("input", () => showFrame(Number(frameSlider.value)));
@@ -683,7 +736,8 @@ function renderRanges() {
       scheduleSave();
     });
     const text = document.createElement("span");
-    text.textContent = `${range.fromFrame}–${range.toFrame} · gevoeligheid ${range.sensitivity} · afwijking ${range.tolerance} px`;
+    const modeLabel = MODE_PRESETS[range.perforationMode] ? range.perforationMode : "";
+    text.textContent = `${range.fromFrame}–${range.toFrame}${modeLabel ? ` · ${modeLabel}` : ""} · gevoeligheid ${range.sensitivity} · afwijking ${range.tolerance} px`;
     label.append(box, text);
     const loadButton = document.createElement("button");
     loadButton.type = "button";
@@ -725,6 +779,7 @@ function currentRangeSettings() {
     tolerance: allowancePixels(),
     searchRadius: 0,
     sensitivity: Math.max(0, Math.min(100, Math.round(Number(sensitivityInput.value) || 0))),
+    perforationMode: state.perforationMode,
     selected: true,
   };
 }
@@ -743,6 +798,7 @@ function loadRange(id) {
   setLine(range.lineY);
   if (typeof range.topLineY === "number") setTopLine(range.topLineY);
   else clearTopLine();
+  if (MODE_PRESETS[range.perforationMode]) showMode(range.perforationMode);
   saveRangeButton.textContent = "Range bijwerken";
   renderRanges();
   showFrame(range.fromFrame - 1);
@@ -810,7 +866,12 @@ async function runBatch(skipConfirm) {
     await api("/api/batch", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ destination, move, ranges: chosen }),
+      body: JSON.stringify({
+        destination,
+        move,
+        perforationMode: state.perforationMode,
+        ranges: chosen,
+      }),
     });
     pollJob();
   } catch (error) {
@@ -935,6 +996,8 @@ api("/api/settings").then((data) => {
   }
   if (data.fixedFolder) fixedFolder.checked = true;
   if (Array.isArray(data.ranges)) state.ranges = data.ranges;
+  if (data.presets && typeof data.presets === "object") state.presets = data.presets;
+  showMode(data.perforationMode || "donker");
   updateCutoff();
   state.settingsReady = true;
   if (query.has("demo")) {

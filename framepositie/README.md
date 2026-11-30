@@ -1,6 +1,6 @@
 # Framepositie
 
-Testrelease **0.1.18**. Onafhankelijk programma om fout gepositioneerde filmframes uit een map te halen. Het gebruikt geen AEO-Light.
+Testrelease **0.1.19**. Onafhankelijk programma om fout gepositioneerde filmframes uit een map te halen. Het gebruikt geen AEO-Light.
 
 Je zet een horizontale lijn op de preview van een goed frame. Die lijn is de referentie, bijvoorbeeld op de framelijn. Per frame wordt gekeken hoe ver datzelfde beeldkenmerk verschoof. Een afwijking tot en met de tolerantie blijft liggen. Alles daarbuiten gaat naar een andere map.
 
@@ -41,7 +41,7 @@ Open het adres dat in de terminal verschijnt (standaard `http://127.0.0.1:8765`)
 
 1. Kies de map met de scans. In het keuzescherm staan de schijven (C:, D:, …) bovenaan, zodat je eerst de gewenste schijf kiest. Alleen bestanden in die map zelf tellen mee, geen submappen.
 2. Zet met **Gebruik dit frame als referentie** een goed gepositioneerd frame vast.
-3. Sleep de gouden lijn aan de ronde greep, op de framelijn van het referentieframe. Die pixelrij blijft staan als je door de frames bladert. Zonder ranges geldt ze voor elk frame in de map. Vul **Pixelafwijking** in. De gouden band tekent diezelfde afwijking: daarbinnen blijft een frame, daarbuiten — ook een sprong omhoog — gaat het frame weg. Zet daarna de blauwe **bovenrand** op de bovenkant van het framekader. Die legt de framehoogte vast. Bij een twijfelachtige framelijn beslist de bovenrand: een foutieve scan laat het stukje van het vorige frame boven het kader nagenoeg verdwijnen. De perforaties zijn de eerste meting, ook bij 16mm waar de gaten in het heldere deel verder naar binnen liggen. Het gat wordt gelezen als de positie van de heldere opening. Een gat telt alleen wanneer de openingen in de strook samen schuiven. Eén opening die verspringt, of een lichtere vlek binnen het gat, laat het frame liggen. De donkere lijn tussen twee frames, de beeldovergang, is de tweede meting. Springt ze verder dan de pixelafwijking, ook naar boven, dan gaat het frame weg. De bovenrand en de framelijn verplaatsen een frame alleen wanneer ze dezelfde sprong aangeven. Wijzen ze een andere kant op, of honderden pixels uit elkaar, dan blijft het frame. Dezelfde bescheiden verschuiving op drie frames na elkaar blijft ook liggen: dat is de meting, niet een schok. Een schok die alleen staat, gaat weg. Een scène die wisselt en waarvan gat en lijn blijven liggen, blijft. Map, beide lijnen, pixelafwijking, referentieframe, gevoeligheid en ranges blijven bewaard onder `.framepositie/settings.json`.
+3. Kies de achtergrond bij de perforaties: **Donker**, **Grijs** of **Transparant**. De pixelafwijking en de gevoeligheid springen meteen naar de waarden die bij die film horen. Daarna kun je ze nog zelf bijstellen. Sleep de gouden lijn aan de ronde greep, op de framelijn van het referentieframe. Die pixelrij blijft staan als je door de frames bladert. Zonder ranges geldt ze voor elk frame in de map. Vul **Pixelafwijking** in. De gouden band tekent diezelfde afwijking: daarbinnen blijft een frame, daarbuiten — ook een sprong omhoog — gaat het frame weg. Zet daarna de blauwe **bovenrand** op de bovenkant van het framekader. Die legt de framehoogte vast. Bij een twijfelachtige framelijn beslist de bovenrand: een foutieve scan laat het stukje van het vorige frame boven het kader nagenoeg verdwijnen. De perforaties zijn de eerste meting, ook bij 16mm waar de gaten in het heldere deel verder naar binnen liggen. Het gat wordt gelezen als de positie van de heldere opening. Een gat telt alleen wanneer de openingen in de strook samen schuiven. Eén opening die verspringt, of een lichtere vlek binnen het gat, laat het frame liggen. De donkere lijn tussen twee frames, de beeldovergang, is de tweede meting. Springt ze verder dan de pixelafwijking, ook naar boven, dan gaat het frame weg. De bovenrand en de framelijn verplaatsen een frame alleen wanneer ze dezelfde sprong aangeven. Wijzen ze een andere kant op, of honderden pixels uit elkaar, dan blijft het frame. Dezelfde bescheiden verschuiving op drie frames na elkaar blijft ook liggen: dat is de meting, niet een schok. Een schok die alleen staat, gaat weg. Een scène die wisselt en waarvan gat en lijn blijven liggen, blijft. Map, beide lijnen, pixelafwijking, referentieframe, gevoeligheid en ranges blijven bewaard onder `.framepositie/settings.json`.
 4. Zet **Gevoeligheid** naar weinig contrast bij een fletse scan, en naar hoog contrast als de framelijn een scherpe overgang is.
 5. Typ een **startframe** en gebruik **Omhoog** of **Omlaag** om te bladeren. De referentielijn blijft op dezelfde pixelrij.
 6. Kies de bestemmingsmap. Standaard is dat `fout-gepositioneerd` in de bronmap. Vink **Vaste map voor verwijderde frames** aan als elke volgende map naar dezelfde plek moet gaan.
@@ -66,8 +66,11 @@ python3 framepositie.py scan \
   --lijn 840 \
   --tolerantie 8 \
   --zoekbereik 200 \
-  --gevoeligheid 50
+  --gevoeligheid 50 \
+  --perforaties donker
 ```
+
+`--perforaties` is `donker`, `grijs` of `transparant`.
 
 `--niet-verplaatsen` meet alleen.
 

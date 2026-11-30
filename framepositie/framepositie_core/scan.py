@@ -16,6 +16,7 @@ from framepositie_core.detect import (
     clamp_search_radius,
     clamp_sensitivity,
     hole_centers,
+    normalize_perforation_mode,
     match_frame_bar,
     match_hole_positions,
     match_perforation_shift,
@@ -126,6 +127,7 @@ def run_scan(
     frames: Sequence[Path] | None = None,
     write_report: bool = True,
     top_line_y: int | None = None,
+    perforation_mode: str = "donker",
 ) -> ScanSummary:
     ordered = list(frames) if frames is not None else list_frames(folder)
     summary = ScanSummary(
@@ -153,8 +155,9 @@ def run_scan(
         )
 
     reference_path = _find_reference(ordered, reference_name)
+    background = normalize_perforation_mode(perforation_mode)
     try:
-        reference = load_profile(reference_path)
+        reference = load_profile(reference_path, perforation_mode=background)
     except (OSError, ValueError) as error:
         raise ScanError(
             f"Het referentieframe kan niet worden gelezen: {reference_path.name}. {error}"
@@ -196,6 +199,7 @@ def run_scan(
             is_reference=path == reference_path,
             top_line_y=top_line,
             reference_perforations=reference.perforations,
+            perforation_mode=background,
         )
         decision.range_label = range_label
         if decision.action == "move":
@@ -238,7 +242,9 @@ def run_scan(
 
     if write_report and move and summary.moved > 0:
         summary.report = str(
-            _write_report(destination_dir, summary, line, tolerance, radius, contrast, top_line)
+            _write_report(
+                destination_dir, summary, line, tolerance, radius, contrast, top_line, background
+            )
         )
         summary.destination = str(destination_dir)
     return summary
@@ -251,6 +257,7 @@ def run_batch(
     move: bool = True,
     progress: ProgressCallback | None = None,
     cancel: CancelCheck | None = None,
+    perforation_mode: str = "donker",
 ) -> ScanSummary:
     """Run each range with the settings stored on that range."""
     ordered = list_frames(folder)
@@ -274,6 +281,7 @@ def run_batch(
         destination=str(destination),
     )
     destination_dir = assert_destination_ok(folder, destination) if move else destination
+    background = normalize_perforation_mode(perforation_mode)
     done = 0
     for spec in specs:
         finished = _copy_summary(combined)
@@ -307,6 +315,7 @@ def run_batch(
             last=spec["toFrame"],
             frames=ordered,
             write_report=False,
+            perforation_mode=str(spec.get("perforationMode") or background),
         )
         combined = _combine(combined, part)
         combined.start_frames = total
@@ -358,6 +367,7 @@ def _judge_frame(
     is_reference: bool,
     top_line_y: int | None = None,
     reference_perforations: Sequence[float] | None = None,
+    perforation_mode: str = "donker",
 ) -> FrameDecision:
     if is_reference:
         return FrameDecision(
@@ -368,7 +378,7 @@ def _judge_frame(
             detail="referentieframe",
         )
     try:
-        candidate = load_profile(path)
+        candidate = load_profile(path, perforation_mode=perforation_mode)
     except (OSError, ValueError) as error:
         return FrameDecision(
             name=path.name,
@@ -384,12 +394,13 @@ def _judge_frame(
         candidate.perforations,
         line_y,
         hole_reach,
+        background=perforation_mode,
     )
     if perf_shift is None:
         # Openings were found, but they do not share one shift. The sliding
         # strip match must not replace that: it walks onto another bright row.
-        ref_open = hole_centers(reference_perforations) if reference_perforations else []
-        cand_open = hole_centers(candidate.perforations) if candidate.perforations else []
+        ref_open = hole_centers(reference_perforations, perforation_mode) if reference_perforations else []
+        cand_open = hole_centers(candidate.perforations, perforation_mode) if candidate.perforations else []
         if not (ref_open and cand_open):
             perf_shift, perf_correlation = match_perforation_shift(
                 reference_perforations,
@@ -621,6 +632,7 @@ def _range_spec(item: object, count: int) -> dict[str, object]:
         "tolerance": tolerance,
         "searchRadius": search_radius,
         "sensitivity": clamp_sensitivity(sensitivity),
+        "perforationMode": item.get("perforationMode") if item.get("perforationMode") in ("donker", "grijs", "transparant") else "",
     }
 
 
@@ -746,6 +758,7 @@ def _write_report(
     search_radius: int,
     sensitivity: int = DEFAULT_SENSITIVITY,
     top_line_y: int | None = None,
+    perforation_mode: str = "donker",
 ) -> Path:
     lines = [
         f"Gevonden startframes: {summary.start_frames}",
@@ -767,6 +780,7 @@ def _write_report(
         "De zoekafstand wordt verbreed tot de framelijn een top heeft.",
         "Wegfilteren gebeurt alleen boven de toegestane afwijking.",
         "Perforaties zijn de primaire meting.",
+        f"Perforatie-achtergrond: {normalize_perforation_mode(perforation_mode)}",
         "Het gat is de positie van de heldere opening.",
         "De beeldovergang is de tweede meting.",
         "Een frame gaat weg wanneer gat en beeldovergang dezelfde sprong aangeven.",
@@ -800,6 +814,7 @@ def _write_batch_report(destination: Path, summary: ScanSummary) -> Path:
         "De zoekafstand wordt verbreed tot de framelijn een top heeft.",
         "Wegfilteren gebeurt alleen boven de toegestane afwijking.",
         "Perforaties zijn de primaire meting.",
+        "De perforatie-achtergrond staat op de range.",
         "Het gat is de positie van de heldere opening.",
         "De beeldovergang is de tweede meting.",
         "Een frame gaat weg wanneer gat en beeldovergang dezelfde sprong aangeven.",

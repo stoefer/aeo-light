@@ -16,6 +16,24 @@ import math
 MIN_CORRELATION = 0.35
 TIE_MARGIN = 0.01
 DEFAULT_SENSITIVITY = 50
+PERFORATION_MODES = ("donker", "grijs", "transparant")
+PERFORATION_PRESETS = {
+    "donker": {
+        "tolerance": 50,
+        "sensitivity": 55,
+        "hint": "Zwarte film. De gaten zijn helder in een donkere rand.",
+    },
+    "grijs": {
+        "tolerance": 60,
+        "sensitivity": 40,
+        "hint": "Grijze film. De gaten liggen boven een gemiddelde grijswaarde.",
+    },
+    "transparant": {
+        "tolerance": 80,
+        "sensitivity": 30,
+        "hint": "Heldere rand. De gaten liggen in het transparante deel.",
+    },
+}
 PERF_MIN_CORRELATION = 0.72
 PERF_SAMPLE = 4
 HOLE_REACH = 320
@@ -29,6 +47,13 @@ def default_template_half(height: int) -> int:
     if height <= 0:
         return 1
     return max(8, min(32, height // 10))
+
+
+def normalize_perforation_mode(mode: str | None) -> str:
+    """Return a known perforation background, or the dark-film default."""
+    if mode in PERFORATION_MODES:
+        return str(mode)
+    return "donker"
 
 
 def clamp_sensitivity(sensitivity: int) -> int:
@@ -397,7 +422,7 @@ def match_perforation_shift(
     return refined, correlation
 
 
-def hole_centers(profile: Sequence[float]) -> list[int]:
+def hole_centers(profile: Sequence[float], background: str = "donker") -> list[int]:
     """Row of each bright sprocket opening in a perforation profile.
 
     The center is the brightness-weighted middle of the opening. A speck
@@ -410,7 +435,13 @@ def hole_centers(profile: Sequence[float]) -> list[int]:
     if count < 16:
         return []
     median = sorted(samples)[count // 2]
-    threshold = max(0.35, median + 0.18)
+    kind = normalize_perforation_mode(background)
+    if kind == "grijs":
+        threshold = max(0.30, median + 0.14)
+    elif kind == "transparant":
+        threshold = max(0.42, median + 0.10)
+    else:
+        threshold = max(0.35, median + 0.18)
     runs: list[tuple[int, int]] = []
     start: int | None = None
     for index, value in enumerate(samples):
@@ -509,6 +540,7 @@ def match_hole_positions(
         candidate: Sequence[float] | None,
         line_y: int,
         reach: int = HOLE_REACH,
+        background: str = "donker",
 ) -> tuple[int | None, float]:
     """Shift of the sprocket opening nearest the reference line.
 
@@ -520,8 +552,8 @@ def match_hole_positions(
     """
     if not reference or not candidate:
         return None, 0.0
-    ref = hole_centers(reference)
-    cand = hole_centers(candidate)
+    ref = hole_centers(reference, background)
+    cand = hole_centers(candidate, background)
     if not ref or not cand:
         return None, 0.0
     anchor = min(ref, key=lambda row: (abs(row - int(line_y)), row))

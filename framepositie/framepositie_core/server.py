@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, urlparse
 
 from framepositie_core import __version__
 from framepositie_core.demo import create_demo
+from framepositie_core.detect import PERFORATION_PRESETS, normalize_perforation_mode
 from framepositie_core.images import preview_image
 from framepositie_core.scan import ScanError, list_frames, restore_moved, run_batch, run_scan
 
@@ -41,8 +42,26 @@ def default_settings() -> dict[str, object]:
         "referenceName": "",
         "moveFiles": True,
         "frameIndex": 0,
+        "perforationMode": "donker",
         "ranges": [],
     }
+
+
+def preset_payload() -> dict[str, dict[str, object]]:
+    return {
+        mode: {
+            "tolerance": int(preset["tolerance"]),
+            "sensitivity": int(preset["sensitivity"]),
+            "hint": str(preset["hint"]),
+        }
+        for mode, preset in PERFORATION_PRESETS.items()
+    }
+
+
+def public_settings() -> dict[str, object]:
+    settings = load_settings()
+    settings["presets"] = preset_payload()
+    return settings
 
 
 def clean_ranges(value: object) -> list[dict[str, object]]:
@@ -98,6 +117,9 @@ def clean_ranges(value: object) -> list[dict[str, object]]:
                 "selected": bool(item.get("selected", True)),
             }
         )
+        mode = item.get("perforationMode")
+        if mode in ("donker", "grijs", "transparant"):
+            cleaned[-1]["perforationMode"] = mode
     return cleaned
 
 
@@ -141,6 +163,9 @@ def load_settings() -> dict[str, object]:
     frame_index = data.get("frameIndex")
     if isinstance(frame_index, int) and not isinstance(frame_index, bool) and 0 <= frame_index <= 1_000_000:
         settings["frameIndex"] = frame_index
+    mode = data.get("perforationMode")
+    if mode in ("donker", "grijs", "transparant"):
+        settings["perforationMode"] = mode
     return settings
 
 
@@ -203,11 +228,17 @@ def update_settings(body: dict[str, object]) -> dict[str, object]:
         if isinstance(frame_index, bool) or not isinstance(frame_index, int) or not 0 <= frame_index <= 1_000_000:
             raise ValueError("Framenummer is ongeldig.")
         settings["frameIndex"] = frame_index
+    if "perforationMode" in body:
+        mode = body.get("perforationMode")
+        if mode not in ("donker", "grijs", "transparant"):
+            raise ValueError("Perforatie-achtergrond is ongeldig.")
+        settings["perforationMode"] = mode
     path = settings_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
     temporary.replace(path)
+    settings["presets"] = preset_payload()
     return settings
 
 
@@ -318,7 +349,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(200, {"ok": True, "version": __version__})
             return
         if parsed.path == "/api/settings":
-            self._send_json(200, load_settings())
+            self._send_json(200, public_settings())
             return
         if parsed.path == "/api/browse":
             self._browse(parse_qs(parsed.query))
@@ -511,6 +542,7 @@ class Handler(BaseHTTPRequestHandler):
         except (TypeError, ValueError) as error:
             raise ScanError("Lijn, tolerantie en zoekbereik moeten hele getallen zijn.") from error
         move = bool(body.get("move", True))
+        background = normalize_perforation_mode(str(body.get("perforationMode") or "donker"))
         destination = Path(str(body.get("destination", "")).strip() or (folder / "fout-gepositioneerd"))
         cancel_event = threading.Event()
 
@@ -542,6 +574,7 @@ class Handler(BaseHTTPRequestHandler):
                     top_line_y=top_line_y,
                     progress=progress,
                     cancel=cancel_event.is_set,
+                    perforation_mode=background,
                 )
                 error = None
             except ScanError as failure:
@@ -585,6 +618,7 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(ranges, list) or not ranges:
             raise ScanError("Selecteer minstens één range.")
         move = bool(body.get("move", True))
+        background = normalize_perforation_mode(str(body.get("perforationMode") or "donker"))
         destination = Path(str(body.get("destination", "")).strip() or (folder / "fout-gepositioneerd"))
         cancel_event = threading.Event()
 
@@ -611,6 +645,7 @@ class Handler(BaseHTTPRequestHandler):
                     move=move,
                     progress=progress,
                     cancel=cancel_event.is_set,
+                    perforation_mode=background,
                 )
                 error = None
             except ScanError as failure:
