@@ -262,6 +262,18 @@ input[type="range"] {
 .mode-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
 .mode-row button { background: transparent; color: var(--ink); border: 1px solid var(--border); }
 .mode-row button[aria-pressed="true"] { background: var(--line); color: #1b140b; border-color: var(--line); }
+.region-box { border: 1px solid var(--border); border-radius: 10px; margin-top: 12px; padding: 8px 10px 10px; }
+.region-box legend { font-size: 13px; color: var(--muted); padding: 0 4px; }
+.region-box .hint { margin-top: 0; }
+.perf-region {
+  position: absolute;
+  z-index: 1;
+  border: 2px solid #7dcea0;
+  background: rgba(125, 206, 160, 0.18);
+  pointer-events: none;
+  box-sizing: border-box;
+}
+.viewer.arm-region { cursor: crosshair; }
 
 .row, .split, .actions, .browse-actions { display: flex; gap: 8px; }
 

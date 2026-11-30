@@ -36,6 +36,11 @@ def main(argv: list[str] | None = None) -> int:
         help="0 is weinig contrast, 100 is hoog contrast.",
     )
     scan.add_argument(
+        "--gebied",
+        default="",
+        help="Perforatiegebied als links,boven,rechts,onder in pixels.",
+    )
+    scan.add_argument(
         "--perforaties",
         choices=("donker", "grijs", "transparant"),
         default="donker",
@@ -62,6 +67,20 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+def _region_argument(value: str) -> dict[str, int] | None:
+    text = value.strip()
+    if not text:
+        return None
+    parts = [part.strip() for part in text.split(",")]
+    if len(parts) != 4:
+        raise SystemExit("Gebied verwacht vier getallen: links,boven,rechts,onder.")
+    try:
+        left, top, right, bottom = (int(part) for part in parts)
+    except ValueError as error:
+        raise SystemExit("Gebied verwacht vier gehele getallen.") from error
+    return {"left": left, "top": top, "right": right, "bottom": bottom}
+
+
 def _scan(args: argparse.Namespace) -> int:
     from framepositie_core.scan import ScanError, run_scan
 
@@ -83,6 +102,7 @@ def _scan(args: argparse.Namespace) -> int:
             args.gevoeligheid,
             move=not args.niet_verplaatsen,
             perforation_mode=args.perforaties,
+            perforation_region=_region_argument(args.gebied),
             progress=progress,
         )
     except ScanError as error:

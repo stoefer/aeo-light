@@ -17,6 +17,7 @@ from framepositie_core.detect import (
     clamp_sensitivity,
     hole_centers,
     normalize_perforation_mode,
+    opening_against_region,
     match_frame_bar,
     match_hole_positions,
     match_perforation_shift,
@@ -128,6 +129,7 @@ def run_scan(
     write_report: bool = True,
     top_line_y: int | None = None,
     perforation_mode: str = "donker",
+    perforation_region: dict[str, object] | None = None,
 ) -> ScanSummary:
     ordered = list(frames) if frames is not None else list_frames(folder)
     summary = ScanSummary(
@@ -165,6 +167,7 @@ def run_scan(
 
     line = min(max(int(line_y), 0), len(reference.profile) - 1)
     height = len(reference.profile)
+    region = _clip_region(perforation_region, reference.width, height)
     top_line = _optional_line(top_line_y, height, line)
     radius = clamp_search_radius(max(int(search_radius), height // 3), tolerance, height)
     contrast = clamp_sensitivity(sensitivity)
@@ -200,6 +203,7 @@ def run_scan(
             top_line_y=top_line,
             reference_perforations=reference.perforations,
             perforation_mode=background,
+            perforation_region=region,
         )
         decision.range_label = range_label
         if decision.action == "move":
@@ -243,7 +247,7 @@ def run_scan(
     if write_report and move and summary.moved > 0:
         summary.report = str(
             _write_report(
-                destination_dir, summary, line, tolerance, radius, contrast, top_line, background
+                destination_dir, summary, line, tolerance, radius, contrast, top_line, background, region
             )
         )
         summary.destination = str(destination_dir)
@@ -258,6 +262,7 @@ def run_batch(
     progress: ProgressCallback | None = None,
     cancel: CancelCheck | None = None,
     perforation_mode: str = "donker",
+    perforation_region: dict[str, object] | None = None,
 ) -> ScanSummary:
     """Run each range with the settings stored on that range."""
     ordered = list_frames(folder)
@@ -316,6 +321,7 @@ def run_batch(
             frames=ordered,
             write_report=False,
             perforation_mode=str(spec.get("perforationMode") or background),
+            perforation_region=spec.get("perforationRegion") or perforation_region,
         )
         combined = _combine(combined, part)
         combined.start_frames = total
@@ -368,6 +374,7 @@ def _judge_frame(
     top_line_y: int | None = None,
     reference_perforations: Sequence[float] | None = None,
     perforation_mode: str = "donker",
+    perforation_region: tuple[int, int, int, int] | None = None,
 ) -> FrameDecision:
     if is_reference:
         return FrameDecision(
@@ -378,7 +385,8 @@ def _judge_frame(
             detail="referentieframe",
         )
     try:
-        candidate = load_profile(path, perforation_mode=perforation_mode)
+        span = None if perforation_region is None else (perforation_region[0], perforation_region[2])
+        candidate = load_profile(path, perforation_mode=perforation_mode, perforation_span=span)
     except (OSError, ValueError) as error:
         return FrameDecision(
             name=path.name,
@@ -386,6 +394,30 @@ def _judge_frame(
             shift=None,
             correlation=None,
             detail=str(error),
+        )
+    if perforation_region is not None:
+        centers = hole_centers(candidate.perforations, perforation_mode) if candidate.perforations else []
+        inside, region_shift = opening_against_region(
+            centers, perforation_region[1], perforation_region[3]
+        )
+        if inside:
+            return FrameDecision(
+                name=path.name,
+                action="keep",
+                shift=int(region_shift or 0),
+                correlation=1.0,
+                detail=f"perforatie binnen het gebied ({int(region_shift or 0):+d} px)",
+            )
+        if region_shift is None:
+            detail = "geen perforatie in het gebied"
+        else:
+            detail = f"perforatie buiten het gebied ({int(region_shift):+d} px)"
+        return FrameDecision(
+            name=path.name,
+            action="move",
+            shift=None if region_shift is None else int(region_shift),
+            correlation=1.0,
+            detail=detail,
         )
     floor = min_correlation_for(sensitivity)
     hole_reach = max(HOLE_REACH, int(tolerance) + 40)
@@ -633,7 +665,51 @@ def _range_spec(item: object, count: int) -> dict[str, object]:
         "searchRadius": search_radius,
         "sensitivity": clamp_sensitivity(sensitivity),
         "perforationMode": item.get("perforationMode") if item.get("perforationMode") in ("donker", "grijs", "transparant") else "",
+        "perforationRegion": _region_dict(item.get("perforationRegion")),
     }
+
+
+def _region_dict(value: object) -> dict[str, int] | None:
+    if not isinstance(value, dict):
+        return None
+    try:
+        left = int(value["left"])
+        top = int(value["top"])
+        right = int(value["right"])
+        bottom = int(value["bottom"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if isinstance(value["left"], bool):
+        return None
+    if left > right:
+        left, right = right, left
+    if top > bottom:
+        top, bottom = bottom, top
+    if right - left < 4 or bottom - top < 4:
+        return None
+    return {"left": left, "top": top, "right": right, "bottom": bottom}
+
+
+def _clip_region(
+    value: object,
+    width: int,
+    height: int,
+) -> tuple[int, int, int, int] | None:
+    """Return left, top, right, bottom inside the image, or nothing."""
+    parsed = _region_dict(value)
+    if parsed is None or width < 8 or height < 8:
+        return None
+    left = max(0, min(width - 1, parsed["left"]))
+    right = max(0, min(width, parsed["right"]))
+    top = max(0, min(height - 1, parsed["top"]))
+    bottom = max(0, min(height, parsed["bottom"]))
+    if left > right:
+        left, right = right, left
+    if top > bottom:
+        top, bottom = bottom, top
+    if right - left < 4 or bottom - top < 4:
+        return None
+    return left, top, right, bottom
 
 
 def _optional_top_line(value: object) -> int | None:
@@ -759,6 +835,7 @@ def _write_report(
     sensitivity: int = DEFAULT_SENSITIVITY,
     top_line_y: int | None = None,
     perforation_mode: str = "donker",
+    perforation_region: tuple[int, int, int, int] | None = None,
 ) -> Path:
     lines = [
         f"Gevonden startframes: {summary.start_frames}",
@@ -782,6 +859,14 @@ def _write_report(
         "Perforaties zijn de primaire meting.",
         f"Perforatie-achtergrond: {normalize_perforation_mode(perforation_mode)}",
         "Het gat is de positie van de heldere opening.",
+    ])
+    if perforation_region is not None:
+        left, top, right, bottom = perforation_region
+        lines.extend([
+            f"Perforatiegebied: links {left} px, rechts {right} px, boven {top} px, onder {bottom} px",
+            "Een perforatie binnen dat gebied blijft. Een perforatie daarbuiten gaat weg.",
+        ])
+    lines.extend([
         "De beeldovergang is de tweede meting.",
         "Een frame gaat weg wanneer gat en beeldovergang dezelfde sprong aangeven.",
         "Een gat telt alleen wanneer de openingen samen schuiven.",

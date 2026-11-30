@@ -54,11 +54,12 @@ def load_profile(
     path: Path,
     sample_columns: int = PROFILE_COLUMNS,
     perforation_mode: str = "donker",
+    perforation_span: tuple[int, int] | None = None,
 ) -> FrameData:
     suffix = path.suffix.lower()
     mode = normalize_perforation_mode(perforation_mode)
     if suffix == DPX_EXTENSION:
-        return _load_dpx_profile(path, sample_columns, mode)
+        return _load_dpx_profile(path, sample_columns, mode, perforation_span)
     if suffix not in STILL_EXTENSIONS:
         raise ValueError(f"Bestandstype niet ondersteund: {path.name}")
     with Image.open(path) as image:
@@ -69,7 +70,7 @@ def load_profile(
             gray.width,
             gray.height,
             _profile_from_luma(gray, sample_columns),
-            _perforation_profile(gray, mode),
+            _perforation_profile(gray, mode, perforation_span),
         )
 
 
@@ -158,7 +159,28 @@ def _column_is_hole(samples: Sequence[int], mode: str) -> bool:
     return dark / count > 0.45 and 0.03 < bright / count < 0.55
 
 
-def _perforation_profile(gray: Image.Image, mode: str = "donker") -> list[float] | None:
+def _span_columns(width: int, span: tuple[int, int] | None) -> tuple[list[int], bool]:
+    """Columns to inspect, and whether the user marked that horizontal span."""
+    if span is None:
+        margin = int(width * 0.20)
+        if margin < 8:
+            return [], False
+        step = 4
+        return list(range(0, margin, step)) + list(range(width - margin, width, step)), False
+    left = max(0, min(width, int(span[0])))
+    right = max(0, min(width, int(span[1])))
+    if right < left:
+        left, right = right, left
+    if right - left < 4:
+        return [], True
+    return list(range(left, right, 2)), True
+
+
+def _perforation_profile(
+    gray: Image.Image,
+    mode: str = "donker",
+    span: tuple[int, int] | None = None,
+) -> list[float] | None:
     """Mean brightness of the sprocket holes along the left and right edge.
 
     A hole column is mostly dark film with a few bright openings. The picture
@@ -167,19 +189,23 @@ def _perforation_profile(gray: Image.Image, mode: str = "donker") -> list[float]
     in, in the transparent rebate, just before the picture.
     """
     width, height = gray.size
-    margin = int(width * 0.20)
-    if margin < 8 or height < 16:
+    if height < 16:
+        return None
+    columns, marked = _span_columns(width, span)
+    if len(columns) < 2:
         return None
     pixels = gray.tobytes()
-    step = 4
-    columns = list(range(0, margin, step)) + list(range(width - margin, width, step))
     chosen: list[int] = []
     for x in columns:
         samples = [pixels[y * width + x] for y in range(0, height, 8)]
         if _column_is_hole(samples, mode):
             chosen.append(x)
-    chosen = _largest_bands(chosen, step * 2, 3)
-    if len(chosen) < 3:
+    gap = 4 if marked else 8
+    minimum = 2 if marked else 3
+    chosen = _largest_bands(chosen, gap, minimum)
+    if marked and len(chosen) < 2:
+        chosen = columns
+    elif len(chosen) < 3:
         return None
     scale = 1.0 / (255.0 * len(chosen))
     profile = [0.0] * height
@@ -191,7 +217,7 @@ def _perforation_profile(gray: Image.Image, mode: str = "donker") -> list[float]
         profile[y] = total * scale
     # A full-width stripe lights the margin and the picture together.
     # A wide sprocket band does not, so that profile stays usable.
-    if len(chosen) > 0.8 * len(columns):
+    if not marked and len(chosen) > 0.8 * len(columns):
         center = _profile_from_luma(gray, PROFILE_COLUMNS)
         if _tracks_center(profile, center):
             return None
@@ -276,18 +302,17 @@ def row_stride_bytes(info: DpxInfo) -> int:
     raise ValueError("DPX-rijgrootte kan niet worden bepaald.")
 
 
-def _load_dpx_profile(path: Path, sample_columns: int, mode: str = "donker") -> FrameData:
+def _load_dpx_profile(
+    path: Path,
+    sample_columns: int,
+    mode: str = "donker",
+    span: tuple[int, int] | None = None,
+) -> FrameData:
     with path.open("rb") as handle:
         info = read_dpx_info(handle.read(2048))
         stride = row_stride_bytes(info)
         columns = _profile_columns(info.width, sample_columns)
-        margin = int(info.width * 0.20)
-        step = 4
-        perf_columns = (
-            list(range(0, margin, step)) + list(range(max(margin, info.width - margin), info.width, step))
-            if margin >= 8
-            else []
-        )
+        perf_columns, marked = _span_columns(info.width, span)
         handle.seek(info.offset)
         profile = [0.0] * info.height
         scale = 1.0 / len(columns)
@@ -303,7 +328,7 @@ def _load_dpx_profile(path: Path, sample_columns: int, mode: str = "donker") -> 
             for index, x in enumerate(perf_columns):
                 value = _sample_luma(row, info, x)
                 perf_samples[index][y] = int(max(0.0, min(1.0, value)) * 255)
-        perforations = _perforation_from_samples(perf_columns, perf_samples, profile, mode)
+        perforations = _perforation_from_samples(perf_columns, perf_samples, profile, mode, marked)
     if info.orientation in _BOTTOM_UP:
         profile.reverse()
         if perforations is not None:
@@ -337,6 +362,7 @@ def _perforation_from_samples(
     samples: list[bytearray],
     center: list[float] | None = None,
     mode: str = "donker",
+    marked: bool = False,
 ) -> list[float] | None:
     if not columns or not samples or not samples[0]:
         return None
@@ -346,9 +372,12 @@ def _perforation_from_samples(
         if _column_is_hole(list(samples[index][::8]), mode)
     ]
     chosen_columns = [columns[index] for index in chosen_index]
-    kept = set(_largest_bands(chosen_columns, 8, 3))
+    minimum = 2 if marked else 3
+    kept = set(_largest_bands(chosen_columns, 4 if marked else 8, minimum))
     selected = [index for index in chosen_index if columns[index] in kept]
-    if len(selected) < 3:
+    if marked and len(selected) < 2:
+        selected = list(range(len(columns)))
+    elif len(selected) < 3:
         return None
     height = len(samples[0])
     scale = 1.0 / (255.0 * len(selected))
@@ -358,7 +387,7 @@ def _perforation_from_samples(
         for index in selected:
             total += samples[index][y]
         profile[y] = total * scale
-    if len(selected) > 0.8 * len(columns) and (center is None or _tracks_center(profile, center)):
+    if not marked and len(selected) > 0.8 * len(columns) and (center is None or _tracks_center(profile, center)):
         return None
     return profile
 

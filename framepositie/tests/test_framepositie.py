@@ -363,6 +363,31 @@ class ImageScanTests(unittest.TestCase):
         report = (destination / "framepositie-rapport.txt").read_text(encoding="utf-8")
         self.assertIn("Perforatie-achtergrond: grijs", report)
 
+    def test_a_marked_region_keeps_a_hole_inside_and_removes_one_outside(self) -> None:
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        _render_film(folder / "ref.png", 0, 200)
+        _render_film(folder / "binnen.png", 80, 200, hole_shift=8)
+        _render_film(folder / "buiten.png", 0, 200, hole_shift=80)
+        region = {"left": 0, "top": 140, "right": 40, "bottom": 200}
+        summary = run_scan(
+            folder,
+            folder / "weg",
+            "ref.png",
+            200,
+            50,
+            0,
+            move=True,
+            perforation_region=region,
+        )
+        by_name = {item.name: item for item in summary.decisions}
+        self.assertEqual(by_name["binnen.png"].action, "keep")
+        self.assertIn("binnen het gebied", by_name["binnen.png"].detail)
+        self.assertEqual(by_name["buiten.png"].action, "move")
+        self.assertIn("buiten het gebied", by_name["buiten.png"].detail)
+        report = (folder / "weg" / "framepositie-rapport.txt").read_text(encoding="utf-8")
+        self.assertIn("Perforatiegebied: links 0 px, rechts 40 px, boven 140 px, onder 200 px", report)
+
     def test_batch_keeps_each_range_settings_and_moves_only_inside_them(self) -> None:
         demo = create_demo()
         folder = Path(str(demo["folder"]))
@@ -776,6 +801,8 @@ class ServerTests(unittest.TestCase):
         self.assertIn("Donker", html)
         self.assertIn("Grijs", html)
         self.assertIn("Transparant", html)
+        self.assertIn("Perforatiegebied", html)
+        self.assertIn("Gebied tekenen", html)
         self.assertIn("Wegfilteren boven", html)
         self.assertIn("Range toevoegen", html)
         self.assertIn("Batch uitvoeren", html)
@@ -851,6 +878,16 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(chosen["lineY"], 840)
         with self.assertRaises(urllib.error.HTTPError):
             self._post("/api/settings", {"perforationMode": "blauw"})
+        boxed = self._post(
+            "/api/settings",
+            {"perforationRegion": {"left": 20, "top": 400, "right": 80, "bottom": 700}},
+        )
+        self.assertEqual(boxed["perforationRegion"], {"left": 20, "top": 400, "right": 80, "bottom": 700})
+        self.assertEqual(boxed["lineY"], 840)
+        cleared_region = self._post("/api/settings", {"perforationRegion": None})
+        self.assertIsNone(cleared_region["perforationRegion"])
+        with self.assertRaises(urllib.error.HTTPError):
+            self._post("/api/settings", {"perforationRegion": {"left": 1, "top": 1, "right": 2, "bottom": 2}})
         with self.assertRaises(urllib.error.HTTPError):
             self._post("/api/settings", {"lineY": -3})
 

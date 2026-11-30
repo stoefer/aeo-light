@@ -422,6 +422,32 @@ def match_perforation_shift(
     return refined, correlation
 
 
+def opening_against_region(
+    centers: Sequence[int],
+    top: int,
+    bottom: int,
+) -> tuple[bool, int | None]:
+    """Whether a sprocket opening sits inside the vertical part of the region.
+
+    Inside, the shift is the offset from the middle of the region. Outside,
+    it is the signed distance past the nearest edge. Negative means the
+    opening sits higher than the region.
+    """
+    low, high = (int(top), int(bottom)) if int(top) <= int(bottom) else (int(bottom), int(top))
+    rows = [int(center) for center in centers]
+    inside = [row for row in rows if low <= row <= high]
+    if inside:
+        middle = (low + high) // 2
+        nearest = min(inside, key=lambda row: (abs(row - middle), row))
+        return True, nearest - middle
+    if not rows:
+        return False, None
+    nearest = min(rows, key=lambda row: (min(abs(row - low), abs(row - high)), row))
+    if nearest < low:
+        return False, nearest - low
+    return False, nearest - high
+
+
 def hole_centers(profile: Sequence[float], background: str = "donker") -> list[int]:
     """Row of each bright sprocket opening in a perforation profile.
 

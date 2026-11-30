@@ -9,7 +9,7 @@
 <body>
   <header class="top">
     <div>
-      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.19</span></p>
+      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.20</span></p>
       <h1>Framepositie</h1>
     </div>
     <p class="lede">Zet de lijn eenmaal op een goed frame. Die pixelrij blijft staan en is de referentie voor de hele map, of voor een bewaarde range. Een frame dat verder springt dan de pixelafwijking gaat weg.</p>
@@ -29,6 +29,7 @@
             <span class="grip" aria-hidden="true"></span>
             <span id="topLabel">bovenrand</span>
           </div>
+          <div id="perfRegion" class="perf-region" hidden></div>
         </div>
         <p id="empty" class="empty">Open een map om het eerste frame te zien.</p>
       </div>
@@ -99,6 +100,30 @@
         </div>
       </fieldset>
       <p id="modeHint" class="hint">Zwarte film. De gaten zijn helder in een donkere rand.</p>
+      <fieldset class="region-box">
+        <legend>Perforatiegebied</legend>
+        <p class="hint">Teken op een goed frame het vak waarin de perforatie moet blijven. De breedte kiest de strook, de hoogte de plaats. Een gat daarbinnen is correct. Een gat daarbuiten gaat weg. Maak het vak zo groot als de afwijking die nog mag.</p>
+        <div class="split">
+          <label>Links
+            <input id="regionLeft" type="number" min="0" step="1">
+          </label>
+          <label>Rechts
+            <input id="regionRight" type="number" min="0" step="1">
+          </label>
+        </div>
+        <div class="split">
+          <label>Boven
+            <input id="regionTop" type="number" min="0" step="1">
+          </label>
+          <label>Onder
+            <input id="regionBottom" type="number" min="0" step="1">
+          </label>
+        </div>
+        <div class="actions">
+          <button type="button" id="drawRegion" class="secondary">Gebied tekenen</button>
+          <button type="button" id="clearRegion" class="secondary">Wissen</button>
+        </div>
+      </fieldset>
       <label class="field">Pixelafwijking (px)
         <input id="tolerance" type="number" min="0" max="4000" value="8">
       </label>

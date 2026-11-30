@@ -43,6 +43,7 @@ def default_settings() -> dict[str, object]:
         "moveFiles": True,
         "frameIndex": 0,
         "perforationMode": "donker",
+        "perforationRegion": None,
         "ranges": [],
     }
 
@@ -120,7 +121,35 @@ def clean_ranges(value: object) -> list[dict[str, object]]:
         mode = item.get("perforationMode")
         if mode in ("donker", "grijs", "transparant"):
             cleaned[-1]["perforationMode"] = mode
+        region = clean_region(item.get("perforationRegion"), strict=False)
+        if region is not None:
+            cleaned[-1]["perforationRegion"] = region
     return cleaned
+
+
+def clean_region(value: object, strict: bool = False) -> dict[str, int] | None:
+    """A rectangle in image pixels. None clears it. A bad value is refused when strict."""
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        if strict:
+            raise ValueError("Perforatiegebied is ongeldig.")
+        return None
+    numbers: dict[str, int] = {}
+    for key in ("left", "top", "right", "bottom"):
+        raw = value.get(key)
+        if isinstance(raw, bool) or not isinstance(raw, int) or not 0 <= raw <= 200_000:
+            if strict:
+                raise ValueError("Perforatiegebied is ongeldig.")
+            return None
+        numbers[key] = raw
+    left, right = sorted((numbers["left"], numbers["right"]))
+    top, bottom = sorted((numbers["top"], numbers["bottom"]))
+    if right - left < 4 or bottom - top < 4:
+        if strict:
+            raise ValueError("Perforatiegebied is te klein.")
+        return None
+    return {"left": left, "top": top, "right": right, "bottom": bottom}
 
 
 def load_settings() -> dict[str, object]:
@@ -166,6 +195,7 @@ def load_settings() -> dict[str, object]:
     mode = data.get("perforationMode")
     if mode in ("donker", "grijs", "transparant"):
         settings["perforationMode"] = mode
+    settings["perforationRegion"] = clean_region(data.get("perforationRegion"), strict=False)
     return settings
 
 
@@ -233,6 +263,8 @@ def update_settings(body: dict[str, object]) -> dict[str, object]:
         if mode not in ("donker", "grijs", "transparant"):
             raise ValueError("Perforatie-achtergrond is ongeldig.")
         settings["perforationMode"] = mode
+    if "perforationRegion" in body:
+        settings["perforationRegion"] = clean_region(body.get("perforationRegion"), strict=True)
     path = settings_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
@@ -543,6 +575,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ScanError("Lijn, tolerantie en zoekbereik moeten hele getallen zijn.") from error
         move = bool(body.get("move", True))
         background = normalize_perforation_mode(str(body.get("perforationMode") or "donker"))
+        region = clean_region(body.get("perforationRegion"), strict=False)
         destination = Path(str(body.get("destination", "")).strip() or (folder / "fout-gepositioneerd"))
         cancel_event = threading.Event()
 
@@ -575,6 +608,7 @@ class Handler(BaseHTTPRequestHandler):
                     progress=progress,
                     cancel=cancel_event.is_set,
                     perforation_mode=background,
+                    perforation_region=region,
                 )
                 error = None
             except ScanError as failure:
@@ -619,6 +653,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ScanError("Selecteer minstens één range.")
         move = bool(body.get("move", True))
         background = normalize_perforation_mode(str(body.get("perforationMode") or "donker"))
+        region = clean_region(body.get("perforationRegion"), strict=False)
         destination = Path(str(body.get("destination", "")).strip() or (folder / "fout-gepositioneerd"))
         cancel_event = threading.Event()
 
@@ -646,6 +681,7 @@ class Handler(BaseHTTPRequestHandler):
                     progress=progress,
                     cancel=cancel_event.is_set,
                     perforation_mode=background,
+                    perforation_region=region,
                 )
                 error = None
             except ScanError as failure:

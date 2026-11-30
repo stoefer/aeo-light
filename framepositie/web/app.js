@@ -21,6 +21,9 @@ const state = {
   editingId: null,
   perforationMode: "donker",
   presets: {},
+  perforationRegion: null,
+  armRegion: false,
+  regionDrag: null,
 };
 
 const MODE_PRESETS = {
@@ -62,6 +65,12 @@ const cutoff = document.querySelector("#cutoff");
 const sensitivityInput = document.querySelector("#sensitivity");
 const sensitivityValue = document.querySelector("#sensitivityValue");
 const modeHint = document.querySelector("#modeHint");
+const perfRegion = document.querySelector("#perfRegion");
+const regionLeft = document.querySelector("#regionLeft");
+const regionRight = document.querySelector("#regionRight");
+const regionTop = document.querySelector("#regionTop");
+const regionBottom = document.querySelector("#regionBottom");
+const drawRegion = document.querySelector("#drawRegion");
 const referenceLabel = document.querySelector("#referenceLabel");
 const startCount = document.querySelector("#startCount");
 const movedCount = document.querySelector("#movedCount");
@@ -129,6 +138,7 @@ function placeGuides() {
     band.hidden = true;
     line.hidden = true;
     topLine.hidden = true;
+    placeRegion();
     return;
   }
   const scale = frame.clientHeight / state.height;
@@ -143,12 +153,14 @@ function placeGuides() {
   band.style.height = `${tolerance * 2}px`;
   if (state.topLineY == null) {
     topLine.hidden = true;
+    placeRegion();
     return;
   }
   const top = Math.min(Math.max(state.topLineY, 0), state.height - 1);
   topLine.hidden = false;
   topLine.style.top = `${top * scale}px`;
   topLabel.textContent = `bovenrand ${top} px`;
+  placeRegion();
 }
 
 function allowancePixels() {
@@ -157,6 +169,10 @@ function allowancePixels() {
 
 function updateCutoff() {
   const allowance = allowancePixels();
+  if (state.perforationRegion) {
+    cutoff.textContent = "Een perforatie binnen het groene vak blijft. Daarbuiten gaat het frame weg.";
+    return;
+  }
   if (state.topLineY == null) {
     cutoff.textContent = `Wegfilteren boven ${allowance} px. De gouden band rond de lijn is diezelfde afwijking.`;
     return;
@@ -180,8 +196,67 @@ function settingsPayload() {
     moveFiles: doMove.checked,
     frameIndex: state.index,
     perforationMode: state.perforationMode,
+    perforationRegion: state.perforationRegion,
     ranges: state.ranges,
   };
+}
+
+function normalizeRegion(region) {
+  if (!region) return null;
+  const left = Math.round(Number(region.left));
+  const right = Math.round(Number(region.right));
+  const top = Math.round(Number(region.top));
+  const bottom = Math.round(Number(region.bottom));
+  if (![left, right, top, bottom].every((value) => Number.isFinite(value) && value >= 0)) return null;
+  const x0 = Math.min(left, right);
+  const x1 = Math.max(left, right);
+  const y0 = Math.min(top, bottom);
+  const y1 = Math.max(top, bottom);
+  if (x1 - x0 < 4 || y1 - y0 < 4) return null;
+  return { left: x0, right: x1, top: y0, bottom: y1 };
+}
+
+function writeRegionInputs(region) {
+  regionLeft.value = region ? String(region.left) : "";
+  regionRight.value = region ? String(region.right) : "";
+  regionTop.value = region ? String(region.top) : "";
+  regionBottom.value = region ? String(region.bottom) : "";
+}
+
+function setRegion(region, persist = true) {
+  state.perforationRegion = normalizeRegion(region);
+  writeRegionInputs(state.perforationRegion);
+  placeGuides();
+  if (persist) scheduleSave();
+}
+
+function regionFromInputs() {
+  if ([regionLeft, regionRight, regionTop, regionBottom].some((input) => input.value.trim() === "")) return null;
+  return normalizeRegion({
+    left: regionLeft.value,
+    right: regionRight.value,
+    top: regionTop.value,
+    bottom: regionBottom.value,
+  });
+}
+
+function placeRegion() {
+  const region = state.regionDrag || state.perforationRegion;
+  if (!region || !state.width || !state.height || frame.hidden || !frame.clientWidth) {
+    perfRegion.hidden = true;
+    return;
+  }
+  const scaleX = frame.clientWidth / state.width;
+  const scaleY = frame.clientHeight / state.height;
+  const left = Math.min(region.left, region.right);
+  const right = Math.max(region.left, region.right);
+  const top = Math.min(region.top, region.bottom);
+  const bottom = Math.max(region.top, region.bottom);
+  perfRegion.hidden = false;
+  perfRegion.style.left = `${left * scaleX}px`;
+  perfRegion.style.top = `${top * scaleY}px`;
+  perfRegion.style.width = `${Math.max(2, (right - left) * scaleX)}px`;
+  perfRegion.style.height = `${Math.max(2, (bottom - top) * scaleY)}px`;
 }
 
 function modePreset(mode) {
@@ -506,6 +581,7 @@ async function startScan(skipConfirm) {
         destination,
         move,
         perforationMode: state.perforationMode,
+        perforationRegion: state.perforationRegion,
       }),
     });
     pollJob();
@@ -581,6 +657,17 @@ function imageRow(event) {
   return Math.round(ratio * state.height);
 }
 
+function imagePoint(event) {
+  const rect = frame.getBoundingClientRect();
+  if (!rect.width || !rect.height || !state.width || !state.height) return null;
+  const x = Math.round(((event.clientX - rect.left) / rect.width) * state.width);
+  const y = Math.round(((event.clientY - rect.top) / rect.height) * state.height);
+  return {
+    x: Math.min(state.width, Math.max(0, x)),
+    y: Math.min(state.height, Math.max(0, y)),
+  };
+}
+
 function eventLine(event) {
   const row = imageRow(event);
   if (row == null) return;
@@ -591,6 +678,16 @@ function eventLine(event) {
 viewer.addEventListener("pointerdown", (event) => {
   if (frame.hidden || event.button > 0) return;
   event.preventDefault();
+  if (state.armRegion) {
+    const point = imagePoint(event);
+    if (!point) return;
+    state.dragTarget = "region";
+    state.regionDrag = { left: point.x, right: point.x, top: point.y, bottom: point.y };
+    state.dragging = true;
+    viewer.setPointerCapture(event.pointerId);
+    placeRegion();
+    return;
+  }
   const row = imageRow(event);
   state.dragTarget = "frame";
   if (state.topLineY != null && row != null && Math.abs(row - state.topLineY) < Math.abs(row - state.lineY)) {
@@ -603,15 +700,40 @@ viewer.addEventListener("pointerdown", (event) => {
 frame.addEventListener("dragstart", (event) => event.preventDefault());
 viewer.addEventListener("pointermove", (event) => {
   if (!state.dragging) return;
+  if (state.dragTarget === "region" && state.regionDrag) {
+    const point = imagePoint(event);
+    if (!point) return;
+    state.regionDrag.right = point.x;
+    state.regionDrag.bottom = point.y;
+    placeRegion();
+    return;
+  }
   eventLine(event);
 });
 viewer.addEventListener("pointerup", () => {
   if (!state.dragging) return;
   state.dragging = false;
+  if (state.dragTarget === "region") {
+    const drawn = normalizeRegion(state.regionDrag);
+    state.regionDrag = null;
+    state.armRegion = false;
+    viewer.classList.remove("arm-region");
+    drawRegion.textContent = "Gebied tekenen";
+    if (!drawn) {
+      placeRegion();
+      setStatus("Het vak is te klein. Sleep een vak rond de perforatie.", true);
+      return;
+    }
+    setRegion(drawn);
+    setStatus("Perforatiegebied gezet. Een gat daarbinnen blijft, een gat daarbuiten gaat weg.");
+    return;
+  }
   saveSettings();
 });
 viewer.addEventListener("pointercancel", () => {
   state.dragging = false;
+  state.regionDrag = null;
+  placeRegion();
 });
 
 function updateSensitivityLabel() {
@@ -638,6 +760,31 @@ sensitivityInput.addEventListener("input", () => {
 });
 document.querySelectorAll("#perforationModes button").forEach((button) => {
   button.addEventListener("click", () => applyMode(button.dataset.mode));
+});
+drawRegion.addEventListener("click", () => {
+  state.armRegion = !state.armRegion;
+  viewer.classList.toggle("arm-region", state.armRegion);
+  drawRegion.textContent = state.armRegion ? "Tekenen…" : "Gebied tekenen";
+  setStatus(state.armRegion ? "Sleep een vak rond de perforatie op een goed frame." : "");
+});
+document.querySelector("#clearRegion").addEventListener("click", () => {
+  state.armRegion = false;
+  state.regionDrag = null;
+  viewer.classList.remove("arm-region");
+  drawRegion.textContent = "Gebied tekenen";
+  setRegion(null);
+  setStatus("Perforatiegebied gewist. De pixelafwijking is weer de grens.");
+});
+[regionLeft, regionRight, regionTop, regionBottom].forEach((input) => {
+  input.addEventListener("change", () => {
+    const next = regionFromInputs();
+    if (!next && [regionLeft, regionRight, regionTop, regionBottom].some((field) => field.value.trim() !== "")) {
+      setStatus("Vul links, rechts, boven en onder in. Het vak moet minstens 4 px breed en hoog zijn.", true);
+      return;
+    }
+    setRegion(next);
+    if (next) setStatus("Perforatiegebied gezet. Een gat daarbinnen blijft, een gat daarbuiten gaat weg.");
+  });
 });
 window.addEventListener("resize", placeGuides);
 
@@ -780,6 +927,7 @@ function currentRangeSettings() {
     searchRadius: 0,
     sensitivity: Math.max(0, Math.min(100, Math.round(Number(sensitivityInput.value) || 0))),
     perforationMode: state.perforationMode,
+    perforationRegion: state.perforationRegion,
     selected: true,
   };
 }
@@ -799,6 +947,7 @@ function loadRange(id) {
   if (typeof range.topLineY === "number") setTopLine(range.topLineY);
   else clearTopLine();
   if (MODE_PRESETS[range.perforationMode]) showMode(range.perforationMode);
+  setRegion(range.perforationRegion || null, false);
   saveRangeButton.textContent = "Range bijwerken";
   renderRanges();
   showFrame(range.fromFrame - 1);
@@ -870,6 +1019,7 @@ async function runBatch(skipConfirm) {
         destination,
         move,
         perforationMode: state.perforationMode,
+        perforationRegion: state.perforationRegion,
         ranges: chosen,
       }),
     });
@@ -998,6 +1148,7 @@ api("/api/settings").then((data) => {
   if (Array.isArray(data.ranges)) state.ranges = data.ranges;
   if (data.presets && typeof data.presets === "object") state.presets = data.presets;
   showMode(data.perforationMode || "donker");
+  if (data.perforationRegion) setRegion(data.perforationRegion, false);
   updateCutoff();
   state.settingsReady = true;
   if (query.has("demo")) {
