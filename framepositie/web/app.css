@@ -69,6 +69,7 @@ main {
   border: 1px solid var(--border);
   border-radius: 18px;
   padding: 16px;
+  text-align: left;
 }
 
 .viewer {
@@ -256,22 +257,37 @@ input[type="range"] {
 .counts article:last-child p { color: var(--bad); }
 .counts article:first-child p { color: var(--ok); }
 
-.field, .split label { display: block; font-size: 13px; color: var(--muted); margin-top: 12px; }
+.field, .split label, .modes legend, .region-box legend, .check {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 12px;
+  text-align: left;
+}
+.check { display: flex; }
+.project { text-align: left; }
+.project-label { margin: 0; font-weight: 650; text-align: left; }
+.project .meta { margin: 8px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.project-actions button { width: 100%; }
 details.panel { border-top: 1px solid var(--border); margin-top: 14px; padding-top: 8px; }
 details.panel summary {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-start;
   align-items: baseline;
-  gap: 12px;
+  gap: 8px;
   cursor: pointer;
   list-style: none;
   font-weight: 650;
   color: var(--ink);
+  text-align: left;
 }
 details.panel summary::-webkit-details-marker { display: none; }
-details.panel summary::before { content: "▸"; color: var(--muted); margin-right: 6px; }
+details.panel summary::before { content: "▸"; color: var(--muted); flex: 0 0 auto; }
 details.panel[open] summary::before { content: "▾"; }
+.panel-name { flex: 0 0 auto; text-align: left; }
 .panel-value {
+  margin-left: auto;
   font-weight: 500;
   color: var(--muted);
   font-size: 12px;
@@ -444,6 +460,7 @@ h3 { margin: 18px 0 0; font-size: 14px; }
 
 .browse { list-style: none; padding: 0; margin: 12px 0 0; }
 .browse button { width: 100%; text-align: left; margin-top: 6px; background: var(--panel-2); color: var(--ink); }
+.browse button.project-file { color: var(--line); }
 
 @media (max-width: 900px) {
   .top, main { padding-left: 16px; padding-right: 16px; }

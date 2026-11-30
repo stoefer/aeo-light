@@ -26,6 +26,10 @@ const state = {
   regionDrag: null,
   regionPresets: [],
   editingPresetId: null,
+  projectPath: "",
+  projectName: "",
+  projectDirty: false,
+  applying: false,
 };
 
 const MODE_PRESETS = {
@@ -92,6 +96,8 @@ const frameNumber = document.querySelector("#frameNumber");
 const frameUp = document.querySelector("#frameUp");
 const frameDown = document.querySelector("#frameDown");
 const fixedFolder = document.querySelector("#fixedFolder");
+const projectNameInput = document.querySelector("#projectName");
+const projectFile = document.querySelector("#projectFile");
 let saveTimer = 0;
 
 function setStatus(message, isError) {
@@ -205,7 +211,74 @@ function settingsPayload() {
     regionPresets: state.regionPresets,
     panels: panelState(),
     ranges: state.ranges,
+    projectPath: state.projectPath || "",
+    projectName: projectNameInput.value.trim(),
   };
+}
+
+function refreshProjectLabel() {
+  const name = projectNameInput.value.trim();
+  document.querySelector("#projectLabel").textContent = name || "Geen project";
+  projectFile.textContent = state.projectPath || "Nog niet bewaard";
+  projectFile.title = state.projectPath || "";
+}
+
+function parentPath(filePath) {
+  const trimmed = String(filePath).replace(/[\\/]+$/, "");
+  const index = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+  if (index < 0) return trimmed;
+  const parent = trimmed.slice(0, index);
+  if (/^[A-Za-z]:$/.test(parent)) return `${parent}\\`;
+  return parent || "/";
+}
+
+function joinPath(dir, name) {
+  const sep = String(dir).includes("\\") ? "\\" : "/";
+  return `${String(dir).replace(/[\\/]+$/, "")}${sep}${name}`;
+}
+
+async function applyStoredSettings(data) {
+  state.applying = true;
+  state.lineTouched = typeof data.lineY === "number";
+  state.lineY = state.lineTouched ? data.lineY : 0;
+  lineInput.value = String(state.lineY);
+  lineInput.disabled = !state.lineTouched;
+  state.topTouched = typeof data.topLineY === "number";
+  state.topLineY = state.topTouched ? data.topLineY : null;
+  refreshTopControls();
+  toleranceInput.value = String(typeof data.tolerance === "number" ? data.tolerance : 8);
+  sensitivityInput.value = String(typeof data.sensitivity === "number" ? data.sensitivity : 50);
+  updateSensitivityLabel();
+  state.referenceName = typeof data.referenceName === "string" ? data.referenceName : "";
+  state.index = typeof data.frameIndex === "number" ? data.frameIndex : 0;
+  doMove.checked = data.moveFiles !== false;
+  scanButton.textContent = doMove.checked ? "Detecteer en verplaats" : "Alleen detecteren";
+  const destination = data.destination || (data.fixedFolder ? data.fixedDestination : "");
+  destPath.value = destination || "";
+  state.destAuto = !destination;
+  fixedFolder.checked = Boolean(data.fixedFolder);
+  sourcePath.value = typeof data.sourcePath === "string" ? data.sourcePath : "";
+  state.ranges = Array.isArray(data.ranges) ? data.ranges : [];
+  if (data.presets && typeof data.presets === "object") state.presets = data.presets;
+  showMode(data.perforationMode || "donker");
+  setRegion(data.perforationRegion || null, false);
+  state.regionPresets = Array.isArray(data.regionPresets) ? data.regionPresets : [];
+  state.editingPresetId = null;
+  savePresetButton.textContent = "Preset bewaren";
+  presetName.value = "";
+  state.editingId = null;
+  document.querySelector("#saveRange").textContent = "Range toevoegen";
+  applyPanels(data.panels);
+  renderPresets();
+  renderRanges();
+  updateCutoff();
+  updateReferenceLabel();
+  state.projectPath = typeof data.projectPath === "string" ? data.projectPath : "";
+  state.projectName = typeof data.projectName === "string" ? data.projectName : "";
+  projectNameInput.value = state.projectName;
+  refreshProjectLabel();
+  state.projectDirty = false;
+  state.applying = false;
 }
 
 function regionLabel(region) {
@@ -341,7 +414,8 @@ function applyMode(mode) {
 }
 
 function saveSettings() {
-  if (!state.settingsReady) return;
+  if (!state.settingsReady || state.applying) return;
+  state.projectDirty = true;
   window.clearTimeout(saveTimer);
   saveTimer = 0;
   api("/api/settings", {
@@ -351,8 +425,9 @@ function saveSettings() {
   }).catch((error) => setStatus(error.message, true));
 }
 
-function scheduleSave() {
-  if (!state.settingsReady) return;
+function scheduleSave(markDirty = true) {
+  if (!state.settingsReady || state.applying) return;
+  if (markDirty) state.projectDirty = true;
   window.clearTimeout(saveTimer);
   saveTimer = window.setTimeout(saveSettings, 150);
 }
@@ -447,7 +522,7 @@ async function showFrame(index) {
   frame.hidden = false;
   empty.hidden = true;
   frame.onload = () => placeGuides();
-  scheduleSave();
+  scheduleSave(false);
 }
 
 function setFrames(frames, startFrames) {
@@ -1186,11 +1261,21 @@ const modal = document.querySelector("#modal");
 const browseList = document.querySelector("#browseList");
 
 async function browse(path) {
-  const data = await api(`/api/browse?path=${encodeURIComponent(path)}`);
+  const opening = state.browseTarget === "project-open";
+  const saving = state.browseTarget === "project-save";
+  const fileQuery = opening ? "&files=project" : "";
+  const data = await api(`/api/browse?path=${encodeURIComponent(path)}${fileQuery}`);
   state.browsePath = data.path;
   state.browseParent = data.parent;
   document.querySelector("#browsePath").textContent = data.path;
-  document.querySelector("#browseCount").textContent = `${data.imageCount} filmframes in deze map`;
+  document.querySelector("#browseCount").textContent = opening
+    ? "Kies een projectbestand"
+    : saving
+      ? "Kies de map waarin het project bewaard wordt"
+      : `${data.imageCount} filmframes in deze map`;
+  document.querySelector("#projectSaveName").hidden = !saving;
+  document.querySelector("#browseUse").hidden = opening;
+  document.querySelector("#browseUse").textContent = saving ? "Hier bewaren" : "Deze map gebruiken";
   const driveRow = document.querySelector("#driveRow");
   driveRow.replaceChildren();
   for (const drive of data.drives || []) {
@@ -1208,7 +1293,19 @@ async function browse(path) {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = name;
-    button.addEventListener("click", () => browse(`${data.path.replace(/\/$/, "")}/${name}`));
+    button.addEventListener("click", () => browse(joinPath(data.path, name)));
+    li.appendChild(button);
+    browseList.appendChild(li);
+  }
+  for (const name of data.files || []) {
+    const li = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "project-file";
+    button.textContent = name;
+    button.addEventListener("click", () => {
+      openProjectFile(joinPath(data.path, name)).catch((error) => setStatus(error.message, true));
+    });
     li.appendChild(button);
     browseList.appendChild(li);
   }
@@ -1222,10 +1319,23 @@ function driveLabel(drive) {
 function openBrowse(target) {
   state.browseTarget = target;
   modal.hidden = false;
-  document.querySelector("#browseTitle").textContent = target === "dest"
-    ? "Bestemmingsmap kiezen"
-    : "Frames-map kiezen";
-  const start = target === "dest" ? destPath.value : sourcePath.value;
+  const titles = {
+    dest: "Bestemmingsmap kiezen",
+    source: "Frames-map kiezen",
+    "project-open": "Project openen",
+    "project-save": "Project bewaren",
+  };
+  document.querySelector("#browseTitle").textContent = titles[target] || "Map kiezen";
+  if (target === "project-save") {
+    document.querySelector("#projectSaveInput").value = projectNameInput.value.trim();
+  }
+  const start = target === "dest"
+    ? destPath.value
+    : target === "project-save" && state.projectPath
+      ? parentPath(state.projectPath)
+      : target === "project-open" && state.projectPath
+        ? parentPath(state.projectPath)
+        : sourcePath.value;
   browse(start || ".").catch((error) => setStatus(error.message, true));
 }
 
@@ -1238,6 +1348,21 @@ document.querySelector("#browseUp").addEventListener("click", () => {
   if (state.browseParent) browse(state.browseParent).catch((error) => setStatus(error.message, true));
 });
 document.querySelector("#browseUse").addEventListener("click", async () => {
+  if (state.browseTarget === "project-save") {
+    const name = document.querySelector("#projectSaveInput").value.trim() || projectNameInput.value.trim();
+    if (!name) {
+      setStatus("Geef het project een naam.", true);
+      return;
+    }
+    projectNameInput.value = name;
+    try {
+      await writeProject(state.browsePath, name);
+      modal.hidden = true;
+    } catch (error) {
+      setStatus(error.message, true);
+    }
+    return;
+  }
   modal.hidden = true;
   if (state.browseTarget === "dest") {
     state.destAuto = false;
@@ -1266,47 +1391,102 @@ api("/api/health").then((data) => {
   if (data.version) document.querySelector("#version").textContent = data.version;
 }).catch(() => {});
 
-api("/api/settings").then((data) => {
-  if (typeof data.lineY === "number") {
-    state.lineY = data.lineY;
-    state.lineTouched = true;
-    lineInput.value = String(data.lineY);
-    lineInput.disabled = false;
+function confirmDiscard() {
+  if (!state.projectDirty) return true;
+  return window.confirm("Dit project is nog niet bewaard. Doorgaan zonder te bewaren? Het laatst bewaarde bestand blijft staan.");
+}
+
+async function writeProject(directory, name) {
+  const data = await api("/api/project/save", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ directory, name, settings: settingsPayload() }),
+  });
+  state.projectPath = data.path;
+  state.projectName = data.name;
+  projectNameInput.value = data.name;
+  state.projectDirty = false;
+  refreshProjectLabel();
+  setStatus(`Project ${data.name} bewaard.`);
+  return data;
+}
+
+async function saveProject() {
+  const name = projectNameInput.value.trim();
+  if (!name) {
+    setStatus("Geef het project een naam.", true);
+    projectNameInput.focus();
+    return;
   }
-  if (typeof data.topLineY === "number") {
-    state.topLineY = data.topLineY;
-    state.topTouched = true;
-    topInput.value = String(data.topLineY);
+  if (state.projectPath && name === state.projectName) {
+    await writeProject(parentPath(state.projectPath), name);
+    return;
   }
-  if (typeof data.tolerance === "number") toleranceInput.value = String(data.tolerance);
-  if (typeof data.sensitivity === "number") {
-    sensitivityInput.value = String(data.sensitivity);
-    updateSensitivityLabel();
-  }
-  if (typeof data.referenceName === "string") state.referenceName = data.referenceName;
-  if (typeof data.frameIndex === "number") state.index = data.frameIndex;
-  if (data.moveFiles === false) {
-    doMove.checked = false;
-    scanButton.textContent = "Alleen detecteren";
-  }
-  const destination = data.destination || (data.fixedFolder ? data.fixedDestination : "");
-  if (destination) {
-    destPath.value = destination;
-    state.destAuto = false;
-  }
-  if (data.fixedFolder) fixedFolder.checked = true;
-  if (Array.isArray(data.ranges)) state.ranges = data.ranges;
-  if (data.presets && typeof data.presets === "object") state.presets = data.presets;
-  showMode(data.perforationMode || "donker");
-  if (data.perforationRegion) setRegion(data.perforationRegion, false);
-  if (Array.isArray(data.regionPresets)) state.regionPresets = data.regionPresets;
-  applyPanels(data.panels);
-  renderPresets();
-  updateCutoff();
+  openBrowse("project-save");
+}
+
+async function resetProject(message) {
+  const data = await api("/api/project/close", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+  await applyStoredSettings(data);
+  setFrames([], 0);
+  startCount.textContent = "—";
+  frameMeta.textContent = "Geen frames geladen.";
+  empty.textContent = "Open een map om het eerste frame te zien.";
+  state.projectDirty = false;
+  setStatus(message);
+}
+
+async function openProjectFile(path) {
+  if (!confirmDiscard()) return;
+  const data = await api("/api/project/open", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path }),
+  });
+  await applyStoredSettings(data.settings);
   state.settingsReady = true;
+  modal.hidden = true;
+  if (data.settings.sourcePath) await openFolder(data.settings.sourcePath, true);
+  else setFrames([], 0);
+  state.projectDirty = false;
+  setStatus(`Project ${data.name} geopend. Alle instellingen zijn teruggezet.`);
+}
+
+projectNameInput.addEventListener("input", () => {
+  refreshProjectLabel();
+  scheduleSave();
+});
+document.querySelector("#projectSave").addEventListener("click", () => {
+  saveProject().catch((error) => setStatus(error.message, true));
+});
+document.querySelector("#projectOpen").addEventListener("click", () => openBrowse("project-open"));
+document.querySelector("#projectNew").addEventListener("click", () => {
+  if (!confirmDiscard()) return;
+  resetProject("Nieuw project. Geef een naam en kies Bewaren.").catch((error) => setStatus(error.message, true));
+});
+document.querySelector("#projectClose").addEventListener("click", () => {
+  if (!state.projectPath && !sourcePath.value.trim() && !state.projectDirty) {
+    setStatus("Er is geen project geopend.");
+    return;
+  }
+  if (!confirmDiscard()) return;
+  resetProject("Project gesloten.").catch((error) => setStatus(error.message, true));
+});
+
+api("/api/settings").then(async (data) => {
+  await applyStoredSettings(data);
+  state.settingsReady = true;
+  state.projectDirty = false;
   if (query.has("demo")) {
     return loadDemo(query.get("demo") === "scan");
   }
-  if (data.sourcePath) return openFolder(data.sourcePath, true);
+  if (data.sourcePath) {
+    await openFolder(data.sourcePath, true);
+    state.projectDirty = false;
+  }
   return null;
 }).catch((error) => setStatus(error.message, true));

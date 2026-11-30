@@ -47,6 +47,8 @@ def default_settings() -> dict[str, object]:
         "regionPresets": [],
         "panels": {},
         "ranges": [],
+        "projectPath": "",
+        "projectName": "",
     }
 
 
@@ -201,6 +203,10 @@ def load_settings() -> dict[str, object]:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return default_settings()
+    return _interpret_settings(data)
+
+
+def _interpret_settings(data: object) -> dict[str, object]:
     if not isinstance(data, dict):
         return default_settings()
     settings = default_settings()
@@ -241,7 +247,107 @@ def load_settings() -> dict[str, object]:
     settings["perforationRegion"] = clean_region(data.get("perforationRegion"), strict=False)
     settings["regionPresets"] = clean_region_presets(data.get("regionPresets"))
     settings["panels"] = clean_panels(data.get("panels"))
+    project_path = data.get("projectPath")
+    if isinstance(project_path, str) and "\x00" not in project_path and len(project_path) <= 1024:
+        settings["projectPath"] = project_path.strip()
+    project_name = data.get("projectName")
+    if isinstance(project_name, str) and "\x00" not in project_name and len(project_name) <= 80:
+        settings["projectName"] = " ".join(project_name.split())
     return settings
+
+
+def clean_project_name(value: object) -> str:
+    """A project title that is also safe as a file name."""
+    if not isinstance(value, str):
+        raise ValueError("Geef het project een naam.")
+    name = value.replace("\\", " ").replace("/", " ")
+    for char in '<>:"|?*':
+        name = name.replace(char, "")
+    name = " ".join(name.split())
+    lowered = name.casefold()
+    for suffix in (".framepositie.json", ".json"):
+        if lowered.endswith(suffix):
+            name = name[: -len(suffix)].strip()
+            lowered = name.casefold()
+            break
+    name = name.strip(" .")[:80]
+    if not name or name in {".", ".."}:
+        raise ValueError("Geef het project een naam.")
+    return name
+
+
+def _write_json(path: Path, payload: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(path)
+
+
+def save_project(directory: object, name: object, raw: object) -> dict[str, object]:
+    if not isinstance(directory, str) or not directory.strip():
+        raise ValueError("Kies een map voor het project.")
+    if not isinstance(raw, dict):
+        raise ValueError("Projectinstellingen zijn ongeldig.")
+    folder = Path(directory).expanduser()
+    if not folder.is_dir():
+        raise ValueError(f"Geen map: {folder}")
+    folder = folder.resolve()
+    cleaned_name = clean_project_name(name)
+    path = (folder / f"{cleaned_name}.framepositie.json").resolve()
+    if path.parent != folder:
+        raise ValueError("Projectnaam is ongeldig.")
+    settings = _interpret_settings(raw)
+    settings["projectName"] = cleaned_name
+    settings["projectPath"] = str(path)
+    document = {
+        "kind": "framepositie-project",
+        "name": cleaned_name,
+        "settings": {
+            key: value
+            for key, value in settings.items()
+            if key not in {"projectPath", "projectName"}
+        },
+    }
+    _write_json(path, document)
+    stored = update_settings(settings)
+    return {"name": cleaned_name, "path": str(path), "settings": stored}
+
+
+def open_project(raw_path: object) -> dict[str, object]:
+    if not isinstance(raw_path, str) or not raw_path.strip() or "\x00" in raw_path:
+        raise ValueError("Kies een projectbestand.")
+    path = Path(raw_path).expanduser()
+    if not path.is_file():
+        raise ValueError("Projectbestand niet gevonden.")
+    if not path.name.casefold().endswith(".framepositie.json"):
+        raise ValueError("Kies een Framepositie-project (.framepositie.json).")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise ValueError(f"Project niet leesbaar: {error}") from error
+    if not isinstance(data, dict) or data.get("kind") != "framepositie-project":
+        raise ValueError("Dit bestand is geen Framepositie-project.")
+    raw_settings = data.get("settings")
+    if not isinstance(raw_settings, dict):
+        raise ValueError("Project bevat geen instellingen.")
+    settings = _interpret_settings(raw_settings)
+    raw_name = data.get("name")
+    settings["projectName"] = clean_project_name(raw_name if isinstance(raw_name, str) else path.name)
+    settings["projectPath"] = str(path.resolve())
+    stored = update_settings(settings)
+    return {"name": settings["projectName"], "path": settings["projectPath"], "settings": stored}
+
+
+def reset_session() -> dict[str, object]:
+    """Close the project: forget the session and unload the open frame folder."""
+    with _lock:
+        _state["folder"] = None
+        _state["frames"] = []
+    settings = default_settings()
+    _write_json(settings_path(), settings)
+    public = dict(settings)
+    public["presets"] = preset_payload()
+    return public
 
 
 def _clean_path(value: object, message: str) -> str:
@@ -314,11 +420,15 @@ def update_settings(body: dict[str, object]) -> dict[str, object]:
         settings["regionPresets"] = clean_region_presets(body.get("regionPresets"))
     if "panels" in body:
         settings["panels"] = clean_panels(body.get("panels"))
-    path = settings_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
-    temporary.replace(path)
+    if "projectPath" in body:
+        settings["projectPath"] = _clean_path(body.get("projectPath"), "Projectpad is ongeldig.")
+    if "projectName" in body:
+        raw_name = body.get("projectName")
+        if raw_name is None or raw_name == "":
+            settings["projectName"] = ""
+        else:
+            settings["projectName"] = clean_project_name(raw_name)
+    _write_json(settings_path(), settings)
     settings["presets"] = preset_payload()
     return settings
 
@@ -476,6 +586,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._restore(body)
             elif parsed.path == "/api/settings":
                 self._send_json(200, update_settings(body))
+            elif parsed.path == "/api/project/save":
+                self._send_json(200, save_project(body.get("directory"), body.get("name"), body.get("settings")))
+            elif parsed.path == "/api/project/open":
+                self._send_json(200, open_project(body.get("path")))
+            elif parsed.path == "/api/project/close":
+                self._send_json(200, reset_session())
             else:
                 self._send_json(404, {"error": "Niet gevonden."})
         except (ScanError, ValueError) as error:
@@ -499,6 +615,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         from framepositie_core.images import FRAME_EXTENSIONS
 
+        list_projects = query.get("files", [""])[0] == "project"
+        files: list[str] = []
         for entry in entries:
             if entry.name.startswith("."):
                 continue
@@ -506,6 +624,8 @@ class Handler(BaseHTTPRequestHandler):
                 dirs.append(entry.name)
             elif entry.is_file() and entry.suffix.lower() in FRAME_EXTENSIONS:
                 image_count += 1
+            elif list_projects and entry.is_file() and entry.name.casefold().endswith(".framepositie.json"):
+                files.append(entry.name)
         parent = None if resolved.parent == resolved else str(resolved.parent)
         drives = list_drives()
         self._send_json(
@@ -514,6 +634,7 @@ class Handler(BaseHTTPRequestHandler):
                 "path": str(resolved),
                 "parent": parent,
                 "dirs": dirs,
+                "files": files,
                 "imageCount": image_count,
                 "drives": drives,
                 "drive": current_drive(resolved, drives),

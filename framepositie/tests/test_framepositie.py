@@ -12,6 +12,7 @@ import tempfile
 import threading
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -806,6 +807,16 @@ class ServerTests(unittest.TestCase):
         self.assertIn("Preset bewaren", html)
         self.assertIn("Mappen", html)
         self.assertIn("<details", html)
+        self.assertIn("Projectnaam", html)
+        self.assertIn(">Sluiten<", html)
+        self.assertIn(">Openen<", html)
+        self.assertIn(">Bewaren<", html)
+        self.assertIn(">Nieuw<", html)
+        self.assertIn('class="panel-name"', html)
+        with urllib.request.urlopen(self.base + "/app.css", timeout=5) as style:
+            css = style.read().decode("utf-8")
+        self.assertIn("justify-content: flex-start", css)
+        self.assertIn("margin-left: auto", css)
         self.assertIn("Wegfilteren boven", html)
         self.assertIn("Range toevoegen", html)
         self.assertIn("Batch uitvoeren", html)
@@ -917,6 +928,75 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(named["lineY"], 840)
         with self.assertRaises(urllib.error.HTTPError):
             self._post("/api/settings", {"lineY": -3})
+
+    def test_project_file_keeps_every_setting(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="framepositie-project-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        saved = self._post(
+            "/api/project/save",
+            {
+                "directory": str(folder),
+                "name": "Rol 12",
+                "settings": {
+                    "lineY": 2196,
+                    "topLineY": 152,
+                    "tolerance": 80,
+                    "sensitivity": 50,
+                    "perforationMode": "donker",
+                    "sourcePath": str(folder),
+                    "destination": str(folder / "uit"),
+                    "perforationRegion": {"left": 160, "top": 2050, "right": 720, "bottom": 2480},
+                    "regionPresets": [
+                        {
+                            "id": "links",
+                            "name": "16mm links",
+                            "region": {"left": 160, "top": 2050, "right": 720, "bottom": 2480},
+                        }
+                    ],
+                    "ranges": [
+                        {
+                            "id": "deel",
+                            "folder": str(folder),
+                            "fromFrame": 10,
+                            "toFrame": 20,
+                            "referenceName": "beeld.jpg",
+                            "lineY": 2196,
+                            "topLineY": 152,
+                            "tolerance": 80,
+                            "searchRadius": 0,
+                            "sensitivity": 40,
+                            "selected": True,
+                        }
+                    ],
+                    "panels": {"folders": False, "lines": True},
+                },
+            },
+        )
+        self.assertTrue(saved["path"].endswith("Rol 12.framepositie.json"))
+        self.assertEqual(saved["name"], "Rol 12")
+        self.assertEqual(saved["settings"]["lineY"], 2196)
+        self.assertEqual(saved["settings"]["perforationRegion"]["left"], 160)
+        opened = self._post("/api/project/open", {"path": saved["path"]})
+        self.assertEqual(opened["settings"]["topLineY"], 152)
+        self.assertEqual(opened["settings"]["regionPresets"][0]["name"], "16mm links")
+        self.assertEqual(opened["settings"]["ranges"][0]["fromFrame"], 10)
+        self.assertEqual(opened["settings"]["ranges"][0]["sensitivity"], 40)
+        self.assertFalse(opened["settings"]["panels"]["folders"])
+        self.assertEqual(opened["settings"]["destination"], str(folder / "uit"))
+        listed = json.loads(
+            urllib.request.urlopen(
+                self.base + "/api/browse?path=" + urllib.parse.quote(str(folder)) + "&files=project",
+                timeout=5,
+            ).read().decode("utf-8")
+        )
+        self.assertIn("Rol 12.framepositie.json", listed["files"])
+        closed = self._post("/api/project/close", {})
+        self.assertEqual(closed["projectPath"], "")
+        self.assertEqual(closed["projectName"], "")
+        self.assertIsNone(closed["lineY"])
+        self.assertTrue(Path(saved["path"]).is_file())
+        with self.assertRaises(urllib.error.HTTPError):
+            self._post("/api/project/save", {"directory": str(folder), "name": "   ", "settings": {}})
 
     def test_browse_lists_drives_for_the_frame_folder(self) -> None:
         with urllib.request.urlopen(self.base + "/api/browse?path=.", timeout=5) as response:
