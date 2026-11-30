@@ -677,6 +677,24 @@ def _dark_bar(profile: Sequence[float], center: int, radius: int) -> tuple[int |
     return best_row, best_score
 
 
+def frame_bar_usable(profile: Sequence[float]) -> bool:
+    """True when the picture can hold a real frame line.
+
+    A black title card is dark except for one short caption. The gap between
+    those lines looks like a frame bar and moves with the lettering. A real
+    frame line has picture across a large part of the height.
+    """
+    samples = [float(value) for value in profile]
+    count = len(samples)
+    if count < 32:
+        return False
+    bright = [index for index, value in enumerate(samples) if value >= 0.08]
+    if len(bright) < count * 0.12:
+        return False
+    span = bright[-1] - bright[0] + 1
+    return span >= count * 0.30
+
+
 def match_frame_bar(
         reference: Sequence[float],
         candidate: Sequence[float],

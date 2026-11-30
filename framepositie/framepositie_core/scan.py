@@ -15,6 +15,7 @@ from framepositie_core.detect import (
     classify_shift,
     clamp_search_radius,
     clamp_sensitivity,
+    frame_bar_usable,
     hole_centers,
     normalize_perforation_mode,
     opening_against_region,
@@ -444,9 +445,13 @@ def _judge_frame(
         perf_clear = perf_shift is not None and perf_correlation >= PERF_MIN_CORRELATION
     else:
         perf_clear = True
-    bar_shift = match_frame_bar(
-        reference_profile, candidate.profile, line_y, search_radius
-    )
+    # A caption on a black card is not a frame line. The sprocket holes are
+    # the position; the lettering must not move the frame.
+    bar_shift = None
+    if frame_bar_usable(reference_profile) and frame_bar_usable(candidate.profile):
+        bar_shift = match_frame_bar(
+            reference_profile, candidate.profile, line_y, search_radius
+        )
     allowance = int(tolerance)
     perf_outside = perf_clear and abs(int(perf_shift)) > allowance
     bar_inside = bar_shift is not None and abs(int(bar_shift)) <= allowance
@@ -513,6 +518,14 @@ def _judge_frame(
             shift=int(bar_shift),
             correlation=1.0,
             detail=f"beeldovergang {int(bar_shift):+d} px{perf_note}",
+        )
+    if not frame_bar_usable(candidate.profile):
+        return FrameDecision(
+            name=path.name,
+            action="keep",
+            shift=0 if not perf_clear else int(perf_shift),
+            correlation=1.0,
+            detail="zwart beeld, geen beeldovergang",
         )
     frame_shift, correlation, _on_edge = _measure(
         reference_profile, candidate.profile, line_y, search_radius, sensitivity

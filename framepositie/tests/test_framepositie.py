@@ -79,6 +79,29 @@ def _render_film(path: Path, shift: int, line_y: int, hole_shift: int = 0, heigh
     image.save(path)
 
 
+def _render_title_card(path: Path, text_shift: int = 0, hole_shift: int = 0) -> None:
+    """A black card: sprocket holes in a light rebate, and a short caption."""
+    width, height = 480, 420
+    image = Image.new("L", (width, height), 6)
+    pixels = image.load()
+    for y in range(height):
+        for x in range(0, 70):
+            pixels[x, y] = 150
+    for hole_y in (30, 250):
+        for y in range(hole_y + hole_shift, min(height, hole_y + hole_shift + 48)):
+            if y < 0:
+                continue
+            for x in range(58, 102):
+                pixels[x, y] = 170
+    base = 170 + text_shift
+    for top, left, right in ((base, 180, 320), (base + 28, 200, 300)):
+        for y in range(top, top + 16):
+            if 0 <= y < height:
+                for x in range(left, right):
+                    pixels[x, y] = 220
+    image.save(path)
+
+
 def _render_clear_rebate(path: Path, hole_shift: int) -> None:
     """16mm: a bright outer edge, then sprocket holes just before the picture."""
     width, height = 500, 420
@@ -481,6 +504,23 @@ class ImageScanTests(unittest.TestCase):
         self.assertIn("beeldovergang", by_name["balk.png"].detail)
         self.assertTrue(scene.exists())
         self.assertFalse((folder / "balk.png").exists())
+
+    def test_a_black_title_card_follows_the_perforations(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="framepositie-titel-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        _render_title_card(folder / "ref.png")
+        _render_title_card(folder / "titel.png", text_shift=90)
+        _render_title_card(folder / "sprong.png", text_shift=90, hole_shift=80)
+        summary = run_scan(folder, folder / "uit", "ref.png", 200, 50, 30, move=True)
+        by_name = {item.name: item for item in summary.decisions}
+        self.assertEqual(by_name["titel.png"].action, "keep", by_name["titel.png"].detail)
+        self.assertIn("perforaties", by_name["titel.png"].detail)
+        self.assertNotIn("beeldovergang", by_name["titel.png"].detail)
+        self.assertEqual(by_name["sprong.png"].action, "move", by_name["sprong.png"].detail)
+        self.assertIn("perforaties", by_name["sprong.png"].detail)
+        self.assertGreaterEqual(abs(by_name["sprong.png"].shift), 60)
+        self.assertTrue((folder / "titel.png").exists())
+        self.assertFalse((folder / "sprong.png").exists())
 
     def test_perforations_keep_a_scene_change_and_remove_a_jumped_scan(self) -> None:
         folder = Path(tempfile.mkdtemp(prefix="framepositie-perf-"))

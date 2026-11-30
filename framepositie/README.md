@@ -1,6 +1,6 @@
 # Framepositie
 
-Testrelease **0.1.27**. Onafhankelijk programma om fout gepositioneerde filmframes uit een map te halen. Het gebruikt geen AEO-Light.
+Testrelease **0.1.28**. Onafhankelijk programma om fout gepositioneerde filmframes uit een map te halen. Het gebruikt geen AEO-Light.
 
 De preview vult de vrije hoogte naast het bedieningspaneel. Het beeld past zich aan die ruimte aan, zonder vaste maten. Sleep de scheidingslijn om de verdeling te veranderen. Een dubbelklik past het beeld opnieuw aan de beschikbare ruimte aan. Het paneel blijft breed genoeg voor de knoppen. Blijft er naast het beeld ruimte over, dan wordt het paneel breder zodat de opties op het scherm blijven.
 
