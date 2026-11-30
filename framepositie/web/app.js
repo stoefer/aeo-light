@@ -1461,7 +1461,7 @@ function openBrowse(target) {
   const titles = {
     dest: "Bestemmingsmap kiezen",
     source: "Frames-map kiezen",
-    "project-open": "Project openen",
+    "project-open": "Project laden",
     "project-save": "Project bewaren",
   };
   document.querySelector("#browseTitle").textContent = titles[target] || "Map kiezen";

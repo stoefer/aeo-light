@@ -9,7 +9,7 @@
 <body>
   <header class="top">
     <div>
-      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.25</span></p>
+      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.26</span></p>
       <h1>Framepositie</h1>
     </div>
     <p class="lede">Zet de lijn eenmaal op een goed frame. Die pixelrij blijft staan en is de referentie voor de hele map, of voor een bewaarde range. Een frame dat verder springt dan de pixelafwijking gaat weg.</p>
@@ -39,11 +39,11 @@
         <button type="button" id="nextFrame" disabled aria-label="Volgend frame">→</button>
       </div>
       <div class="frame-seek">
-        <button type="button" id="frameUp" class="secondary" disabled>◀ Omhoog</button>
+        <button type="button" id="frameUp" class="tone-purple" disabled>◀ Omhoog</button>
         <label>Startframe
           <input id="frameNumber" type="number" min="1" step="1" value="1" inputmode="numeric" disabled>
         </label>
-        <button type="button" id="frameDown" class="secondary" disabled>Omlaag ▶</button>
+        <button type="button" id="frameDown" class="tone-cyan" disabled>Omlaag ▶</button>
       </div>
       <p id="frameMeta" class="meta">Geen frames geladen.</p>
       <p id="frameVerdict" class="verdict"></p>
@@ -61,7 +61,7 @@
         <p id="projectFile" class="meta">Nog niet bewaard</p>
         <div class="project-actions">
           <button type="button" id="projectClose" class="tone-orange">Sluiten</button>
-          <button type="button" id="projectOpen" class="tone-green">Openen</button>
+          <button type="button" id="projectOpen" class="tone-yellow">Laden</button>
           <button type="button" id="projectSave" class="tone-red">Bewaren</button>
           <button type="button" id="projectNew" class="tone-green">Nieuw</button>
         </div>
