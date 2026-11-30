@@ -15,6 +15,7 @@ from framepositie_core.detect import (
     classify_shift,
     clamp_search_radius,
     clamp_sensitivity,
+    hole_centers,
     match_frame_bar,
     match_hole_positions,
     match_perforation_shift,
@@ -385,11 +386,18 @@ def _judge_frame(
         hole_reach,
     )
     if perf_shift is None:
-        perf_shift, perf_correlation = match_perforation_shift(
-            reference_perforations,
-            candidate.perforations,
-            min(int(search_radius), hole_reach),
-        )
+        # Openings were found, but they do not share one shift. The sliding
+        # strip match must not replace that: it walks onto another bright row.
+        ref_open = hole_centers(reference_perforations) if reference_perforations else []
+        cand_open = hole_centers(candidate.perforations) if candidate.perforations else []
+        if not (ref_open and cand_open):
+            perf_shift, perf_correlation = match_perforation_shift(
+                reference_perforations,
+                candidate.perforations,
+                min(int(search_radius), hole_reach),
+            )
+            if perf_shift is not None and abs(int(perf_shift)) > hole_reach:
+                perf_shift = None
         perf_clear = perf_shift is not None and perf_correlation >= PERF_MIN_CORRELATION
     else:
         perf_clear = True
@@ -488,9 +496,14 @@ def _judge_frame(
         frame_usable = frame_shift is not None and correlation >= floor
         if top_usable and frame_usable:
             shift, source = resolve_shift(frame_shift, top_shift, tolerance)
-            correlation = top_correlation if source == "bovenrand" else correlation
-        elif top_usable:
+            if source == "oneens":
+                correlation = 1.0
+            elif source == "bovenrand":
+                correlation = top_correlation
+        elif top_usable and abs(int(top_shift)) <= int(tolerance):
             shift, correlation, source = top_shift, top_correlation, "bovenrand"
+        elif top_usable:
+            shift, correlation, source = 0, 1.0, "oneens"
     action = classify_shift(shift, correlation, tolerance, floor)
     if action == "unreadable":
         detail = "geen meting mogelijk binnen het zoekbereik"
@@ -498,6 +511,14 @@ def _judge_frame(
         detail = f"lage overeenkomst ({correlation:.2f})"
     elif action == "move" and top_line_y is not None and not top_usable and shift is not None:
         detail = f"afwijking {int(shift):+d} px, bovenrand niet op zijn plaats"
+    elif source == "oneens":
+        if top_shift is None or frame_shift is None:
+            detail = "bovenrand en framelijn wijzen niet dezelfde sprong aan"
+        else:
+            detail = (
+                f"bovenrand {int(top_shift):+d} px en framelijn {int(frame_shift):+d} px"
+                " wijzen niet dezelfde sprong aan"
+            )
     elif source == "bovenrand" and top_shift is not None:
         frame_note = "" if frame_shift is None else f", framelijn {int(frame_shift):+d} px"
         if action == "keep":
@@ -749,8 +770,10 @@ def _write_report(
         "Het gat is de positie van de heldere opening.",
         "De beeldovergang is de tweede meting.",
         "Een frame gaat weg wanneer gat en beeldovergang dezelfde sprong aangeven.",
+        "Een gat telt alleen wanneer de openingen samen schuiven.",
         "Een gat dat verspringt terwijl de lijn blijft liggen, blijft.",
         "Een sprong van die lijn gaat weg, ook als het beeld binnen de pixelafwijking lijkt te blijven.",
+        "Bovenrand en framelijn verplaatsen een frame alleen wanneer ze dezelfde sprong aangeven.",
         "Dezelfde verschuiving op drie opeenvolgende frames blijft liggen.",
         f"Gevoeligheid: {sensitivity}",
         "",
@@ -780,8 +803,10 @@ def _write_batch_report(destination: Path, summary: ScanSummary) -> Path:
         "Het gat is de positie van de heldere opening.",
         "De beeldovergang is de tweede meting.",
         "Een frame gaat weg wanneer gat en beeldovergang dezelfde sprong aangeven.",
+        "Een gat telt alleen wanneer de openingen samen schuiven.",
         "Een gat dat verspringt terwijl de lijn blijft liggen, blijft.",
         "Een sprong van die lijn gaat weg, ook als het beeld binnen de pixelafwijking lijkt te blijven.",
+        "Bovenrand en framelijn verplaatsen een frame alleen wanneer ze dezelfde sprong aangeven.",
         "Dezelfde verschuiving op drie opeenvolgende frames blijft liggen.",
         "",
     ]

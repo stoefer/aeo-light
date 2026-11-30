@@ -20,6 +20,8 @@ PERF_MIN_CORRELATION = 0.72
 PERF_SAMPLE = 4
 HOLE_REACH = 320
 HOLE_MATCH_SLACK = 12
+HOLE_SPLINTER = 80
+HOLE_SPLINTER_GAP = 56
 
 
 def default_template_half(height: int) -> int:
@@ -400,7 +402,8 @@ def hole_centers(profile: Sequence[float]) -> list[int]:
 
     The center is the brightness-weighted middle of the opening. A speck
     narrower than six rows is left out, and a one-pixel gap does not split
-    one hole into two.
+    one hole into two. A short bright splinter beside a tall opening is part
+    of that opening: the rebate inside a 16mm hole is not evenly bright.
     """
     samples = [float(value) for value in profile]
     count = len(samples)
@@ -425,12 +428,68 @@ def hole_centers(profile: Sequence[float]) -> list[int]:
             merged[-1] = (merged[-1][0], run_end)
         else:
             merged.append((run_start, run_end))
+    merged = _join_close_runs(merged)
+    merged = _absorb_splinters(merged)
     centers: list[int] = []
     for run_start, run_end in merged:
         if run_end - run_start < 6:
             continue
         centers.append(_weighted_center(samples, run_start, run_end))
     return centers
+
+
+def _join_close_runs(runs: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Join two substantial bright parts when only a short gap separates them."""
+    if not runs:
+        return []
+    joined = [runs[0]]
+    for start, end in runs[1:]:
+        previous_start, previous_end = joined[-1]
+        close = (
+            end - start >= 40
+            and previous_end - previous_start >= 40
+            and start - previous_end <= 40
+        )
+        if close:
+            joined[-1] = (previous_start, end)
+        else:
+            joined.append((start, end))
+    return joined
+
+
+def _absorb_splinters(runs: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Fold a short bright fragment into the tall opening next to it."""
+    pending = list(runs)
+    changed = True
+    while changed and len(pending) > 1:
+        changed = False
+        for index, (start, end) in enumerate(pending):
+            if end - start >= HOLE_SPLINTER:
+                continue
+            host: int | None = None
+            host_gap = HOLE_SPLINTER_GAP + 1
+            if index > 0:
+                prev_start, prev_end = pending[index - 1]
+                gap = start - prev_end
+                if prev_end - prev_start >= HOLE_SPLINTER and gap <= HOLE_SPLINTER_GAP:
+                    host = index - 1
+                    host_gap = gap
+            if index + 1 < len(pending):
+                next_start, next_end = pending[index + 1]
+                gap = next_start - end
+                if next_end - next_start >= HOLE_SPLINTER and gap <= HOLE_SPLINTER_GAP and gap < host_gap:
+                    host = index + 1
+            if host is None:
+                continue
+            left, right = sorted((index, host))
+            pending = (
+                pending[:left]
+                + [(pending[left][0], pending[right][1])]
+                + pending[right + 1:]
+            )
+            changed = True
+            break
+    return pending
 
 
 def _weighted_center(samples: Sequence[float], start: int, end: int) -> int:
@@ -454,9 +513,10 @@ def match_hole_positions(
     """Shift of the sprocket opening nearest the reference line.
 
     Each hole is a position, not a sliding copy of the whole strip. The
-    shift that lines up the most openings wins. A bright patch that lines
-    up with only one opening loses to the shift that keeps the rest of the
-    holes together, and a patch outside the reach cannot become the match.
+    shift that lines up the most openings wins. When the strip shows two
+    openings, both have to move by that same shift: one opening on its own
+    is a bright patch inside the hole, not a jump. A patch outside the
+    reach cannot become the match.
     """
     if not reference or not candidate:
         return None, 0.0
@@ -487,6 +547,8 @@ def match_hole_positions(
     best_shift = max(shifts, key=ranked)
     matched, _prefer_small, _prefer_tight = ranked(best_shift)
     if matched < 1 or matched * 2 < len(ref):
+        return None, 0.0
+    if len(ref) >= 2 and matched < 2:
         return None, 0.0
     deltas = []
     for row in ref:
@@ -590,21 +652,27 @@ def resolve_shift(
 
     The frame line and the top edge normally move together. A frame line
     inside the allowance is kept: a scene change can move the top edge
-    without moving the film. When the frame line is outside and the two
-    disagree, the top edge decides.
+    without moving the film. A small disagreement still lets the top edge
+    decide. Opposite directions, or a gap larger than both the allowance
+    and 120 px, are two different picture locks, so neither moves the frame.
     """
     if top_shift is None:
         return bottom_shift, "framelijn"
     if bottom_shift is None:
         return int(top_shift), "bovenrand"
     allowance = int(tolerance)
-    bottom_out = abs(int(bottom_shift)) > allowance
+    bottom = int(bottom_shift)
+    top = int(top_shift)
+    bottom_out = abs(bottom) > allowance
     if not bottom_out:
-        return int(bottom_shift), "framelijn"
-    top_out = abs(int(top_shift)) > allowance
-    if top_out != bottom_out or abs(int(bottom_shift) - int(top_shift)) > allowance:
-        return int(top_shift), "bovenrand"
-    return int(bottom_shift), "framelijn"
+        return bottom, "framelijn"
+    top_out = abs(top) > allowance
+    gap = abs(bottom - top)
+    if top_out and (bottom * top < 0 or gap > max(allowance * 2, 120)):
+        return 0, "oneens"
+    if top_out != bottom_out or gap > allowance:
+        return top, "bovenrand"
+    return bottom, "framelijn"
 
 
 def classify_shift(

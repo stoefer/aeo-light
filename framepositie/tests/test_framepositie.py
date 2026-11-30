@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT))
 from framepositie_core.demo import create_demo, render_pattern
 from framepositie_core.detect import (
     classify_shift,
+    hole_centers,
     match_hole_positions,
     match_vertical_shift,
     min_correlation_for,
@@ -205,6 +206,8 @@ class DetectTests(unittest.TestCase):
     def test_top_edge_decides_when_the_frame_line_disagrees(self) -> None:
         self.assertEqual(resolve_shift(-45, 0, 40), (0, "bovenrand"))
         self.assertEqual(resolve_shift(-206, -160, 40), (-160, "bovenrand"))
+        self.assertEqual(resolve_shift(390, -181, 50), (0, "oneens"))
+        self.assertEqual(resolve_shift(-315, -64, 50), (0, "oneens"))
         self.assertEqual(resolve_shift(-8, -180, 40), (-8, "framelijn"))
         self.assertEqual(resolve_shift(-50, -50, 40), (-50, "framelijn"))
         self.assertEqual(resolve_shift(10, 8, 40), (10, "framelijn"))
@@ -229,6 +232,28 @@ class DetectTests(unittest.TestCase):
         self.assertLessEqual(shift, 74)
         false_shift, _confidence = match_hole_positions(reference, patched, 250)
         self.assertEqual(false_shift, 0)
+
+    def test_a_dip_inside_a_hole_stays_one_opening_and_both_must_move(self) -> None:
+        reference = [0.05] * 900
+        for start, length in ((80, 160), (520, 40), (600, 140)):
+            for offset in range(length):
+                reference[start + offset] = 0.9
+        together = [0.05] * 900
+        for row, value in enumerate(reference):
+            if row + 70 < len(together):
+                together[row + 70] = value
+        single = [0.05] * 900
+        for offset in range(160):
+            single[80 + offset] = 0.9
+        for start, length in ((520, 40), (600, 140)):
+            for offset in range(length):
+                single[start + 70 + offset] = 0.9
+        self.assertEqual(len(hole_centers(reference)), 2)
+        shift, _confidence = match_hole_positions(reference, together, 560)
+        self.assertGreaterEqual(shift, 66)
+        self.assertLessEqual(shift, 74)
+        missed, _confidence = match_hole_positions(reference, single, 560)
+        self.assertIsNone(missed)
 
     def test_equal_match_prefers_the_line(self) -> None:
         shift, _correlation, _on_edge = match_vertical_shift(self.reference, list(self.reference), 71, 30)
