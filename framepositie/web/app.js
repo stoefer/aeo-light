@@ -24,6 +24,8 @@ const state = {
   perforationRegion: null,
   armRegion: false,
   regionDrag: null,
+  regionPresets: [],
+  editingPresetId: null,
 };
 
 const MODE_PRESETS = {
@@ -71,6 +73,8 @@ const regionRight = document.querySelector("#regionRight");
 const regionTop = document.querySelector("#regionTop");
 const regionBottom = document.querySelector("#regionBottom");
 const drawRegion = document.querySelector("#drawRegion");
+const presetName = document.querySelector("#presetName");
+const savePresetButton = document.querySelector("#savePreset");
 const referenceLabel = document.querySelector("#referenceLabel");
 const startCount = document.querySelector("#startCount");
 const movedCount = document.querySelector("#movedCount");
@@ -168,6 +172,7 @@ function allowancePixels() {
 }
 
 function updateCutoff() {
+  refreshSummaries();
   const allowance = allowancePixels();
   if (state.perforationRegion) {
     cutoff.textContent = "Een perforatie binnen het groene vak blijft. Daarbuiten gaat het frame weg.";
@@ -197,8 +202,57 @@ function settingsPayload() {
     frameIndex: state.index,
     perforationMode: state.perforationMode,
     perforationRegion: state.perforationRegion,
+    regionPresets: state.regionPresets,
+    panels: panelState(),
     ranges: state.ranges,
   };
+}
+
+function regionLabel(region) {
+  return `${region.left}–${region.right} × ${region.top}–${region.bottom}`;
+}
+
+function refreshSummaries() {
+  const folder = sourcePath.value.trim();
+  const folderName = folder ? folder.split(/[\\/]/).filter(Boolean).pop() : "nog geen map";
+  document.querySelector("#foldersSummary").textContent = folderName;
+  const lineText = state.lineTouched ? `${visibleLine()} px` : "lijn nog niet gezet";
+  const topText = state.topLineY == null ? "" : ` · boven ${state.topLineY} px`;
+  document.querySelector("#linesSummary").textContent = `${lineText}${topText}`;
+  const regionText = state.perforationRegion ? regionLabel(state.perforationRegion) : "geen vak";
+  document.querySelector("#perforationsSummary").textContent = `${state.perforationMode} · ${regionText}`;
+  document.querySelector("#measureSummary").textContent = `${allowancePixels()} px · gevoeligheid ${sensitivityInput.value}`;
+  document.querySelector("#rangesSummary").textContent = state.ranges.length ? `${state.ranges.length} bewaard` : "geen";
+}
+
+function panelState() {
+  return {
+    folders: document.querySelector("#panelFolders").open,
+    lines: document.querySelector("#panelLines").open,
+    perforations: document.querySelector("#panelPerforations").open,
+    measure: document.querySelector("#panelMeasure").open,
+    ranges: document.querySelector("#panelRanges").open,
+  };
+}
+
+function applyPanels(saved) {
+  const defaults = {
+    folders: !sourcePath.value.trim(),
+    lines: !state.lineTouched,
+    perforations: !state.perforationRegion,
+    measure: false,
+    ranges: false,
+  };
+  for (const [key, selector] of [
+    ["folders", "#panelFolders"],
+    ["lines", "#panelLines"],
+    ["perforations", "#panelPerforations"],
+    ["measure", "#panelMeasure"],
+    ["ranges", "#panelRanges"],
+  ]) {
+    const open = saved && typeof saved[key] === "boolean" ? saved[key] : defaults[key];
+    document.querySelector(selector).open = open;
+  }
 }
 
 function normalizeRegion(region) {
@@ -756,6 +810,7 @@ toleranceInput.addEventListener("input", () => {
 updateCutoff();
 sensitivityInput.addEventListener("input", () => {
   updateSensitivityLabel();
+  refreshSummaries();
   scheduleSave();
 });
 document.querySelectorAll("#perforationModes button").forEach((button) => {
@@ -767,6 +822,100 @@ drawRegion.addEventListener("click", () => {
   drawRegion.textContent = state.armRegion ? "Tekenen…" : "Gebied tekenen";
   setStatus(state.armRegion ? "Sleep een vak rond de perforatie op een goed frame." : "");
 });
+function renderPresets() {
+  const list = document.querySelector("#presetList");
+  list.replaceChildren();
+  for (const preset of state.regionPresets) {
+    const li = document.createElement("li");
+    if (preset.id === state.editingPresetId) li.className = "editing";
+    const text = document.createElement("span");
+    const pixels = regionLabel(preset.region);
+    text.textContent = preset.name === pixels ? preset.name : `${preset.name} · ${pixels}`;
+    const loadButton = document.createElement("button");
+    loadButton.type = "button";
+    loadButton.className = "secondary";
+    loadButton.textContent = "Laden";
+    loadButton.addEventListener("click", () => loadPreset(preset.id, false));
+    const editButton = document.createElement("button");
+    editButton.type = "button";
+    editButton.className = "secondary";
+    editButton.textContent = "Bewerken";
+    editButton.addEventListener("click", () => loadPreset(preset.id, true));
+    const removeButton = document.createElement("button");
+    removeButton.type = "button";
+    removeButton.className = "secondary";
+    removeButton.textContent = "Weg";
+    removeButton.addEventListener("click", () => {
+      state.regionPresets = state.regionPresets.filter((item) => item.id !== preset.id);
+      if (state.editingPresetId === preset.id) {
+        state.editingPresetId = null;
+        savePresetButton.textContent = "Preset bewaren";
+      }
+      renderPresets();
+      saveSettings();
+    });
+    li.append(text, loadButton, editButton, removeButton);
+    list.appendChild(li);
+  }
+}
+
+function loadPreset(id, edit) {
+  const preset = state.regionPresets.find((item) => item.id === id);
+  if (!preset) return;
+  setRegion(preset.region);
+  state.editingPresetId = edit ? id : null;
+  const pixels = regionLabel(preset.region);
+  presetName.value = edit && preset.name !== pixels ? preset.name : "";
+  savePresetButton.textContent = edit ? "Preset bijwerken" : "Preset bewaren";
+  renderPresets();
+  document.querySelector("#panelPerforations").open = true;
+  setStatus(edit
+    ? `Preset ${preset.name} geladen om bij te stellen.`
+    : `Preset ${preset.name} geladen als begin. Pas het vak aan en bewaar het als een nieuwe preset.`);
+}
+
+function savePreset() {
+  const region = regionFromInputs() || state.perforationRegion;
+  if (!region) {
+    setStatus("Teken eerst een vak rond de perforatie.", true);
+    return;
+  }
+  const name = presetName.value.trim() || regionLabel(region);
+  const current = state.regionPresets.find((item) => item.id === state.editingPresetId);
+  if (current) {
+    current.name = name;
+    current.region = region;
+    setRegion(region);
+    renderPresets();
+    saveSettings();
+    setStatus(`Preset ${name} bijgewerkt.`);
+    return;
+  }
+  const preset = { id: String(Date.now()), name, region };
+  state.regionPresets.push(preset);
+  state.editingPresetId = preset.id;
+  savePresetButton.textContent = "Preset bijwerken";
+  renderPresets();
+  saveSettings();
+  setStatus(`Preset ${name} bewaard.`);
+}
+
+savePresetButton.addEventListener("click", savePreset);
+document.querySelector("#newPreset").addEventListener("click", () => {
+  state.editingPresetId = null;
+  presetName.value = "";
+  savePresetButton.textContent = "Preset bewaren";
+  renderPresets();
+  setStatus("Nieuw vak. De huidige pixels blijven staan als beginwaarde.");
+});
+document.querySelectorAll("details.panel").forEach((panel) => {
+  panel.addEventListener("toggle", () => {
+    refreshSummaries();
+    scheduleSave();
+  });
+});
+sourcePath.addEventListener("input", refreshSummaries);
+
 document.querySelector("#clearRegion").addEventListener("click", () => {
   state.armRegion = false;
   state.regionDrag = null;
@@ -905,6 +1054,7 @@ function renderRanges() {
     list.appendChild(li);
   }
   updateBatchButton();
+  refreshSummaries();
 }
 
 function currentRangeSettings() {
@@ -1149,6 +1299,9 @@ api("/api/settings").then((data) => {
   if (data.presets && typeof data.presets === "object") state.presets = data.presets;
   showMode(data.perforationMode || "donker");
   if (data.perforationRegion) setRegion(data.perforationRegion, false);
+  if (Array.isArray(data.regionPresets)) state.regionPresets = data.regionPresets;
+  applyPanels(data.panels);
+  renderPresets();
   updateCutoff();
   state.settingsReady = true;
   if (query.has("demo")) {

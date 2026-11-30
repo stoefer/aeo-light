@@ -257,6 +257,31 @@ input[type="range"] {
 .counts article:first-child p { color: var(--ok); }
 
 .field, .split label { display: block; font-size: 13px; color: var(--muted); margin-top: 12px; }
+details.panel { border-top: 1px solid var(--border); margin-top: 14px; padding-top: 8px; }
+details.panel summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  cursor: pointer;
+  list-style: none;
+  font-weight: 650;
+  color: var(--ink);
+}
+details.panel summary::-webkit-details-marker { display: none; }
+details.panel summary::before { content: "▸"; color: var(--muted); margin-right: 6px; }
+details.panel[open] summary::before { content: "▾"; }
+.panel-value {
+  font-weight: 500;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 58%;
+}
+details.panel > .secondary { margin-top: 12px; width: 100%; }
 .modes { border: 1px solid var(--border); border-radius: 10px; margin-top: 12px; padding: 8px 10px 10px; }
 .modes legend { font-size: 13px; color: var(--muted); padding: 0 4px; }
 .mode-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
@@ -357,6 +382,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--focus); out
 }
 
 .ranges li.editing { outline: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+#presetList li { display: flex; flex-wrap: wrap; gap: 6px; }
+#presetList span { flex: 1 1 100%; color: var(--ink); font-size: 13px; line-height: 1.35; }
+#presetList button { flex: 1; }
 
 .ranges label {
   display: flex;

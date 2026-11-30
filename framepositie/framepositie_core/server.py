@@ -44,6 +44,8 @@ def default_settings() -> dict[str, object]:
         "frameIndex": 0,
         "perforationMode": "donker",
         "perforationRegion": None,
+        "regionPresets": [],
+        "panels": {},
         "ranges": [],
     }
 
@@ -152,6 +154,47 @@ def clean_region(value: object, strict: bool = False) -> dict[str, int] | None:
     return {"left": left, "top": top, "right": right, "bottom": bottom}
 
 
+def region_label(region: dict[str, int]) -> str:
+    return f"{region['left']}–{region['right']} × {region['top']}–{region['bottom']}"
+
+
+def clean_region_presets(value: object) -> list[dict[str, object]]:
+    """Named perforation boxes. An empty name becomes the pixel values."""
+    if not isinstance(value, list):
+        return []
+    cleaned: list[dict[str, object]] = []
+    seen: set[str] = set()
+    for item in value[:40]:
+        if not isinstance(item, dict):
+            continue
+        region = clean_region(item.get("region"), strict=False)
+        if region is None:
+            continue
+        raw_name = item.get("name", "")
+        if not isinstance(raw_name, str) or "\x00" in raw_name:
+            raw_name = ""
+        name = " ".join(raw_name.split())[:80] or region_label(region)
+        identity = item.get("id", "")
+        if not isinstance(identity, str) or "\x00" in identity:
+            identity = ""
+        identity = identity.strip()[:40] or f"vak-{len(cleaned) + 1}"
+        if identity in seen:
+            continue
+        seen.add(identity)
+        cleaned.append({"id": identity, "name": name, "region": region})
+    return cleaned
+
+
+def clean_panels(value: object) -> dict[str, bool]:
+    if not isinstance(value, dict):
+        return {}
+    panels: dict[str, bool] = {}
+    for key in ("folders", "lines", "perforations", "measure", "ranges"):
+        if key in value:
+            panels[key] = bool(value[key])
+    return panels
+
+
 def load_settings() -> dict[str, object]:
     path = settings_path()
     try:
@@ -196,6 +239,8 @@ def load_settings() -> dict[str, object]:
     if mode in ("donker", "grijs", "transparant"):
         settings["perforationMode"] = mode
     settings["perforationRegion"] = clean_region(data.get("perforationRegion"), strict=False)
+    settings["regionPresets"] = clean_region_presets(data.get("regionPresets"))
+    settings["panels"] = clean_panels(data.get("panels"))
     return settings
 
 
@@ -265,6 +310,10 @@ def update_settings(body: dict[str, object]) -> dict[str, object]:
         settings["perforationMode"] = mode
     if "perforationRegion" in body:
         settings["perforationRegion"] = clean_region(body.get("perforationRegion"), strict=True)
+    if "regionPresets" in body:
+        settings["regionPresets"] = clean_region_presets(body.get("regionPresets"))
+    if "panels" in body:
+        settings["panels"] = clean_panels(body.get("panels"))
     path = settings_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")

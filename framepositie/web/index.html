@@ -9,7 +9,7 @@
 <body>
   <header class="top">
     <div>
-      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.20</span></p>
+      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.21</span></p>
       <h1>Framepositie</h1>
     </div>
     <p class="lede">Zet de lijn eenmaal op een goed frame. Die pixelrij blijft staan en is de referentie voor de hele map, of voor een bewaarde range. Een frame dat verder springt dan de pixelafwijking gaat weg.</p>
@@ -63,95 +63,120 @@
       <p id="extraCounts" class="extra"></p>
       <p id="status" class="status" role="status"></p>
 
-      <label class="field">Bronmap
-        <span class="row">
-          <input id="sourcePath" type="text" spellcheck="false" placeholder="/pad/naar/frames">
-          <button type="button" id="browseSource">Kies</button>
-        </span>
-      </label>
-      <label class="field">Bestemmingsmap
-        <span class="row">
-          <input id="destPath" type="text" spellcheck="false" placeholder="/pad/naar/fout-gepositioneerd">
-          <button type="button" id="browseDest">Kies</button>
-        </span>
-      </label>
-      <label class="check">
-        <input id="fixedFolder" type="checkbox">
-        Vaste map voor verwijderde frames
-      </label>
-      <button type="button" id="openFolder" class="secondary">Map openen</button>
+      <details class="panel" id="panelFolders" open>
+        <summary><span>Mappen</span><span id="foldersSummary" class="panel-value">nog geen map</span></summary>
+        <label class="field">Bronmap
+          <span class="row">
+            <input id="sourcePath" type="text" spellcheck="false" placeholder="/pad/naar/frames">
+            <button type="button" id="browseSource">Kies</button>
+          </span>
+        </label>
+        <label class="field">Bestemmingsmap
+          <span class="row">
+            <input id="destPath" type="text" spellcheck="false" placeholder="/pad/naar/fout-gepositioneerd">
+            <button type="button" id="browseDest">Kies</button>
+          </span>
+        </label>
+        <label class="check">
+          <input id="fixedFolder" type="checkbox">
+          Vaste map voor verwijderde frames
+        </label>
+        <button type="button" id="openFolder" class="secondary">Map openen</button>
+      </details>
 
-      <label class="field">Referentielijn (px)
-        <input id="lineY" type="number" min="0" value="0" disabled>
-      </label>
-      <label class="field">Bovenrand (px)
-        <span class="row">
-          <input id="topLineY" type="number" min="0" value="" disabled>
-          <button type="button" id="placeTop" class="secondary" disabled>Plaatsen</button>
-        </span>
-      </label>
-      <p class="hint">De perforaties zijn de eerste meting, ook als ze in het heldere deel van de film liggen. Een gat telt alleen wanneer de openingen samen schuiven. Eén opening die verspringt, of een lichte vlek in het gat, laat het frame liggen. De donkere lijn tussen de frames is de tweede meting. Springt ze verder dan de pixelafwijking, ook naar boven, dan gaat het frame weg. De bovenrand en de framelijn verplaatsen een frame alleen wanneer ze dezelfde sprong aangeven. Wijzen ze een andere kant op, dan blijft het frame.</p>
-      <fieldset class="modes" id="perforationModes">
-        <legend>Achtergrond bij de perforaties</legend>
-        <div class="mode-row" role="radiogroup" aria-label="Achtergrond bij de perforaties">
-          <button type="button" data-mode="donker" aria-pressed="true">Donker</button>
-          <button type="button" data-mode="grijs" aria-pressed="false">Grijs</button>
-          <button type="button" data-mode="transparant" aria-pressed="false">Transparant</button>
-        </div>
-      </fieldset>
-      <p id="modeHint" class="hint">Zwarte film. De gaten zijn helder in een donkere rand.</p>
-      <fieldset class="region-box">
-        <legend>Perforatiegebied</legend>
-        <p class="hint">Teken op een goed frame het vak waarin de perforatie moet blijven. De breedte kiest de strook, de hoogte de plaats. Een gat daarbinnen is correct. Een gat daarbuiten gaat weg. Maak het vak zo groot als de afwijking die nog mag.</p>
+      <details class="panel" id="panelLines" open>
+        <summary><span>Lijnen</span><span id="linesSummary" class="panel-value">lijn nog niet gezet</span></summary>
+        <label class="field">Referentielijn (px)
+          <input id="lineY" type="number" min="0" value="0" disabled>
+        </label>
+        <label class="field">Bovenrand (px)
+          <span class="row">
+            <input id="topLineY" type="number" min="0" value="" disabled>
+            <button type="button" id="placeTop" class="secondary" disabled>Plaatsen</button>
+          </span>
+        </label>
+        <p class="hint">De referentielijn blijft staan als je door de frames bladert. De bovenrand is alleen nodig wanneer je geen perforatiegebied gebruikt.</p>
+      </details>
+
+      <details class="panel" id="panelPerforations" open>
+        <summary><span>Perforaties</span><span id="perforationsSummary" class="panel-value">donker · geen vak</span></summary>
+        <p class="hint">De perforaties zijn de eerste meting. Een gat telt alleen wanneer de openingen samen schuiven. Met een vak beslist dat vak: een gat daarbinnen blijft, een gat daarbuiten gaat weg.</p>
+        <fieldset class="modes" id="perforationModes">
+          <legend>Achtergrond bij de perforaties</legend>
+          <div class="mode-row" role="radiogroup" aria-label="Achtergrond bij de perforaties">
+            <button type="button" data-mode="donker" aria-pressed="true">Donker</button>
+            <button type="button" data-mode="grijs" aria-pressed="false">Grijs</button>
+            <button type="button" data-mode="transparant" aria-pressed="false">Transparant</button>
+          </div>
+        </fieldset>
+        <p id="modeHint" class="hint">Zwarte film. De gaten zijn helder in een donkere rand.</p>
+        <fieldset class="region-box">
+          <legend>Perforatiegebied</legend>
+          <p class="hint">Teken op een goed frame het vak waarin de perforatie moet blijven. De breedte kiest de strook, de hoogte de plaats. Maak het vak zo groot als de afwijking die nog mag.</p>
+          <div class="split">
+            <label>Links
+              <input id="regionLeft" type="number" min="0" step="1">
+            </label>
+            <label>Rechts
+              <input id="regionRight" type="number" min="0" step="1">
+            </label>
+          </div>
+          <div class="split">
+            <label>Boven
+              <input id="regionTop" type="number" min="0" step="1">
+            </label>
+            <label>Onder
+              <input id="regionBottom" type="number" min="0" step="1">
+            </label>
+          </div>
+          <div class="actions">
+            <button type="button" id="drawRegion" class="secondary">Gebied tekenen</button>
+            <button type="button" id="clearRegion" class="secondary">Wissen</button>
+          </div>
+          <label class="field">Naam van dit vak
+            <input id="presetName" type="text" maxlength="80" spellcheck="false" placeholder="Leeg gebruikt de pixelwaarden">
+          </label>
+          <div class="actions">
+            <button type="button" id="savePreset" class="secondary">Preset bewaren</button>
+            <button type="button" id="newPreset" class="secondary">Nieuwe</button>
+          </div>
+          <ul id="presetList" class="ranges"></ul>
+        </fieldset>
+      </details>
+
+      <details class="panel" id="panelMeasure">
+        <summary><span>Meting</span><span id="measureSummary" class="panel-value">8 px · gevoeligheid 50</span></summary>
+        <label class="field">Pixelafwijking (px)
+          <input id="tolerance" type="number" min="0" max="4000" value="8">
+        </label>
+        <p id="cutoff" class="cutoff">Wegfilteren boven 8 px. De gouden band rond de lijn is diezelfde afwijking.</p>
+        <label class="field">Gevoeligheid
+          <input id="sensitivity" type="range" min="0" max="100" value="50">
+          <span class="scale"><span>Weinig contrast</span><span id="sensitivityValue">50</span><span>Hoog contrast</span></span>
+        </label>
+        <p id="referenceLabel" class="reference">Referentieframe: nog niet gekozen.</p>
+        <p class="hint">Zonder perforatiegebied gaat een sprong groter dan de pixelafwijking weg. Gevoeligheid geldt alleen voor de beeldmeting, niet voor het vak.</p>
+        <button type="button" id="useReference" class="secondary" disabled>Gebruik dit frame als referentie</button>
+      </details>
+
+      <details class="panel" id="panelRanges">
+        <summary><span>Ranges</span><span id="rangesSummary" class="panel-value">geen</span></summary>
+        <p class="hint">Bewaar een stuk van de rol, bijvoorbeeld frame 100 tot 200, met de instellingen die nu gekozen zijn. Vink daarna de ranges aan en voer ze samen uit.</p>
         <div class="split">
-          <label>Links
-            <input id="regionLeft" type="number" min="0" step="1">
+          <label>Van frame
+            <input id="rangeFrom" type="number" min="1" step="1" value="1">
           </label>
-          <label>Rechts
-            <input id="regionRight" type="number" min="0" step="1">
-          </label>
-        </div>
-        <div class="split">
-          <label>Boven
-            <input id="regionTop" type="number" min="0" step="1">
-          </label>
-          <label>Onder
-            <input id="regionBottom" type="number" min="0" step="1">
+          <label>Tot frame
+            <input id="rangeTo" type="number" min="1" step="1" value="1">
           </label>
         </div>
         <div class="actions">
-          <button type="button" id="drawRegion" class="secondary">Gebied tekenen</button>
-          <button type="button" id="clearRegion" class="secondary">Wissen</button>
+          <button type="button" id="saveRange" class="secondary">Range toevoegen</button>
+          <button type="button" id="newRange" class="secondary">Nieuwe</button>
         </div>
-      </fieldset>
-      <label class="field">Pixelafwijking (px)
-        <input id="tolerance" type="number" min="0" max="4000" value="8">
-      </label>
-      <p id="cutoff" class="cutoff">Wegfilteren boven 8 px. De gouden band rond de lijn is diezelfde afwijking.</p>
-      <label class="field">Gevoeligheid
-        <input id="sensitivity" type="range" min="0" max="100" value="50">
-        <span class="scale"><span>Weinig contrast</span><span id="sensitivityValue">50</span><span>Hoog contrast</span></span>
-      </label>
-      <p id="referenceLabel" class="reference">Referentieframe: nog niet gekozen.</p>
-      <p class="hint">De lijn beweegt niet als je door de frames bladert. Zonder ranges geldt ze voor elk frame in de map. Een sprong omhoog of omlaag groter dan de pixelafwijking wordt weggehaald.</p>
-      <button type="button" id="useReference" class="secondary" disabled>Gebruik dit frame als referentie</button>
-
-      <h3>Ranges</h3>
-      <p class="hint">Bewaar een stuk van de rol, bijvoorbeeld frame 100 tot 200, met de gevoeligheid en de andere instellingen die nu gekozen zijn. Vink daarna de ranges aan en voer ze samen uit.</p>
-      <div class="split">
-        <label>Van frame
-          <input id="rangeFrom" type="number" min="1" step="1" value="1">
-        </label>
-        <label>Tot frame
-          <input id="rangeTo" type="number" min="1" step="1" value="1">
-        </label>
-      </div>
-      <div class="actions">
-        <button type="button" id="saveRange" class="secondary">Range toevoegen</button>
-        <button type="button" id="newRange" class="secondary">Nieuwe</button>
-      </div>
-      <ul id="rangeList" class="ranges"></ul>
-      <button type="button" id="runBatch" disabled>Batch uitvoeren</button>
+        <ul id="rangeList" class="ranges"></ul>
+        <button type="button" id="runBatch" disabled>Batch uitvoeren</button>
+      </details>
 
       <label class="check">
         <input id="doMove" type="checkbox" checked>

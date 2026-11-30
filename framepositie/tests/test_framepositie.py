@@ -803,6 +803,9 @@ class ServerTests(unittest.TestCase):
         self.assertIn("Transparant", html)
         self.assertIn("Perforatiegebied", html)
         self.assertIn("Gebied tekenen", html)
+        self.assertIn("Preset bewaren", html)
+        self.assertIn("Mappen", html)
+        self.assertIn("<details", html)
         self.assertIn("Wegfilteren boven", html)
         self.assertIn("Range toevoegen", html)
         self.assertIn("Batch uitvoeren", html)
@@ -888,6 +891,30 @@ class ServerTests(unittest.TestCase):
         self.assertIsNone(cleared_region["perforationRegion"])
         with self.assertRaises(urllib.error.HTTPError):
             self._post("/api/settings", {"perforationRegion": {"left": 1, "top": 1, "right": 2, "bottom": 2}})
+        named = self._post(
+            "/api/settings",
+            {
+                "regionPresets": [
+                    {
+                        "id": "links",
+                        "name": "16mm links",
+                        "region": {"left": 10, "top": 90, "right": 70, "bottom": 180},
+                    },
+                    {
+                        "id": "leeg",
+                        "name": "  ",
+                        "region": {"left": 4, "top": 8, "right": 20, "bottom": 40},
+                    },
+                ],
+                "panels": {"folders": False, "perforations": True},
+            },
+        )
+        self.assertEqual(named["regionPresets"][0]["name"], "16mm links")
+        self.assertEqual(named["regionPresets"][0]["region"]["left"], 10)
+        self.assertEqual(named["regionPresets"][1]["name"], "4–20 × 8–40")
+        self.assertFalse(named["panels"]["folders"])
+        self.assertTrue(named["panels"]["perforations"])
+        self.assertEqual(named["lineY"], 840)
         with self.assertRaises(urllib.error.HTTPError):
             self._post("/api/settings", {"lineY": -3})
 
