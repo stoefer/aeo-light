@@ -9,7 +9,7 @@
 <body>
   <header class="top">
     <div>
-      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.23</span></p>
+      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.24</span></p>
       <h1>Framepositie</h1>
     </div>
     <p class="lede">Zet de lijn eenmaal op een goed frame. Die pixelrij blijft staan en is de referentie voor de hele map, of voor een bewaarde range. Een frame dat verder springt dan de pixelafwijking gaat weg.</p>
@@ -151,6 +151,14 @@
           </div>
           <label class="field">Naam van dit vak
             <input id="presetName" type="text" maxlength="80" spellcheck="false" placeholder="Leeg gebruikt de pixelwaarden">
+          </label>
+          <label class="field">Bewaard vak
+            <span class="row">
+              <select id="presetPicker">
+                <option value="">Nog geen presets</option>
+              </select>
+              <button type="button" id="loadPresetButton">Laden</button>
+            </span>
           </label>
           <div class="actions">
             <button type="button" id="savePreset" class="secondary">Preset bewaren</button>

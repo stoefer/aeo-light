@@ -1010,6 +1010,21 @@ function renderPresets() {
     li.append(text, loadButton, editButton, removeButton);
     list.appendChild(li);
   }
+  const picker = document.querySelector("#presetPicker");
+  const selected = picker.value;
+  picker.replaceChildren();
+  const empty = document.createElement("option");
+  empty.value = "";
+  empty.textContent = state.regionPresets.length ? "Kies een preset" : "Nog geen presets";
+  picker.appendChild(empty);
+  for (const preset of state.regionPresets) {
+    const option = document.createElement("option");
+    option.value = preset.id;
+    const pixels = regionLabel(preset.region);
+    option.textContent = preset.name === pixels ? preset.name : `${preset.name} · ${pixels}`;
+    picker.appendChild(option);
+  }
+  if ([...picker.options].some((option) => option.value === selected)) picker.value = selected;
 }
 
 function loadPreset(id, edit) {
@@ -1021,6 +1036,7 @@ function loadPreset(id, edit) {
   presetName.value = edit && preset.name !== pixels ? preset.name : "";
   savePresetButton.textContent = edit ? "Preset bijwerken" : "Preset bewaren";
   renderPresets();
+  document.querySelector("#presetPicker").value = id;
   document.querySelector("#panelPerforations").open = true;
   setStatus(edit
     ? `Preset ${preset.name} geladen om bij te stellen.`
@@ -1054,6 +1070,14 @@ function savePreset() {
 }
 
 savePresetButton.addEventListener("click", savePreset);
+document.querySelector("#loadPresetButton").addEventListener("click", () => {
+  const id = document.querySelector("#presetPicker").value;
+  if (!id) {
+    setStatus("Kies eerst een bewaard perforatievak.", true);
+    return;
+  }
+  loadPreset(id, false);
+});
 document.querySelector("#newPreset").addEventListener("click", () => {
   state.editingPresetId = null;
   presetName.value = "";
