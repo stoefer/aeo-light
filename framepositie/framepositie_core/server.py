@@ -577,6 +577,14 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args: object) -> None:
         return
 
+    def handle(self) -> None:
+        try:
+            super().handle()
+        except ConnectionError:
+            # The browser closed the socket, usually because a thumbnail
+            # scrolled out of view before the bytes were written.
+            self.close_connection = True
+
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         if parsed.path == "/api/health":
@@ -1096,8 +1104,11 @@ class Handler(BaseHTTPRequestHandler):
         if extra:
             for key, value in extra.items():
                 self.send_header(key, value)
-        self.end_headers()
-        self.wfile.write(payload)
+        try:
+            self.end_headers()
+            self.wfile.write(payload)
+        except ConnectionError:
+            self.close_connection = True
 
 
 def _frame_in_folder(folder_value: str, name: str) -> Path:

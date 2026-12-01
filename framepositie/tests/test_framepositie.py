@@ -41,7 +41,7 @@ from framepositie_core.scan import (
     run_scan,
     transfer_frames,
 )
-from framepositie_core.server import make_server, reset_state
+from framepositie_core.server import Handler, make_server, reset_state
 
 
 def _render_edges(path: Path, top_shift: int, bottom_shift: int) -> None:
@@ -1174,6 +1174,28 @@ class ServerTests(unittest.TestCase):
         moved = self._post("/api/transfer", {"from": str(folder), "to": str(other), "names": ["breed.png"]})
         self.assertEqual(moved["count"], 1)
         self.assertTrue((other / "breed.png").is_file())
+
+    def test_a_closed_thumbnail_connection_stays_quiet(self) -> None:
+        class Closed(Handler):
+            def __init__(self) -> None:
+                self.close_connection = False
+                self.wfile = self
+
+            def send_response(self, code: int, message: str | None = None) -> None:
+                return
+
+            def send_header(self, keyword: str, value: str) -> None:
+                return
+
+            def end_headers(self) -> None:
+                return
+
+            def write(self, payload: bytes) -> None:
+                raise ConnectionAbortedError(10053, "De verbinding is verbroken")
+
+        handler = Closed()
+        handler._send_bytes(200, b"jpeg", "image/jpeg")
+        self.assertTrue(handler.close_connection)
 
     def _post(self, path: str, payload: dict) -> dict:
         request = urllib.request.Request(
