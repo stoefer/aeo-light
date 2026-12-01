@@ -1257,6 +1257,25 @@ restoreButton.addEventListener("click", () => restoreFrames().catch((error) => s
 document.querySelector("#renameFrames").addEventListener("click", () => renameFrames().catch((error) => setStatus(error.message, true)));
 document.querySelector("#renamePrefix").addEventListener("change", scheduleSave);
 document.querySelector("#demo").addEventListener("click", () => loadDemo(false).catch((error) => setStatus(error.message, true)));
+document.querySelector("#openOverview").addEventListener("click", () => {
+  const source = sourcePath.value.trim();
+  if (!source) {
+    setStatus("Kies eerst de map met juiste frames.", true);
+    return;
+  }
+  const destination = destPath.value.trim() || defaultDestination(source);
+  const url = `/overzicht.html?source=${encodeURIComponent(source)}&destination=${encodeURIComponent(destination)}`;
+  const opened = window.open(url, "framepositie-overzicht", "popup,width=1280,height=860");
+  if (!opened) setStatus("De browser blokkeerde het overzichtsvenster.", true);
+  else setStatus("");
+});
+window.addEventListener("message", (event) => {
+  if (event.origin !== window.location.origin) return;
+  if (!event.data || event.data.type !== "framepositie-transfer") return;
+  const source = sourcePath.value.trim();
+  if (!source) return;
+  openFolder(source, true).catch((error) => setStatus(error.message, true));
+});
 
 const rangeFrom = document.querySelector("#rangeFrom");
 const rangeTo = document.querySelector("#rangeTo");

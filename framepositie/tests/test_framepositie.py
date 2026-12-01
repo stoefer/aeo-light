@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 from PIL import Image
@@ -30,7 +31,16 @@ from framepositie_core.detect import (
     resolve_shift,
 )
 from framepositie_core.images import load_profile
-from framepositie_core.scan import ScanError, clean_prefix, list_frames, rename_frames, restore_moved, run_batch, run_scan
+from framepositie_core.scan import (
+    ScanError,
+    clean_prefix,
+    list_frames,
+    rename_frames,
+    restore_moved,
+    run_batch,
+    run_scan,
+    transfer_frames,
+)
 from framepositie_core.server import make_server, reset_state
 
 
@@ -719,6 +729,28 @@ class ImageScanTests(unittest.TestCase):
         with self.assertRaises(ScanError):
             clean_prefix("Frame/1")
 
+    def test_transfer_moves_only_the_chosen_frames_either_way(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="framepositie-kies-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        kept = folder / "goed"
+        rejected = folder / "fout"
+        kept.mkdir()
+        rejected.mkdir()
+        for name in ("a.png", "b.png"):
+            Image.new("L", (8, 4), 20).save(kept / name)
+        Image.new("L", (8, 4), 40).save(rejected / "c.png")
+        gone = transfer_frames(kept, rejected, ["b.png"])
+        self.assertEqual(gone.moved, [("b.png", "b.png")])
+        self.assertFalse((kept / "b.png").exists())
+        self.assertTrue((rejected / "b.png").is_file())
+        self.assertTrue((kept / "a.png").is_file())
+        back = transfer_frames(rejected, kept, ["b.png", "ontbreekt.png"])
+        self.assertEqual([item[0] for item in back.moved], ["b.png"])
+        self.assertEqual(back.missing, ["ontbreekt.png"])
+        self.assertTrue((kept / "b.png").is_file())
+        with self.assertRaises(ScanError):
+            transfer_frames(kept, rejected, ["../c.png"])
+
     def test_dry_run_does_not_move_files(self) -> None:
         demo = create_demo()
         folder = Path(str(demo["folder"]))
@@ -911,6 +943,9 @@ class ServerTests(unittest.TestCase):
         self.assertIn('class="panel-name"', html)
         self.assertIn('aria-label="Previewgrootte"', html)
         self.assertIn('class="panel-board"', html)
+        self.assertIn('class="stage-nav"', html)
+        self.assertIn('id="openOverview"', html)
+        self.assertIn(">Overzicht<", html)
         with urllib.request.urlopen(self.base + "/app.css", timeout=5) as style:
             css = style.read().decode("utf-8")
         self.assertIn("button.tone-red", css)
@@ -1116,6 +1151,29 @@ class ServerTests(unittest.TestCase):
             payload = json.loads(response.read().decode("utf-8"))
         self.assertIn("/", payload["drives"])
         self.assertEqual(payload["drive"], "/")
+
+    def test_thumbnail_keeps_the_aspect_and_transfer_refuses_a_path(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="framepositie-duim-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        Image.new("RGB", (80, 40), (20, 30, 40)).save(folder / "breed.png")
+        query = urllib.parse.urlencode({"path": str(folder), "name": "breed.png", "size": "64"})
+        with urllib.request.urlopen(self.base + "/api/thumb?" + query, timeout=5) as response:
+            payload = response.read()
+            self.assertEqual(response.headers.get("Content-Type"), "image/jpeg")
+        thumb = Image.open(io.BytesIO(payload))
+        self.assertEqual(thumb.size, (64, 32))
+        with self.assertRaises(urllib.error.HTTPError):
+            urllib.request.urlopen(
+                self.base + "/api/thumb?" + urllib.parse.urlencode(
+                    {"path": str(folder), "name": "../breed.png", "size": "64"}
+                ),
+                timeout=5,
+            )
+        other = folder / "weg"
+        other.mkdir()
+        moved = self._post("/api/transfer", {"from": str(folder), "to": str(other), "names": ["breed.png"]})
+        self.assertEqual(moved["count"], 1)
+        self.assertTrue((other / "breed.png").is_file())
 
     def _post(self, path: str, payload: dict) -> dict:
         request = urllib.request.Request(

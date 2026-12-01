@@ -868,6 +868,46 @@ class RenameSummary:
     names: list[tuple[str, str]] = field(default_factory=list)
 
 
+@dataclass
+class TransferSummary:
+    moved: list[tuple[str, str]] = field(default_factory=list)
+    missing: list[str] = field(default_factory=list)
+
+
+def transfer_frames(origin: Path, target: Path, names: Sequence[str]) -> TransferSummary:
+    """Move the named frames from one folder to the other.
+
+    Either direction is allowed: from the kept frames to the rejected folder,
+    or back. Only the chosen file names move. A name that is already taken in
+    the target gets a numeric suffix, so nothing is overwritten.
+    """
+    source = origin.expanduser().resolve()
+    if not source.is_dir():
+        raise ScanError(f"Bronmap bestaat niet: {origin}")
+    destination = assert_destination_ok(source, target)
+    if isinstance(names, str) or not isinstance(names, Sequence) or not names:
+        raise ScanError("Kies eerst een of meer frames.")
+    summary = TransferSummary()
+    for name in names:
+        if (
+            not isinstance(name, str)
+            or not name
+            or name in {".", ".."}
+            or "/" in name
+            or "\\" in name
+        ):
+            raise ScanError("Een framenaam is ongeldig.")
+        path = (source / name).resolve()
+        if path.parent != source or not path.is_file() or path.suffix.lower() not in FRAME_EXTENSIONS:
+            summary.missing.append(name)
+            continue
+        landed = move_frame(path, destination)
+        summary.moved.append((name, landed.name))
+    if not summary.moved and summary.missing:
+        raise ScanError("Geen van de gekozen frames staat nog in die map.")
+    return summary
+
+
 def _unique_destination(directory: Path, name: str) -> Path:
     candidate = directory / name
     if not candidate.exists():

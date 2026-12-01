@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -13,8 +14,17 @@ from urllib.parse import parse_qs, urlparse
 from framepositie_core import __version__
 from framepositie_core.demo import create_demo
 from framepositie_core.detect import PERFORATION_PRESETS, normalize_perforation_mode
-from framepositie_core.images import preview_image
-from framepositie_core.scan import ScanError, clean_prefix, list_frames, rename_frames, restore_moved, run_batch, run_scan
+from framepositie_core.images import FRAME_EXTENSIONS, frame_thumbnail, preview_image
+from framepositie_core.scan import (
+    ScanError,
+    clean_prefix,
+    list_frames,
+    rename_frames,
+    restore_moved,
+    run_batch,
+    run_scan,
+    transfer_frames,
+)
 
 import io
 
@@ -529,6 +539,8 @@ def _fresh_job() -> dict[str, object]:
 _lock = threading.Lock()
 _state: dict[str, object] = {"folder": None, "frames": []}
 _job: dict[str, object] = _fresh_job()
+_thumbnails: OrderedDict[tuple[str, int, int], bytes] = OrderedDict()
+_THUMBNAIL_CACHE = 240
 
 
 def reset_state() -> None:
@@ -537,6 +549,7 @@ def reset_state() -> None:
         _state["frames"] = []
         _job.clear()
         _job.update(_fresh_job())
+        _thumbnails.clear()
 
 
 def make_server(host: str, port: int) -> ThreadingHTTPServer:
@@ -578,6 +591,12 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/api/preview":
             self._preview(parse_qs(parsed.query))
             return
+        if parsed.path == "/api/frames":
+            self._frames(parse_qs(parsed.query))
+            return
+        if parsed.path == "/api/thumb":
+            self._thumb(parse_qs(parsed.query))
+            return
         if parsed.path == "/api/job":
             self._send_json(200, _job_payload(include_details=True))
             return
@@ -616,6 +635,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._restore(body)
             elif parsed.path == "/api/rename":
                 self._rename(body)
+            elif parsed.path == "/api/transfer":
+                self._transfer(body)
             elif parsed.path == "/api/settings":
                 self._send_json(200, update_settings(body))
             elif parsed.path == "/api/project/save":
@@ -722,6 +743,88 @@ class Handler(BaseHTTPRequestHandler):
             "Cache-Control": "no-store",
         }
         self._send_bytes(200, payload, "image/jpeg", header)
+
+    def _frames(self, query: dict[str, list[str]]) -> None:
+        raw = query.get("path", [""])[0].strip()
+        if not raw:
+            self._send_json(400, {"error": "Kies eerst een map."})
+            return
+        folder = Path(raw).expanduser()
+        try:
+            frames = list_frames(folder) if folder.is_dir() else []
+        except ScanError as error:
+            self._send_json(400, {"error": str(error)})
+            return
+        if not folder.is_dir():
+            self._send_json(200, {"path": str(folder), "frames": []})
+            return
+        self._send_json(
+            200,
+            {"path": str(folder.resolve()), "frames": [path.name for path in frames]},
+        )
+
+    def _thumb(self, query: dict[str, list[str]]) -> None:
+        try:
+            path = _frame_in_folder(query.get("path", [""])[0], query.get("name", [""])[0])
+            size = int(query.get("size", ["128"])[0])
+        except (ScanError, ValueError) as error:
+            self._send_json(400, {"error": str(error)})
+            return
+        try:
+            stamp = path.stat().st_mtime_ns
+        except OSError as error:
+            self._send_json(400, {"error": str(error)})
+            return
+        key = (str(path), stamp, size)
+        with _lock:
+            cached = _thumbnails.get(key)
+            if cached is not None:
+                _thumbnails.move_to_end(key)
+        if cached is None:
+            try:
+                image = frame_thumbnail(path, size)
+            except (OSError, ValueError) as error:
+                self._send_json(400, {"error": str(error)})
+                return
+            buffer = io.BytesIO()
+            image.save(buffer, format="JPEG", quality=80)
+            cached = buffer.getvalue()
+            with _lock:
+                _thumbnails[key] = cached
+                _thumbnails.move_to_end(key)
+                while len(_thumbnails) > _THUMBNAIL_CACHE:
+                    _thumbnails.popitem(last=False)
+        self._send_bytes(200, cached, "image/jpeg", {"Cache-Control": "private, max-age=3600"})
+
+    def _transfer(self, body: dict[str, object]) -> None:
+        with _lock:
+            if _job["running"]:
+                self._send_json(409, {"error": "Er loopt al een controle."})
+                return
+        origin = Path(str(body.get("from", "")).strip())
+        target = Path(str(body.get("to", "")).strip())
+        names = body.get("names")
+        if not isinstance(names, list):
+            raise ScanError("Kies eerst een of meer frames.")
+        summary = transfer_frames(origin, target, names)
+        folders = []
+        for raw in (origin, target):
+            folder = raw.expanduser().resolve()
+            if folder.is_dir():
+                folders.append((folder, list_frames(folder)))
+        with _lock:
+            open_folder = _state.get("folder")
+            for folder, frames in folders:
+                if open_folder == folder:
+                    _state["frames"] = frames
+        self._send_json(
+            200,
+            {
+                "moved": [{"from": old, "to": new} for old, new in summary.moved],
+                "missing": summary.missing,
+                "count": len(summary.moved),
+            },
+        )
 
     def _restore(self, body: dict[str, object]) -> None:
         with _lock:
@@ -995,6 +1098,29 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header(key, value)
         self.end_headers()
         self.wfile.write(payload)
+
+
+def _frame_in_folder(folder_value: str, name: str) -> Path:
+    raw = str(folder_value).strip()
+    if not raw:
+        raise ScanError("Kies eerst een map.")
+    if (
+        not isinstance(name, str)
+        or not name
+        or name in {".", ".."}
+        or "/" in name
+        or "\\" in name
+    ):
+        raise ScanError("Een framenaam is ongeldig.")
+    folder = Path(raw).expanduser().resolve()
+    if not folder.is_dir():
+        raise ScanError(f"Geen map: {folder}")
+    path = (folder / name).resolve()
+    if path.parent != folder or path.suffix.lower() not in FRAME_EXTENSIONS:
+        raise ScanError("Dat frame staat niet in deze map.")
+    if not path.is_file():
+        raise ScanError(f"Frame bestaat niet: {name}")
+    return path
 
 
 def _folder_payload(folder: Path, frames: list[Path]) -> dict[str, object]:

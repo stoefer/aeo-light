@@ -74,6 +74,20 @@ def load_profile(
         )
 
 
+def frame_thumbnail(path: Path, width: int) -> Image.Image:
+    """A fixed-width preview. The height follows the frame's own aspect ratio."""
+    width = int(width)
+    if width < 64 or width > 512:
+        raise ValueError("De thumbnailgrootte loopt van 64 tot 512 px.")
+    image, original_width, original_height = preview_image(path, max_edge=width)
+    if original_width < 1 or original_height < 1:
+        raise ValueError("Het frame heeft geen afmeting.")
+    height = max(1, round(width * original_height / original_width))
+    if image.size != (width, height):
+        image = image.resize((width, height), Image.Resampling.LANCZOS)
+    return image.convert("RGB")
+
+
 def preview_image(path: Path, max_edge: int = 1400) -> tuple[Image.Image, int, int]:
     """Return a preview image plus the original width and height."""
     suffix = path.suffix.lower()

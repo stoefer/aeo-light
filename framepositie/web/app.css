@@ -284,9 +284,17 @@ input[type="range"] {
   pointer-events: none;
 }
 
+.stage-nav {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
 .frame-seek {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
   align-items: end;
   margin-top: 6px;
@@ -310,10 +318,15 @@ input[type="range"] {
 
 .transport {
   display: grid;
-  grid-template-columns: 40px 1fr 40px;
+  grid-template-columns: 40px minmax(160px, 520px) 40px;
+  justify-content: center;
   gap: 8px;
+  width: min(620px, 100%);
   margin-top: 6px;
 }
+
+#openOverview { margin-top: 8px; }
+.stage-nav .meta, .stage-nav .verdict { text-align: center; width: 100%; }
 
 .cutoff {
   margin: 10px 0 0;
