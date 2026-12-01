@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Framepositie — overzicht</title>
+  <link rel="stylesheet" href="overzicht.css">
+</head>
+<body>
+  <header class="bar">
+    <div>
+      <p class="eyebrow">Thumbnails</p>
+      <h1>Overzicht</h1>
+    </div>
+    <label class="size">Grootte
+      <input id="thumbSize" type="range" min="64" max="512" step="32" value="128">
+      <span id="thumbSizeLabel">128 px breed</span>
+    </label>
+    <div class="moves">
+      <button type="button" id="openLog" class="secondary">Logbestanden</button>
+      <button type="button" id="toRejected" class="tone-red" disabled>Naar foute frames</button>
+      <button type="button" id="toKept" class="tone-green" disabled>Naar juiste frames</button>
+    </div>
+  </header>
+  <p id="status" class="status" role="status"></p>
+  <main>
+    <section class="pane" aria-label="Juiste frames">
+      <h2>Juiste frames <span id="keptCount"></span></h2>
+      <p id="keptPath" class="path"></p>
+      <div id="keptGrid" class="grid"></div>
+    </section>
+    <section class="pane" aria-label="Foute frames">
+      <h2>Foute frames <span id="rejectedCount"></span></h2>
+      <p id="rejectedPath" class="path"></p>
+      <div id="rejectedGrid" class="grid"></div>
+    </section>
+  </main>
+  <script src="overzicht.js"></script>
+</body>
+</html>

@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Framepositie</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="top">
+    <div>
+      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.34</span></p>
+      <h1>Framepositie</h1>
+    </div>
+    <p class="lede">Zet de lijn eenmaal op een goed frame. Die pixelrij blijft staan en is de referentie voor de hele map, of voor een bewaarde range. Een frame dat verder springt dan de pixelafwijking gaat weg.</p>
+  </header>
+
+  <main>
+    <section class="stage-panel" aria-label="Preview">
+      <div class="viewer" id="viewer">
+        <div class="gate" id="gate">
+          <img id="frame" alt="Huidig filmframe" draggable="false" hidden>
+          <div id="band" class="band" hidden></div>
+          <div id="line" class="line" hidden>
+            <span id="lineGrip" class="grip" aria-hidden="true"></span>
+            <span id="lineLabel">referentie</span>
+          </div>
+          <div id="topLine" class="line top-line" hidden>
+            <span class="grip" aria-hidden="true"></span>
+            <span id="topLabel">bovenrand</span>
+          </div>
+          <div id="perfRegion" class="perf-region" hidden></div>
+        </div>
+        <p id="empty" class="empty">Open een map om het eerste frame te zien.</p>
+      </div>
+      <div class="stage-nav">
+      <div class="transport">
+        <button type="button" id="prevFrame" disabled aria-label="Vorig frame">←</button>
+        <input id="frameSlider" type="range" min="0" max="0" value="0" disabled>
+        <button type="button" id="nextFrame" disabled aria-label="Volgend frame">→</button>
+      </div>
+      <div class="frame-seek">
+        <button type="button" id="frameUp" class="tone-purple" disabled>◀ Omhoog</button>
+        <label>Startframe
+          <input id="frameNumber" type="number" min="1" step="1" value="1" inputmode="numeric" disabled>
+        </label>
+        <button type="button" id="frameDown" class="tone-cyan" disabled>Omlaag ▶</button>
+      </div>
+      <div class="stage-tools">
+        <button type="button" id="openOverview" class="secondary">Overzicht</button>
+        <button type="button" id="openLog" class="secondary">Logbestanden</button>
+      </div>
+      <p id="frameMeta" class="meta">Geen frames geladen.</p>
+      <p id="frameVerdict" class="verdict"></p>
+      </div>
+    </section>
+
+    <div id="split" class="split-handle" role="separator" aria-orientation="vertical" aria-label="Previewgrootte" title="Sleep om de verdeling te veranderen. De preview blijft minstens SD. Dubbelklik zet de compacte breedte terug." tabindex="0"></div>
+
+    <aside class="controls">
+      <div class="controls-scroll">
+      <div class="overview">
+      <section class="project" aria-label="Project">
+        <p id="projectLabel" class="project-label">Geen project</p>
+        <label class="field panel-heading">Projectnaam
+          <input id="projectName" type="text" maxlength="80" spellcheck="false" placeholder="Naam van dit project">
+        </label>
+        <p id="projectFile" class="meta">Nog niet bewaard</p>
+        <div class="project-actions">
+          <button type="button" id="projectClose" class="tone-orange">Sluiten</button>
+          <button type="button" id="projectOpen" class="tone-yellow">Laden</button>
+          <button type="button" id="projectSave" class="tone-red">Bewaren</button>
+          <button type="button" id="projectNew" class="tone-green">Nieuw</button>
+        </div>
+      </section>
+      <section class="counts" aria-live="polite">
+        <article>
+          <h2>Gevonden startframes</h2>
+          <p id="startCount" class="count-ok">—</p>
+        </article>
+        <article>
+          <h2>Verplaatste frames</h2>
+          <p id="movedCount" class="count-bad">—</p>
+        </article>
+        <article>
+          <h2>Binnen tolerantie</h2>
+          <p id="keptCount" class="count-ok">—</p>
+        </article>
+        <article>
+          <h2>Buiten tolerantie</h2>
+          <p id="outsideCount" class="count-bad">—</p>
+        </article>
+      </section>
+      </div>
+      <p id="extraCounts" class="extra"></p>
+      <p id="status" class="status" role="status"></p>
+
+      <div class="panel-board">
+      <div class="stack">
+      <details class="panel" id="panelFolders" open>
+        <summary><span class="panel-name">Mappen</span><span id="foldersSummary" class="panel-value">nog geen map</span></summary>
+        <label class="field">Bronmap
+          <span class="row">
+            <input id="sourcePath" type="text" spellcheck="false" placeholder="/pad/naar/frames">
+            <button type="button" id="browseSource">Kies</button>
+          </span>
+        </label>
+        <label class="field">Bestemmingsmap
+          <span class="row">
+            <input id="destPath" type="text" spellcheck="false" placeholder="/pad/naar/fout-gepositioneerd">
+            <button type="button" id="browseDest">Kies</button>
+          </span>
+        </label>
+        <label class="check">
+          <input id="fixedFolder" type="checkbox">
+          Vaste map voor verwijderde frames
+        </label>
+        <button type="button" id="openFolder" class="secondary">Map openen</button>
+      </details>
+
+      <details class="panel" id="panelLines" open>
+        <summary><span class="panel-name">Lijnen</span><span id="linesSummary" class="panel-value">lijn nog niet gezet</span></summary>
+        <label class="field">Referentielijn (px)
+          <input id="lineY" type="number" min="0" value="0" disabled>
+        </label>
+        <label class="field">Bovenrand (px)
+          <span class="row">
+            <input id="topLineY" type="number" min="0" value="" disabled>
+            <button type="button" id="placeTop" class="secondary" disabled>Plaatsen</button>
+          </span>
+        </label>
+        <p class="hint">De referentielijn blijft staan als je door de frames bladert. De bovenrand is alleen nodig wanneer je geen perforatiegebied gebruikt.</p>
+      </details>
+
+      <details class="panel" id="panelMeasure">
+        <summary><span class="panel-name">Meting</span><span id="measureSummary" class="panel-value">8 px · gevoeligheid 50</span></summary>
+        <label class="field">Pixelafwijking (px)
+          <input id="tolerance" type="number" min="0" max="4000" value="8">
+        </label>
+        <p id="cutoff" class="cutoff">Wegfilteren boven 8 px. De gouden band rond de lijn is diezelfde afwijking.</p>
+        <label class="field">Gevoeligheid
+          <input id="sensitivity" type="range" min="0" max="100" value="50">
+          <span class="scale"><span>Weinig contrast</span><span id="sensitivityValue">50</span><span>Hoog contrast</span></span>
+        </label>
+        <p id="referenceLabel" class="reference">Referentieframe: nog niet gekozen.</p>
+        <p class="hint">Zonder perforatiegebied gaat een sprong groter dan de pixelafwijking weg. Gevoeligheid geldt alleen voor de beeldmeting, niet voor het vak.</p>
+        <button type="button" id="useReference" class="tone-green" disabled>Gebruik dit frame als referentie</button>
+      </details>
+      <p class="hint">Terugzetten haalt de frames uit de bestemmingsmap terug naar de bronmap en verwijdert het rapport. Daarna kan dezelfde map opnieuw starten.</p>
+      <p class="hint">De gouden band tekent de pixelafwijking rond de referentielijn. Een framelijn daarbinnen blijft. Daarbuiten gaat het frame weg. Weinig contrast zoekt een zwak kenmerk, hoog contrast eist een scherpe lijn.</p>
+      <div class="progress" id="progressWrap" hidden>
+        <div id="progressBar"></div>
+      </div>
+      <p id="progressText" class="meta"></p>
+      <section class="shift-panel" aria-label="Verplaatst">
+        <h3>Verplaatst</h3>
+        <ul id="movedList" class="moved"></ul>
+      </section>
+      <p class="hint"><button type="button" id="demo" class="link">Probeer met een voorbeeldreeks</button></p>
+      </div>
+      <div class="stack">
+      <details class="panel" id="panelPerforations" open>
+        <summary><span class="panel-name">Perforaties</span><span id="perforationsSummary" class="panel-value">donker · geen vak</span></summary>
+        <p class="hint">De perforaties zijn de eerste meting. Een gat telt alleen wanneer de openingen samen schuiven. Met een vak beslist dat vak: een gat daarbinnen blijft, een gat daarbuiten gaat weg.</p>
+        <fieldset class="modes" id="perforationModes">
+          <legend>Achtergrond bij de perforaties</legend>
+          <div class="mode-row" role="radiogroup" aria-label="Achtergrond bij de perforaties">
+            <button type="button" data-mode="donker" aria-pressed="true">Donker</button>
+            <button type="button" data-mode="grijs" aria-pressed="false">Grijs</button>
+            <button type="button" data-mode="transparant" aria-pressed="false">Transparant</button>
+          </div>
+        </fieldset>
+        <p id="modeHint" class="hint">Zwarte film. De gaten zijn helder in een donkere rand.</p>
+        <fieldset class="region-box">
+          <legend>Perforatiegebied</legend>
+          <p class="hint">Teken op een goed frame het vak waarin de perforatie moet blijven. De breedte kiest de strook, de hoogte de plaats. Maak het vak zo groot als de afwijking die nog mag.</p>
+          <div class="quad">
+            <label>Links
+              <input id="regionLeft" type="number" min="0" step="1">
+            </label>
+            <label>Rechts
+              <input id="regionRight" type="number" min="0" step="1">
+            </label>
+            <label>Boven
+              <input id="regionTop" type="number" min="0" step="1">
+            </label>
+            <label>Onder
+              <input id="regionBottom" type="number" min="0" step="1">
+            </label>
+          </div>
+          <div class="actions">
+            <button type="button" id="drawRegion" class="tone-green">Gebied tekenen</button>
+            <button type="button" id="clearRegion" class="tone-red">Wissen</button>
+          </div>
+          <label class="field">Naam van dit vak
+            <input id="presetName" type="text" maxlength="80" spellcheck="false" placeholder="Leeg gebruikt de pixelwaarden">
+          </label>
+          <label class="field">Bewaard vak
+            <span class="row">
+              <select id="presetPicker">
+                <option value="">Nog geen presets</option>
+              </select>
+              <button type="button" id="loadPresetButton" class="tone-green">Laden</button>
+            </span>
+          </label>
+          <div class="actions">
+            <button type="button" id="savePreset" class="tone-red">Preset bewaren</button>
+            <button type="button" id="newPreset" class="tone-green">Nieuwe</button>
+          </div>
+          <ul id="presetList" class="ranges"></ul>
+        </fieldset>
+      </details>
+      <details class="panel" id="panelRanges">
+        <summary><span class="panel-name">Ranges</span><span id="rangesSummary" class="panel-value">geen</span></summary>
+        <p class="hint">Bewaar een stuk van de rol, bijvoorbeeld frame 100 tot 200, met de instellingen die nu gekozen zijn. Vink daarna de ranges aan en voer ze samen uit.</p>
+        <div class="split">
+          <label>Van frame
+            <input id="rangeFrom" type="number" min="1" step="1" value="1">
+          </label>
+          <label>Tot frame
+            <input id="rangeTo" type="number" min="1" step="1" value="1">
+          </label>
+        </div>
+        <div class="actions">
+          <button type="button" id="saveRange" class="secondary">Range toevoegen</button>
+          <button type="button" id="newRange" class="tone-green">Nieuwe</button>
+        </div>
+        <ul id="rangeList" class="ranges"></ul>
+        <button type="button" id="runBatch" disabled>Batch uitvoeren</button>
+      </details>
+      </div>
+      </div>
+
+      <div class="controls-dock">
+      <label class="check">
+        <input id="doMove" type="checkbox" checked>
+        Frames boven de pixelafwijking verplaatsen
+      </label>
+
+      <div class="dock-bar">
+      <div class="actions">
+        <button type="button" id="scan" disabled>Detecteer en verplaats</button>
+        <button type="button" id="cancel" class="secondary" hidden>Stoppen</button>
+        <button type="button" id="restore" class="tone-red">Terugzetten</button>
+      </div>
+      <label class="field">Voorvoegsel
+        <span class="row">
+          <input id="renamePrefix" type="text" maxlength="40" spellcheck="false" value="Frame">
+          <button type="button" id="renameFrames" class="secondary">Hernoemen</button>
+        </span>
+      </label>
+      </div>
+      <p class="hint">Hernoemt alleen de frames die in de bronmap blijven, nadat je de goede frames hebt teruggezet. Dit gebeurt niet vanzelf.</p>
+      </div>
+    </aside>
+  </main>
+
+  <div id="modal" class="modal" hidden>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="browseTitle">
+      <h2 id="browseTitle">Frames-map kiezen</h2>
+      <p id="driveLabel" class="meta">Schijf</p>
+      <div id="driveRow" class="drives"></div>
+      <label id="projectSaveName" class="field" hidden>Projectnaam
+        <input id="projectSaveInput" type="text" maxlength="80" spellcheck="false" placeholder="Naam van dit project">
+      </label>
+      <p id="browsePath" class="path"></p>
+      <p id="browseCount" class="meta"></p>
+      <div class="browse-actions">
+        <button type="button" id="browseUp" class="secondary">Omhoog</button>
+        <button type="button" id="browseUse">Deze map gebruiken</button>
+        <button type="button" id="browseClose" class="tone-orange">Sluiten</button>
+      </div>
+      <ul id="browseList" class="browse"></ul>
+    </div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
