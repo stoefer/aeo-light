@@ -221,8 +221,10 @@ function settingsPayload() {
   };
 }
 
+const SD_PREVIEW = 720;
+const STAGE_CHROME = 24;
+const PREFERRED_CONTROLS = 680;
 const MIN_CONTROLS = 400;
-const MIN_PREVIEW = 320;
 const SPLIT_WIDTH = 14;
 
 function workspaceWidth() {
@@ -232,15 +234,17 @@ function workspaceWidth() {
 }
 
 function clampControls(width, inner) {
-  const maxControls = Math.max(MIN_CONTROLS, inner - MIN_PREVIEW - SPLIT_WIDTH);
-  return Math.round(Math.min(maxControls, Math.max(MIN_CONTROLS, width)));
+  const roomForSd = inner - (SD_PREVIEW + STAGE_CHROME) - SPLIT_WIDTH;
+  const maxControls = roomForSd >= 280 ? roomForSd : Math.max(280, inner - 280 - SPLIT_WIDTH);
+  const minControls = Math.min(MIN_CONTROLS, maxControls);
+  return Math.round(Math.min(maxControls, Math.max(minControls, width)));
 }
 
 function applyControlsWidth(width) {
   const main = document.querySelector("main");
   const controls = document.querySelector(".controls");
   main.style.gridTemplateColumns = `minmax(0, 1fr) ${SPLIT_WIDTH}px ${Math.round(width)}px`;
-  controls.classList.toggle("roomy", width >= 760);
+  controls.classList.toggle("roomy", width >= 560);
 }
 
 function fitImage() {
@@ -276,19 +280,11 @@ function fitLayout() {
   }
   const inner = workspaceWidth();
   let controlsWidth = state.panelRatio == null
-    ? MIN_CONTROLS
+    ? PREFERRED_CONTROLS
     : inner * state.panelRatio;
   controlsWidth = clampControls(controlsWidth, inner);
   applyControlsWidth(controlsWidth);
   fitImage();
-  if (state.panelRatio == null && !frame.hidden && frame.offsetWidth) {
-    const slack = viewer.clientWidth - frame.offsetWidth;
-    if (slack > 12) {
-      controlsWidth = clampControls(controlsWidth + slack, inner);
-      applyControlsWidth(controlsWidth);
-      fitImage();
-    }
-  }
   placeGuides();
 }
 

@@ -1,8 +1,8 @@
 # Framepositie
 
-Testrelease **0.1.29**. Onafhankelijk programma om fout gepositioneerde filmframes uit een map te halen. Het gebruikt geen AEO-Light.
+Testrelease **0.1.30**. Onafhankelijk programma om fout gepositioneerde filmframes uit een map te halen. Het gebruikt geen AEO-Light.
 
-De preview vult de vrije hoogte naast het bedieningspaneel. Het beeld past zich aan die ruimte aan, zonder vaste maten. Sleep de scheidingslijn om de verdeling te veranderen. Een dubbelklik past het beeld opnieuw aan de beschikbare ruimte aan. Het paneel blijft breed genoeg voor de knoppen. Blijft er naast het beeld ruimte over, dan wordt het paneel breder zodat de opties op het scherm blijven.
+De preview vult de vrije hoogte en blijft minstens SD, 720 px breed. De bediening staat in smallere kolommen, zodat knoppen en invoervelden niet uitrekken en de volledige knoptekst blijft staan. Op een HD-scherm past daardoor bijna alles zonder te scrollen. Sleep de scheidingslijn om de verdeling te veranderen. Een dubbelklik zet de compacte breedte terug. De preview gaat daarbij niet onder SD.
 
 Je zet een horizontale lijn op de preview van een goed frame. Die lijn is de referentie, bijvoorbeeld op de framelijn. Per frame wordt gekeken hoe ver datzelfde beeldkenmerk verschoof. Een afwijking tot en met de tolerantie blijft liggen. Alles daarbuiten gaat naar een andere map.
 

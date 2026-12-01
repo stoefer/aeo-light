@@ -9,7 +9,7 @@
 <body>
   <header class="top">
     <div>
-      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.29</span></p>
+      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.30</span></p>
       <h1>Framepositie</h1>
     </div>
     <p class="lede">Zet de lijn eenmaal op een goed frame. Die pixelrij blijft staan en is de referentie voor de hele map, of voor een bewaarde range. Een frame dat verder springt dan de pixelafwijking gaat weg.</p>
@@ -49,10 +49,11 @@
       <p id="frameVerdict" class="verdict"></p>
     </section>
 
-    <div id="split" class="split-handle" role="separator" aria-orientation="vertical" aria-label="Previewgrootte" title="Sleep om de preview te veranderen. Dubbelklik past het beeld opnieuw aan de ruimte aan." tabindex="0"></div>
+    <div id="split" class="split-handle" role="separator" aria-orientation="vertical" aria-label="Previewgrootte" title="Sleep om de verdeling te veranderen. De preview blijft minstens SD. Dubbelklik zet de compacte breedte terug." tabindex="0"></div>
 
     <aside class="controls">
       <div class="controls-scroll">
+      <div class="overview">
       <section class="project" aria-label="Project">
         <p id="projectLabel" class="project-label">Geen project</p>
         <label class="field">Projectnaam
@@ -84,9 +85,12 @@
           <p id="outsideCount" class="count-bad">—</p>
         </article>
       </section>
+      </div>
       <p id="extraCounts" class="extra"></p>
       <p id="status" class="status" role="status"></p>
 
+      <div class="panel-board">
+      <div class="stack">
       <details class="panel" id="panelFolders" open>
         <summary><span class="panel-name">Mappen</span><span id="foldersSummary" class="panel-value">nog geen map</span></summary>
         <label class="field">Bronmap
@@ -122,6 +126,31 @@
         <p class="hint">De referentielijn blijft staan als je door de frames bladert. De bovenrand is alleen nodig wanneer je geen perforatiegebied gebruikt.</p>
       </details>
 
+      <details class="panel" id="panelMeasure">
+        <summary><span class="panel-name">Meting</span><span id="measureSummary" class="panel-value">8 px · gevoeligheid 50</span></summary>
+        <label class="field">Pixelafwijking (px)
+          <input id="tolerance" type="number" min="0" max="4000" value="8">
+        </label>
+        <p id="cutoff" class="cutoff">Wegfilteren boven 8 px. De gouden band rond de lijn is diezelfde afwijking.</p>
+        <label class="field">Gevoeligheid
+          <input id="sensitivity" type="range" min="0" max="100" value="50">
+          <span class="scale"><span>Weinig contrast</span><span id="sensitivityValue">50</span><span>Hoog contrast</span></span>
+        </label>
+        <p id="referenceLabel" class="reference">Referentieframe: nog niet gekozen.</p>
+        <p class="hint">Zonder perforatiegebied gaat een sprong groter dan de pixelafwijking weg. Gevoeligheid geldt alleen voor de beeldmeting, niet voor het vak.</p>
+        <button type="button" id="useReference" class="secondary" disabled>Gebruik dit frame als referentie</button>
+      </details>
+      <p class="hint">Terugzetten haalt de frames uit de bestemmingsmap terug naar de bronmap en verwijdert het rapport. Daarna kan dezelfde map opnieuw starten.</p>
+      <p class="hint">De gouden band tekent de pixelafwijking rond de referentielijn. Een framelijn daarbinnen blijft. Daarbuiten gaat het frame weg. Weinig contrast zoekt een zwak kenmerk, hoog contrast eist een scherpe lijn.</p>
+      <div class="progress" id="progressWrap" hidden>
+        <div id="progressBar"></div>
+      </div>
+      <p id="progressText" class="meta"></p>
+      <h3>Verplaatst</h3>
+      <ul id="movedList" class="moved"></ul>
+      <p class="hint"><button type="button" id="demo" class="link">Probeer met een voorbeeldreeks</button></p>
+      </div>
+      <div class="stack">
       <details class="panel" id="panelPerforations" open>
         <summary><span class="panel-name">Perforaties</span><span id="perforationsSummary" class="panel-value">donker · geen vak</span></summary>
         <p class="hint">De perforaties zijn de eerste meting. Een gat telt alleen wanneer de openingen samen schuiven. Met een vak beslist dat vak: een gat daarbinnen blijft, een gat daarbuiten gaat weg.</p>
@@ -137,15 +166,13 @@
         <fieldset class="region-box">
           <legend>Perforatiegebied</legend>
           <p class="hint">Teken op een goed frame het vak waarin de perforatie moet blijven. De breedte kiest de strook, de hoogte de plaats. Maak het vak zo groot als de afwijking die nog mag.</p>
-          <div class="split">
+          <div class="quad">
             <label>Links
               <input id="regionLeft" type="number" min="0" step="1">
             </label>
             <label>Rechts
               <input id="regionRight" type="number" min="0" step="1">
             </label>
-          </div>
-          <div class="split">
             <label>Boven
               <input id="regionTop" type="number" min="0" step="1">
             </label>
@@ -175,22 +202,6 @@
           <ul id="presetList" class="ranges"></ul>
         </fieldset>
       </details>
-
-      <details class="panel" id="panelMeasure">
-        <summary><span class="panel-name">Meting</span><span id="measureSummary" class="panel-value">8 px · gevoeligheid 50</span></summary>
-        <label class="field">Pixelafwijking (px)
-          <input id="tolerance" type="number" min="0" max="4000" value="8">
-        </label>
-        <p id="cutoff" class="cutoff">Wegfilteren boven 8 px. De gouden band rond de lijn is diezelfde afwijking.</p>
-        <label class="field">Gevoeligheid
-          <input id="sensitivity" type="range" min="0" max="100" value="50">
-          <span class="scale"><span>Weinig contrast</span><span id="sensitivityValue">50</span><span>Hoog contrast</span></span>
-        </label>
-        <p id="referenceLabel" class="reference">Referentieframe: nog niet gekozen.</p>
-        <p class="hint">Zonder perforatiegebied gaat een sprong groter dan de pixelafwijking weg. Gevoeligheid geldt alleen voor de beeldmeting, niet voor het vak.</p>
-        <button type="button" id="useReference" class="secondary" disabled>Gebruik dit frame als referentie</button>
-      </details>
-
       <details class="panel" id="panelRanges">
         <summary><span class="panel-name">Ranges</span><span id="rangesSummary" class="panel-value">geen</span></summary>
         <p class="hint">Bewaar een stuk van de rol, bijvoorbeeld frame 100 tot 200, met de instellingen die nu gekozen zijn. Vink daarna de ranges aan en voer ze samen uit.</p>
@@ -209,15 +220,7 @@
         <ul id="rangeList" class="ranges"></ul>
         <button type="button" id="runBatch" disabled>Batch uitvoeren</button>
       </details>
-      <p class="hint">Terugzetten haalt de frames uit de bestemmingsmap terug naar de bronmap en verwijdert het rapport. Daarna kan dezelfde map opnieuw starten.</p>
-      <p class="hint">De gouden band tekent de pixelafwijking rond de referentielijn. Een framelijn daarbinnen blijft. Daarbuiten gaat het frame weg. Weinig contrast zoekt een zwak kenmerk, hoog contrast eist een scherpe lijn.</p>
-      <div class="progress" id="progressWrap" hidden>
-        <div id="progressBar"></div>
       </div>
-      <p id="progressText" class="meta"></p>
-      <h3>Verplaatst</h3>
-      <ul id="movedList" class="moved"></ul>
-      <p class="hint"><button type="button" id="demo" class="link">Probeer met een voorbeeldreeks</button></p>
       </div>
 
       <div class="controls-dock">
@@ -226,11 +229,10 @@
         Frames boven de pixelafwijking verplaatsen
       </label>
 
+      <div class="dock-bar">
       <div class="actions">
         <button type="button" id="scan" disabled>Detecteer en verplaats</button>
         <button type="button" id="cancel" class="secondary" hidden>Stoppen</button>
-      </div>
-      <div class="actions">
         <button type="button" id="restore" class="tone-red">Terugzetten</button>
       </div>
       <label class="field">Voorvoegsel
@@ -239,6 +241,7 @@
           <button type="button" id="renameFrames" class="secondary">Hernoemen</button>
         </span>
       </label>
+      </div>
       <p class="hint">Hernoemt alleen de frames die in de bronmap blijven, nadat je de goede frames hebt teruggezet. Dit gebeurt niet vanzelf.</p>
       </div>
     </aside>

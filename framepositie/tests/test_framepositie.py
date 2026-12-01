@@ -910,6 +910,7 @@ class ServerTests(unittest.TestCase):
         self.assertIn('id="drawRegion" class="tone-green"', html)
         self.assertIn('class="panel-name"', html)
         self.assertIn('aria-label="Previewgrootte"', html)
+        self.assertIn('class="panel-board"', html)
         with urllib.request.urlopen(self.base + "/app.css", timeout=5) as style:
             css = style.read().decode("utf-8")
         self.assertIn("button.tone-red", css)
@@ -920,6 +921,7 @@ class ServerTests(unittest.TestCase):
         self.assertIn("button.tone-cyan", css)
         with urllib.request.urlopen(self.base + "/app.js", timeout=5) as script:
             script_text = script.read().decode("utf-8")
+        self.assertIn("SD_PREVIEW = 720", script_text)
         self.assertIn('textContent = "Wissen"', script_text)
         self.assertNotIn('textContent = "Weg"', script_text)
         self.assertIn("justify-content: flex-start", css)
