@@ -217,6 +217,7 @@ function settingsPayload() {
     projectPath: state.projectPath || "",
     projectName: projectNameInput.value.trim(),
     panelRatio: state.panelRatio,
+    renamePrefix: document.querySelector("#renamePrefix").value.trim() || "Frame",
   };
 }
 
@@ -352,6 +353,9 @@ async function applyStoredSettings(data) {
   state.projectName = typeof data.projectName === "string" ? data.projectName : "";
   state.panelRatio = typeof data.panelRatio === "number" ? data.panelRatio : null;
   projectNameInput.value = state.projectName;
+  document.querySelector("#renamePrefix").value = typeof data.renamePrefix === "string" && data.renamePrefix.trim()
+    ? data.renamePrefix
+    : "Frame";
   refreshProjectLabel();
   state.projectDirty = false;
   state.applying = false;
@@ -744,6 +748,7 @@ async function pollJob() {
 function finishRun() {
   scanButton.disabled = state.frames.length === 0;
   restoreButton.disabled = false;
+  document.querySelector("#renameFrames").disabled = false;
   cancelButton.hidden = true;
   document.querySelector("#openFolder").disabled = false;
   updateBatchButton();
@@ -774,6 +779,7 @@ async function startScan(skipConfirm) {
   }
   scanButton.disabled = true;
   restoreButton.disabled = true;
+  document.querySelector("#renameFrames").disabled = true;
   cancelButton.hidden = false;
   document.querySelector("#openFolder").disabled = true;
   progressWrap.hidden = false;
@@ -837,6 +843,45 @@ async function restoreFrames() {
     setStatus(`${data.restored} frames teruggezet.${blocked}${report}`);
   } finally {
     restoreButton.disabled = false;
+  }
+}
+
+async function renameFrames() {
+  const source = sourcePath.value.trim();
+  if (!source) {
+    setStatus("Kies eerst de bronmap.", true);
+    return;
+  }
+  const prefix = document.querySelector("#renamePrefix").value.trim() || "Frame";
+  const agreed = window.confirm(
+    `De frames die in de bronmap blijven, worden hernoemd naar ${prefix} en opnieuw genummerd.\n\n${source}\n\nFrames in de bestemmingsmap houden hun oude naam. Dit gebeurt niet vanzelf en kan niet ongedaan worden gemaakt.`
+  );
+  if (!agreed) return;
+  const button = document.querySelector("#renameFrames");
+  button.disabled = true;
+  setStatus("Frames hernoemen…");
+  try {
+    const data = await api("/api/rename", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        source,
+        prefix,
+        referenceName: state.referenceName,
+      }),
+    });
+    const pairs = new Map((data.names || []).map((item) => [item.from, item.to]));
+    if (pairs.has(state.referenceName)) state.referenceName = pairs.get(state.referenceName);
+    for (const range of state.ranges) {
+      if (pairs.has(range.referenceName)) range.referenceName = pairs.get(range.referenceName);
+    }
+    await openFolder(source, true);
+    saveSettings();
+    setStatus(data.renamed
+      ? `${data.renamed} frames hernoemd naar ${data.prefix}.`
+      : "De frames hadden die namen al.");
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -1213,6 +1258,8 @@ cancelButton.addEventListener("click", async () => {
   setStatus("Stoppen na het huidige frame…");
 });
 restoreButton.addEventListener("click", () => restoreFrames().catch((error) => setStatus(error.message, true)));
+document.querySelector("#renameFrames").addEventListener("click", () => renameFrames().catch((error) => setStatus(error.message, true)));
+document.querySelector("#renamePrefix").addEventListener("change", scheduleSave);
 document.querySelector("#demo").addEventListener("click", () => loadDemo(false).catch((error) => setStatus(error.message, true)));
 
 const rangeFrom = document.querySelector("#rangeFrom");
@@ -1373,6 +1420,7 @@ async function runBatch(skipConfirm) {
   }
   scanButton.disabled = true;
   restoreButton.disabled = true;
+  document.querySelector("#renameFrames").disabled = true;
   runBatchButton.disabled = true;
   cancelButton.hidden = false;
   document.querySelector("#openFolder").disabled = true;

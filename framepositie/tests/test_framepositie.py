@@ -30,7 +30,7 @@ from framepositie_core.detect import (
     resolve_shift,
 )
 from framepositie_core.images import load_profile
-from framepositie_core.scan import ScanError, list_frames, restore_moved, run_batch, run_scan
+from framepositie_core.scan import ScanError, clean_prefix, list_frames, rename_frames, restore_moved, run_batch, run_scan
 from framepositie_core.server import make_server, reset_state
 
 
@@ -682,6 +682,43 @@ class ImageScanTests(unittest.TestCase):
         self.assertFalse((destination / "framepositie-rapport.txt").exists())
         self.assertEqual(len(list_frames(folder)), 12)
 
+    def test_rename_renumbers_the_source_and_leaves_removed_frames(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="framepositie-naam-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        for name in ("IMG0010.png", "IMG0002.png"):
+            Image.new("L", (8, 8), 20).save(folder / name)
+        (folder / "notitie.txt").write_text("blijft", encoding="utf-8")
+        removed = folder / "uit"
+        removed.mkdir()
+        Image.new("L", (8, 8), 20).save(removed / "IMG0003.png")
+        summary = rename_frames(folder, "Frame")
+        self.assertEqual(summary.renamed, 2)
+        self.assertEqual(summary.prefix, "Frame")
+        self.assertEqual(
+            summary.names,
+            [("IMG0002.png", "Frame0001.png"), ("IMG0010.png", "Frame0002.png")],
+        )
+        self.assertTrue((folder / "Frame0001.png").is_file())
+        self.assertTrue((folder / "Frame0002.png").is_file())
+        self.assertFalse((folder / "IMG0002.png").exists())
+        self.assertEqual((folder / "notitie.txt").read_text(encoding="utf-8"), "blijft")
+        self.assertTrue((removed / "IMG0003.png").is_file())
+        again = rename_frames(folder, "")
+        self.assertEqual(again.renamed, 0)
+        self.assertEqual(again.prefix, "Frame")
+
+    def test_rename_can_use_a_name_that_is_already_in_the_folder(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="framepositie-wissel-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        Image.new("L", (8, 8), 20).save(folder / "Frame0001.png")
+        Image.new("L", (8, 8), 30).save(folder / "extra.png")
+        summary = rename_frames(folder, "Rol-")
+        self.assertEqual(summary.renamed, 2)
+        self.assertEqual([item[1] for item in summary.names], ["Rol-0001.png", "Rol-0002.png"])
+        self.assertEqual(len(list_frames(folder)), 2)
+        with self.assertRaises(ScanError):
+            clean_prefix("Frame/1")
+
     def test_dry_run_does_not_move_files(self) -> None:
         demo = create_demo()
         folder = Path(str(demo["folder"]))
@@ -867,6 +904,9 @@ class ServerTests(unittest.TestCase):
         self.assertIn('id="projectNew" class="tone-green"', html)
         self.assertIn('id="projectClose" class="tone-orange"', html)
         self.assertIn('id="restore" class="tone-red"', html)
+        self.assertIn('id="renameFrames"', html)
+        self.assertIn('id="renamePrefix"', html)
+        self.assertIn('value="Frame"', html)
         self.assertIn('id="drawRegion" class="tone-green"', html)
         self.assertIn('class="panel-name"', html)
         self.assertIn('aria-label="Previewgrootte"', html)

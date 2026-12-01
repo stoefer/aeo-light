@@ -771,6 +771,103 @@ def _find_reference(frames: Sequence[Path], reference_name: str) -> Path:
     )
 
 
+def clean_prefix(value: object, default: str = "Frame") -> str:
+    """A file-name prefix. An empty value uses the default."""
+    if value is None or value == "":
+        return default
+    if not isinstance(value, str):
+        raise ScanError("Het voorvoegsel is ongeldig.")
+    prefix = value.strip()
+    if not prefix:
+        return default
+    if len(prefix) > 40:
+        raise ScanError("Het voorvoegsel is te lang.")
+    if prefix.endswith(".") or prefix.endswith(" "):
+        raise ScanError("Het voorvoegsel mag niet op een punt of spatie eindigen.")
+    forbidden = set('<>:"/\\|?*')
+    if any(ord(char) < 32 or char in forbidden for char in prefix):
+        raise ScanError("Het voorvoegsel mag geen tekens bevatten die in een bestandsnaam niet mogen.")
+    return prefix
+
+
+def rename_frames(folder: Path, prefix: str = "Frame") -> "RenameSummary":
+    """Renumber the frames that remain in the source folder.
+
+    This is a separate step. Scanning and restoring never call it, because
+    frames that were moved by mistake still have to come back first. The
+    order stays the current order. Each file keeps its own extension.
+    """
+    source = folder.expanduser().resolve()
+    if not source.is_dir():
+        raise ScanError(f"Bronmap bestaat niet: {folder}")
+    stem = clean_prefix(prefix)
+    frames = list_frames(source)
+    if not frames:
+        raise ScanError("Er staan geen frames in de bronmap.")
+    width = max(4, len(str(len(frames))))
+    plan = [
+        (path, f"{stem}{index:0{width}d}{path.suffix}")
+        for index, path in enumerate(frames, start=1)
+    ]
+    names = [(path.name, target) for path, target in plan]
+    if all(old == new for old, new in names):
+        return RenameSummary(renamed=0, prefix=stem, names=names)
+    seen: set[str] = set()
+    for _path, target in plan:
+        key = target.casefold()
+        if key in seen:
+            raise ScanError(f"{target} zou twee keer voorkomen.")
+        seen.add(key)
+    owned = {path.name.casefold() for path, _target in plan}
+    for _path, target in plan:
+        existing = source / target
+        if existing.exists() and existing.name.casefold() not in owned:
+            raise ScanError(f"{target} bestaat al en hoort niet bij deze reeks.")
+    token = f".framepositie-rename-{os.getpid()}"
+    originals: list[tuple[Path, Path]] = []
+    finished: list[tuple[Path, Path]] = []
+    try:
+        temps: list[tuple[Path, str]] = []
+        for index, (path, target) in enumerate(plan):
+            temporary = source / f"{token}-{index}.framepositie-tmp"
+            _rename_file(path, temporary)
+            originals.append((temporary, path))
+            temps.append((temporary, target))
+        for temporary, target in temps:
+            final = source / target
+            _rename_file(temporary, final)
+            finished.append((final, temporary))
+    except OSError as error:
+        for current, previous in reversed(finished):
+            if current.exists() and not previous.exists():
+                try:
+                    _rename_file(current, previous)
+                except OSError:
+                    pass
+        for current, previous in reversed(originals):
+            if current.exists() and not previous.exists():
+                try:
+                    _rename_file(current, previous)
+                except OSError:
+                    pass
+        raise ScanError(f"Hernoemen mislukt: {error}") from error
+    return RenameSummary(renamed=len(names), prefix=stem, names=names)
+
+
+def _rename_file(source: Path, target: Path) -> None:
+    try:
+        os.rename(source, target)
+    except OSError:
+        shutil.move(str(source), str(target))
+
+
+@dataclass
+class RenameSummary:
+    renamed: int
+    prefix: str
+    names: list[tuple[str, str]] = field(default_factory=list)
+
+
 def _unique_destination(directory: Path, name: str) -> Path:
     candidate = directory / name
     if not candidate.exists():

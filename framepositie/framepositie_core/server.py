@@ -14,7 +14,7 @@ from framepositie_core import __version__
 from framepositie_core.demo import create_demo
 from framepositie_core.detect import PERFORATION_PRESETS, normalize_perforation_mode
 from framepositie_core.images import preview_image
-from framepositie_core.scan import ScanError, list_frames, restore_moved, run_batch, run_scan
+from framepositie_core.scan import ScanError, clean_prefix, list_frames, rename_frames, restore_moved, run_batch, run_scan
 
 import io
 
@@ -50,6 +50,7 @@ def default_settings() -> dict[str, object]:
         "projectPath": "",
         "projectName": "",
         "panelRatio": None,
+        "renamePrefix": "Frame",
     }
 
 
@@ -255,6 +256,10 @@ def _interpret_settings(data: object) -> dict[str, object]:
     if isinstance(project_name, str) and "\x00" not in project_name and len(project_name) <= 80:
         settings["projectName"] = " ".join(project_name.split())
     settings["panelRatio"] = clean_panel_ratio(data.get("panelRatio"))
+    try:
+        settings["renamePrefix"] = clean_prefix(data.get("renamePrefix", "Frame"))
+    except ScanError:
+        settings["renamePrefix"] = "Frame"
     return settings
 
 
@@ -451,6 +456,8 @@ def update_settings(body: dict[str, object]) -> dict[str, object]:
             if cleaned is None:
                 raise ValueError("Previewverdeling is ongeldig.")
             settings["panelRatio"] = cleaned
+    if "renamePrefix" in body:
+        settings["renamePrefix"] = clean_prefix(body.get("renamePrefix"))
     _write_json(settings_path(), settings)
     settings["presets"] = preset_payload()
     return settings
@@ -607,6 +614,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._cancel()
             elif parsed.path == "/api/restore":
                 self._restore(body)
+            elif parsed.path == "/api/rename":
+                self._rename(body)
             elif parsed.path == "/api/settings":
                 self._send_json(200, update_settings(body))
             elif parsed.path == "/api/project/save":
@@ -739,6 +748,36 @@ class Handler(BaseHTTPRequestHandler):
                 "reportRemoved": summary.report_removed,
                 "names": summary.names,
                 "frames": _folder_payload(folder, frames)["frames"] if frames else [],
+                "count": len(frames),
+            },
+        )
+
+    def _rename(self, body: dict[str, object]) -> None:
+        with _lock:
+            if _job["running"]:
+                self._send_json(409, {"error": "Er loopt al een controle."})
+                return
+            reference = ""
+        source = Path(str(body.get("source", "")).strip())
+        if not str(source):
+            raise ScanError("Kies eerst de bronmap.")
+        summary = rename_frames(source, str(body.get("prefix", "Frame")))
+        folder = source.expanduser().resolve()
+        frames = list_frames(folder)
+        mapping = {old: new for old, new in summary.names}
+        requested = body.get("referenceName")
+        if isinstance(requested, str):
+            reference = mapping.get(requested, requested)
+        with _lock:
+            if _state.get("folder") == folder:
+                _state["frames"] = frames
+        self._send_json(
+            200,
+            {
+                "renamed": summary.renamed,
+                "prefix": summary.prefix,
+                "names": [{"from": old, "to": new} for old, new in summary.names],
+                "referenceName": reference,
                 "count": len(frames),
             },
         )
