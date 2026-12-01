@@ -130,11 +130,13 @@ function currentFrame() {
 }
 
 function updateReferenceLabel() {
+  const button = document.querySelector("#useReference");
+  const here = Boolean(currentFrame() && state.referenceName && currentFrame().name === state.referenceName);
+  button.className = here ? "tone-red" : "tone-green";
   if (!state.referenceName) {
     referenceLabel.textContent = "Referentieframe: nog niet gekozen.";
     return;
   }
-  const here = currentFrame() && currentFrame().name === state.referenceName;
   referenceLabel.textContent = here
     ? `Referentieframe: ${state.referenceName} (dit beeld)`
     : `Referentieframe: ${state.referenceName}`;

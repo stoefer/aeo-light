@@ -3,6 +3,7 @@
   --bg: #14120f;
   --panel: #221e19;
   --panel-2: #2b261f;
+  --subpanel: #322c25;
   --ink: #f6f1e7;
   --muted: #b7ad9e;
   --line: #f0c56a;
@@ -387,8 +388,28 @@ input[type="range"] {
   text-align: left;
 }
 .check { display: flex; }
-.project { text-align: left; }
+.project, details.panel, .shift-panel {
+  background: var(--subpanel);
+  border: 1px solid #4a4238;
+  border-left: 3px solid var(--panel-accent, var(--line));
+  border-radius: 12px;
+  margin-top: 8px;
+  padding: 6px 8px 8px;
+}
+.project { --panel-accent: #f0c56a; text-align: left; }
+#panelFolders { --panel-accent: #3ec6d6; }
+#panelLines { --panel-accent: #8eb7d6; }
+#panelMeasure { --panel-accent: #e7b15a; }
+#panelPerforations { --panel-accent: #7dcea0; }
+#panelRanges { --panel-accent: #c9a0e8; }
+.shift-panel { --panel-accent: #e08a72; }
 .project-label { margin: 0; font-weight: 650; text-align: left; }
+.project > .panel-heading,
+.shift-panel h3 {
+  color: var(--panel-accent);
+  font-size: 15px;
+  font-weight: 700;
+}
 .project .meta { margin: 8px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-actions {
   display: grid;
@@ -398,7 +419,6 @@ input[type="range"] {
   margin-top: 8px;
 }
 .project-actions button { width: auto; }
-details.panel { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 4px; }
 details.panel summary {
   display: flex;
   justify-content: flex-start;
@@ -411,9 +431,9 @@ details.panel summary {
   text-align: left;
 }
 details.panel summary::-webkit-details-marker { display: none; }
-details.panel summary::before { content: "▸"; color: var(--muted); flex: 0 0 auto; }
+details.panel summary::before { content: "▸"; color: var(--panel-accent, var(--line)); flex: 0 0 auto; }
 details.panel[open] summary::before { content: "▾"; }
-.panel-name { flex: 0 0 auto; text-align: left; }
+.panel-name { flex: 0 0 auto; text-align: left; color: var(--panel-accent, var(--line)); font-size: 15px; }
 .panel-value {
   margin-left: auto;
   font-weight: 500;
@@ -551,7 +571,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--focus); out
 
 #runBatch { width: auto; margin-top: 8px; }
 
-h3 { margin: 18px 0 0; font-size: 14px; }
+h3 { margin: 0; font-size: 15px; }
 
 .modal {
   position: fixed;

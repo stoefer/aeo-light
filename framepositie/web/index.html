@@ -9,7 +9,7 @@
 <body>
   <header class="top">
     <div>
-      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.33</span></p>
+      <p class="eyebrow">Filmframes · testrelease <span id="version">0.1.34</span></p>
       <h1>Framepositie</h1>
     </div>
     <p class="lede">Zet de lijn eenmaal op een goed frame. Die pixelrij blijft staan en is de referentie voor de hele map, of voor een bewaarde range. Een frame dat verder springt dan de pixelafwijking gaat weg.</p>
@@ -62,7 +62,7 @@
       <div class="overview">
       <section class="project" aria-label="Project">
         <p id="projectLabel" class="project-label">Geen project</p>
-        <label class="field">Projectnaam
+        <label class="field panel-heading">Projectnaam
           <input id="projectName" type="text" maxlength="80" spellcheck="false" placeholder="Naam van dit project">
         </label>
         <p id="projectFile" class="meta">Nog niet bewaard</p>
@@ -144,7 +144,7 @@
         </label>
         <p id="referenceLabel" class="reference">Referentieframe: nog niet gekozen.</p>
         <p class="hint">Zonder perforatiegebied gaat een sprong groter dan de pixelafwijking weg. Gevoeligheid geldt alleen voor de beeldmeting, niet voor het vak.</p>
-        <button type="button" id="useReference" class="secondary" disabled>Gebruik dit frame als referentie</button>
+        <button type="button" id="useReference" class="tone-green" disabled>Gebruik dit frame als referentie</button>
       </details>
       <p class="hint">Terugzetten haalt de frames uit de bestemmingsmap terug naar de bronmap en verwijdert het rapport. Daarna kan dezelfde map opnieuw starten.</p>
       <p class="hint">De gouden band tekent de pixelafwijking rond de referentielijn. Een framelijn daarbinnen blijft. Daarbuiten gaat het frame weg. Weinig contrast zoekt een zwak kenmerk, hoog contrast eist een scherpe lijn.</p>
@@ -152,8 +152,10 @@
         <div id="progressBar"></div>
       </div>
       <p id="progressText" class="meta"></p>
-      <h3>Verplaatst</h3>
-      <ul id="movedList" class="moved"></ul>
+      <section class="shift-panel" aria-label="Verplaatst">
+        <h3>Verplaatst</h3>
+        <ul id="movedList" class="moved"></ul>
+      </section>
       <p class="hint"><button type="button" id="demo" class="link">Probeer met een voorbeeldreeks</button></p>
       </div>
       <div class="stack">
