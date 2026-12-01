@@ -69,6 +69,7 @@ button {
 }
 
 button:disabled { opacity: 0.45; cursor: not-allowed; }
+button.secondary { background: transparent; color: var(--ink); border: 1px solid var(--border); }
 button.tone-red { background: #b42318; color: #fff7f5; }
 button.tone-green { background: #2f7d46; color: #f4fff6; }
 

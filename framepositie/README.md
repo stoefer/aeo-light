@@ -1,8 +1,10 @@
 # Framepositie
 
-Testrelease **0.1.32**. Onafhankelijk programma om fout gepositioneerde filmframes uit een map te halen. Het gebruikt geen AEO-Light.
+Testrelease **0.1.33**. Onafhankelijk programma om fout gepositioneerde filmframes uit een map te halen. Het gebruikt geen AEO-Light.
 
 **Overzicht** opent een apart venster. Daarin staan de juiste frames en de foute frames als thumbnails. De breedte begint bij 64 px en loopt tot 512 px; de hoogte volgt de beeldverhouding. Een selectie kan naar de andere map. Sluit de browser een thumbnail vroegtijdig, dan blijft de server stil verder werken.
+
+**Logbestanden** opent een tekstviewer. Die toont `.txt`- en `.log`-bestanden uit de map met juiste frames en uit de map met foute frames, waaronder `framepositie-rapport.txt`. Een zoekveld filtert de regels.
 
 De preview vult de vrije hoogte en blijft minstens SD, 720 px breed. De bediening staat in smallere kolommen, zodat knoppen en invoervelden niet uitrekken en de volledige knoptekst blijft staan. Op een HD-scherm past daardoor bijna alles zonder te scrollen. Sleep de scheidingslijn om de verdeling te veranderen. Een dubbelklik zet de compacte breedte terug. De preview gaat daarbij niet onder SD.
 

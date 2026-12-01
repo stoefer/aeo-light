@@ -16,6 +16,7 @@ from framepositie_core.demo import create_demo
 from framepositie_core.detect import PERFORATION_PRESETS, normalize_perforation_mode
 from framepositie_core.images import FRAME_EXTENSIONS, frame_thumbnail, preview_image
 from framepositie_core.scan import (
+    REPORT_NAME,
     ScanError,
     clean_prefix,
     list_frames,
@@ -605,6 +606,12 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/api/thumb":
             self._thumb(parse_qs(parsed.query))
             return
+        if parsed.path == "/api/logs":
+            self._logs(parse_qs(parsed.query))
+            return
+        if parsed.path == "/api/text":
+            self._text(parse_qs(parsed.query))
+            return
         if parsed.path == "/api/job":
             self._send_json(200, _job_payload(include_details=True))
             return
@@ -803,6 +810,40 @@ class Handler(BaseHTTPRequestHandler):
                 while len(_thumbnails) > _THUMBNAIL_CACHE:
                     _thumbnails.popitem(last=False)
         self._send_bytes(200, cached, "image/jpeg", {"Cache-Control": "private, max-age=3600"})
+
+    def _logs(self, query: dict[str, list[str]]) -> None:
+        folders = []
+        for key in ("source", "destination"):
+            raw = query.get(key, [""])[0].strip()
+            if not raw:
+                folders.append({"role": key, "path": "", "files": []})
+                continue
+            folder = Path(raw).expanduser()
+            files = _text_files(folder) if folder.is_dir() else []
+            folders.append({
+                "role": key,
+                "path": str(folder.resolve()) if folder.is_dir() else str(folder),
+                "files": files,
+            })
+        self._send_json(200, {"folders": folders})
+
+    def _text(self, query: dict[str, list[str]]) -> None:
+        try:
+            path = _text_in_folder(query.get("path", [""])[0], query.get("name", [""])[0])
+        except ScanError as error:
+            self._send_json(400, {"error": str(error)})
+            return
+        try:
+            data = path.read_bytes()
+        except OSError as error:
+            self._send_json(400, {"error": str(error)})
+            return
+        truncated = len(data) > _TEXT_LIMIT
+        text = data[:_TEXT_LIMIT].decode("utf-8", errors="replace")
+        self._send_json(
+            200,
+            {"name": path.name, "text": text, "truncated": truncated, "size": len(data)},
+        )
 
     def _transfer(self, body: dict[str, object]) -> None:
         with _lock:
@@ -1111,10 +1152,11 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
 
 
-def _frame_in_folder(folder_value: str, name: str) -> Path:
-    raw = str(folder_value).strip()
-    if not raw:
-        raise ScanError("Kies eerst een map.")
+_TEXT_EXTENSIONS = {".txt", ".log"}
+_TEXT_LIMIT = 1_500_000
+
+
+def _safe_file_name(name: str) -> None:
     if (
         not isinstance(name, str)
         or not name
@@ -1122,7 +1164,53 @@ def _frame_in_folder(folder_value: str, name: str) -> Path:
         or "/" in name
         or "\\" in name
     ):
-        raise ScanError("Een framenaam is ongeldig.")
+        raise ScanError("Een bestandsnaam is ongeldig.")
+
+
+def _text_files(folder: Path) -> list[dict[str, object]]:
+    found: list[dict[str, object]] = []
+    try:
+        entries = list(folder.iterdir())
+    except OSError:
+        return found
+    for entry in entries:
+        if entry.name.startswith(".") or not entry.is_file():
+            continue
+        if entry.suffix.lower() not in _TEXT_EXTENSIONS:
+            continue
+        try:
+            stat = entry.stat()
+        except OSError:
+            continue
+        found.append({"name": entry.name, "size": stat.st_size})
+    found.sort(key=lambda item: (item["name"] != REPORT_NAME, str(item["name"]).casefold()))
+    return found
+
+
+def _text_in_folder(folder_value: str, name: str) -> Path:
+    raw = str(folder_value).strip()
+    if not raw:
+        raise ScanError("Kies eerst een map.")
+    _safe_file_name(name)
+    folder = Path(raw).expanduser().resolve()
+    if not folder.is_dir():
+        raise ScanError(f"Geen map: {folder}")
+    path = (folder / name).resolve()
+    if path.parent != folder or path.suffix.lower() not in _TEXT_EXTENSIONS:
+        raise ScanError("Dat logbestand staat niet in deze map.")
+    if not path.is_file():
+        raise ScanError(f"Bestand bestaat niet: {name}")
+    return path
+
+
+def _frame_in_folder(folder_value: str, name: str) -> Path:
+    raw = str(folder_value).strip()
+    if not raw:
+        raise ScanError("Kies eerst een map.")
+    try:
+        _safe_file_name(name)
+    except ScanError:
+        raise ScanError("Een framenaam is ongeldig.") from None
     folder = Path(raw).expanduser().resolve()
     if not folder.is_dir():
         raise ScanError(f"Geen map: {folder}")

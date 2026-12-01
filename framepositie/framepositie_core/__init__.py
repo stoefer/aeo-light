@@ -1,3 +1,3 @@
 """Framepositie: onafhankelijke controle van verticale framepositie."""
 
-__version__ = "0.1.32"
+__version__ = "0.1.33"

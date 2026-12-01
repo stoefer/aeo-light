@@ -325,7 +325,7 @@ input[type="range"] {
   margin-top: 6px;
 }
 
-#openOverview { margin-top: 8px; }
+.stage-tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
 .stage-nav .meta, .stage-nav .verdict { text-align: center; width: 100%; }
 
 .cutoff {

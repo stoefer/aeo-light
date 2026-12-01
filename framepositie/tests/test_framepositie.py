@@ -946,6 +946,8 @@ class ServerTests(unittest.TestCase):
         self.assertIn('class="stage-nav"', html)
         self.assertIn('id="openOverview"', html)
         self.assertIn(">Overzicht<", html)
+        self.assertIn('id="openLog"', html)
+        self.assertIn(">Logbestanden<", html)
         with urllib.request.urlopen(self.base + "/app.css", timeout=5) as style:
             css = style.read().decode("utf-8")
         self.assertIn("button.tone-red", css)
@@ -1174,6 +1176,29 @@ class ServerTests(unittest.TestCase):
         moved = self._post("/api/transfer", {"from": str(folder), "to": str(other), "names": ["breed.png"]})
         self.assertEqual(moved["count"], 1)
         self.assertTrue((other / "breed.png").is_file())
+
+    def test_log_viewer_reads_a_text_file_and_refuses_another_type(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="framepositie-log-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        (folder / "framepositie-rapport.txt").write_text("Verplaatste frames: 2\nmove\tIMG0002.JPG\t80\n", encoding="utf-8")
+        (folder / "notitie.log").write_text("een logregel", encoding="utf-8")
+        Image.new("L", (4, 4), 1).save(folder / "plaatje.png")
+        query = urllib.parse.urlencode({"source": str(folder), "destination": str(folder / "ontbreekt")})
+        with urllib.request.urlopen(self.base + "/api/logs?" + query, timeout=5) as response:
+            listed = json.loads(response.read().decode("utf-8"))
+        names = [item["name"] for item in listed["folders"][0]["files"]]
+        self.assertEqual(names, ["framepositie-rapport.txt", "notitie.log"])
+        self.assertEqual(listed["folders"][1]["files"], [])
+        text_query = urllib.parse.urlencode({"path": str(folder), "name": "notitie.log"})
+        with urllib.request.urlopen(self.base + "/api/text?" + text_query, timeout=5) as response:
+            body = json.loads(response.read().decode("utf-8"))
+        self.assertEqual(body["text"], "een logregel")
+        self.assertFalse(body["truncated"])
+        with self.assertRaises(urllib.error.HTTPError):
+            urllib.request.urlopen(
+                self.base + "/api/text?" + urllib.parse.urlencode({"path": str(folder), "name": "plaatje.png"}),
+                timeout=5,
+            )
 
     def test_a_closed_thumbnail_connection_stays_quiet(self) -> None:
         class Closed(Handler):

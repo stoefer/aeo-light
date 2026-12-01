@@ -1257,17 +1257,23 @@ restoreButton.addEventListener("click", () => restoreFrames().catch((error) => s
 document.querySelector("#renameFrames").addEventListener("click", () => renameFrames().catch((error) => setStatus(error.message, true)));
 document.querySelector("#renamePrefix").addEventListener("change", scheduleSave);
 document.querySelector("#demo").addEventListener("click", () => loadDemo(false).catch((error) => setStatus(error.message, true)));
-document.querySelector("#openOverview").addEventListener("click", () => {
+function openToolWindow(page, windowName) {
   const source = sourcePath.value.trim();
   if (!source) {
     setStatus("Kies eerst de map met juiste frames.", true);
     return;
   }
   const destination = destPath.value.trim() || defaultDestination(source);
-  const url = `/overzicht.html?source=${encodeURIComponent(source)}&destination=${encodeURIComponent(destination)}`;
-  const opened = window.open(url, "framepositie-overzicht", "popup,width=1280,height=860");
-  if (!opened) setStatus("De browser blokkeerde het overzichtsvenster.", true);
+  const url = `/${page}?source=${encodeURIComponent(source)}&destination=${encodeURIComponent(destination)}`;
+  const opened = window.open(url, windowName, "popup,width=1280,height=860");
+  if (!opened) setStatus("De browser blokkeerde het venster.", true);
   else setStatus("");
+}
+document.querySelector("#openOverview").addEventListener("click", () => {
+  openToolWindow("overzicht.html", "framepositie-overzicht");
+});
+document.querySelector("#openLog").addEventListener("click", () => {
+  openToolWindow("log.html", "framepositie-log");
 });
 window.addEventListener("message", (event) => {
   if (event.origin !== window.location.origin) return;

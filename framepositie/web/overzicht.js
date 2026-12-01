@@ -180,6 +180,11 @@ thumbSize.addEventListener("input", () => {
   document.querySelectorAll(".grid").forEach(observe);
 });
 
+document.querySelector("#openLog").addEventListener("click", () => {
+  const url = `/log.html?source=${encodeURIComponent(folders.kept)}&destination=${encodeURIComponent(folders.rejected)}`;
+  const opened = window.open(url, "framepositie-log", "popup,width=1280,height=860");
+  if (!opened) setStatus("De browser blokkeerde het logvenster.", true);
+});
 document.querySelector("#toRejected").addEventListener("click", () => move("kept", "rejected"));
 document.querySelector("#toKept").addEventListener("click", () => move("rejected", "kept"));
 sizeLabel();

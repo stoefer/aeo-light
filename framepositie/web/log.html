@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Framepositie — logbestanden</title>
+  <link rel="stylesheet" href="log.css">
+</head>
+<body>
+  <header class="bar">
+    <div>
+      <p class="eyebrow">Tekst</p>
+      <h1>Logbestanden</h1>
+    </div>
+    <label class="find">Zoek
+      <input id="query" type="search" spellcheck="false" placeholder="frame, px, fout…">
+    </label>
+    <button type="button" id="reload" class="secondary">Vernieuwen</button>
+  </header>
+  <p id="status" class="status" role="status"></p>
+  <main>
+    <aside id="fileList" class="files" aria-label="Bestanden"></aside>
+    <section class="reader" aria-label="Inhoud">
+      <p id="fileMeta" class="meta">Kies een logbestand.</p>
+      <pre id="fileText"></pre>
+    </section>
+  </main>
+  <script src="log.js"></script>
+</body>
+</html>
