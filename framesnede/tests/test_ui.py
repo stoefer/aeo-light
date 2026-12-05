@@ -1,0 +1,84 @@
+"""Bediening: lijnen volgen de perforatie en een map wordt uitgesneden."""
+
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from framesnede.server import reset_state, serve
+from framesnede.synthetic import DEMO_SHIFTS
+
+pytest.importorskip("playwright")
+
+
+def test_lines_stay_locked_while_browsing_and_the_folder_is_cut(tmp_path: Path):
+    from playwright.sync_api import sync_playwright
+
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    output = tmp_path / "uitsnede"
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                executable_path="/usr/bin/google-chrome",
+                headless=True,
+                args=["--no-sandbox", "--disable-dev-shm-usage"],
+            )
+            page = browser.new_page(viewport={"width": 1440, "height": 900})
+            page.goto(base)
+            page.locator("#loadDemo").click()
+            page.get_by_text("Perforatie gevonden").wait_for()
+            page.locator("#overlay line[data-line='left']").wait_for(state="attached")
+
+            first = page.evaluate("() => window.__framesnede.state()")
+            assert first["perforation"]["side"] == "left"
+            assert first["offsets"]["right"] > first["offsets"]["left"]
+            left_before = page.locator("#overlay line[data-line='left']").get_attribute("x1")
+
+            page.locator("#offLeft").fill(str(first["offsets"]["left"] + 15))
+            page.locator("#offLeft").blur()
+            moved = page.evaluate("() => window.__framesnede.state()")
+            assert moved["offsets"]["left"] == first["offsets"]["left"] + 15
+            assert moved["offsets"]["right"] == first["offsets"]["right"]
+            left_after = page.locator("#overlay line[data-line='left']").get_attribute("x1")
+            assert float(left_after) > float(left_before)
+
+            page.screenshot(path="/tmp/framesnede-scan.png")
+            page.get_by_role("button", name="Volgende").click()
+            page.wait_for_function("() => window.__framesnede.state().index === 1")
+            second = page.evaluate("() => window.__framesnede.state()")
+            assert second["offsets"] == moved["offsets"]
+            assert second["perforation"]["anchor_x"] - moved["perforation"]["anchor_x"] == DEMO_SHIFTS[1][0]
+            assert second["perforation"]["anchor_y"] - moved["perforation"]["anchor_y"] == DEMO_SHIFTS[1][1]
+
+            page.get_by_role("button", name="Uitsnede").click()
+            page.wait_for_function(
+                "() => window.__framesnede.state().mode === 'crop' "
+                "&& document.getElementById('world').style.clipPath.includes('inset')"
+            )
+            page.screenshot(path="/tmp/framesnede-crop.png")
+
+            page.locator("#outputPath").fill(str(output))
+            page.get_by_role("button", name="Verwerk de map").click()
+            page.locator("#status").get_by_text("frames uitgesneden").wait_for(timeout=20000)
+            page.screenshot(path="/tmp/framesnede-done.png")
+            browser.close()
+
+        saved = [
+            np.asarray(Image.open(output / f"frame_{index:04d}.png"))
+            for index in range(1, len(DEMO_SHIFTS) + 1)
+        ]
+        # Stof op de scan zit stil; het kader zelf houdt dezelfde maat.
+        assert {image.shape for image in saved} == {saved[0].shape}
+        assert saved[0].shape[1] == (first["offsets"]["right"] - (first["offsets"]["left"] + 15))
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()

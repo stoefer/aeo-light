@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FrameSnede</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="sprocket" aria-hidden="true"></span>
+      <div>
+        <h1>FrameSnede</h1>
+        <p>16mm uitsnijden op de perforatie</p>
+      </div>
+    </div>
+    <p id="frameMeta" class="meta">Geen map geopend</p>
+  </header>
+
+  <main>
+    <section class="viewer">
+      <div class="toolbar">
+        <div class="segment" role="group" aria-label="Weergave">
+          <button type="button" id="viewScan" class="active">Scan</button>
+          <button type="button" id="viewCrop">Uitsnede</button>
+        </div>
+        <span class="spacer"></span>
+        <button type="button" id="zoomOut" title="Kleiner">−</button>
+        <button type="button" id="zoomFit">Passend</button>
+        <button type="button" id="zoomOne">1:1</button>
+        <button type="button" id="zoomIn" title="Groter">+</button>
+        <span id="zoomLabel">100%</span>
+      </div>
+
+      <div id="stage" tabindex="0" data-testid="stage">
+        <div id="world" hidden>
+          <img id="frame" alt="Scan van het filmframe">
+          <svg id="overlay"></svg>
+        </div>
+        <div id="empty" class="empty">
+          <p>Kies een map met scans. Zet daarna de vier lijnen op het kader.</p>
+          <button type="button" id="emptyDemo">Probeer de voorbeeldframes</button>
+        </div>
+      </div>
+
+      <div class="transport">
+        <button type="button" id="prev">Vorige</button>
+        <input id="scrub" type="range" min="0" max="0" value="0" aria-label="Frame">
+        <button type="button" id="next">Volgende</button>
+        <span id="frameLabel">Geen frames</span>
+      </div>
+    </section>
+
+    <aside>
+      <p id="status" class="status" role="status"></p>
+
+      <section>
+        <h2><span>1</span> Bronmap</h2>
+        <div class="path-row">
+          <input id="inputPath" type="text" spellcheck="false" placeholder="/pad/naar/scans" aria-label="Bronmap">
+          <button type="button" id="browseInput">Kies</button>
+        </div>
+        <button type="button" id="openInput" class="secondary">Open map</button>
+        <button type="button" id="loadDemo" class="ghost">Voorbeeldframes</button>
+      </section>
+
+      <section>
+        <h2><span>2</span> Perforatie</h2>
+        <p id="perfSummary" class="summary">Nog niet gemeten.</p>
+        <p id="anchorText" class="hint"></p>
+        <label class="field">Kant
+          <select id="side">
+            <option value="auto">Automatisch, daarna vastzetten</option>
+            <option value="left">Links</option>
+            <option value="right">Rechts</option>
+            <option value="top">Boven</option>
+            <option value="bottom">Onder</option>
+          </select>
+        </label>
+        <label class="field">Zoekzone in de rand <b id="bandLabel">36%</b>
+          <input id="band" type="range" min="12" max="48" value="36">
+        </label>
+        <button type="button" id="relock" class="ghost">Zoek de kant opnieuw</button>
+      </section>
+
+      <section>
+        <h2><span>3</span> Uitsnedelijnen</h2>
+        <p class="hint">Sleep de twee verticale en de twee horizontale lijnen. De getallen zijn de afstand tot de ankerhoek van de perforatie. Die afstand blijft voor elk volgend frame gelijk.</p>
+        <div class="offsets">
+          <div class="offset" data-line="left">
+            <label for="offLeft">Verticale lijn links</label>
+            <div class="spin">
+              <button type="button" data-nudge="left" data-step="-1" aria-label="Linkse lijn een pixel naar links">−</button>
+              <input id="offLeft" type="number" step="1">
+              <button type="button" data-nudge="left" data-step="1" aria-label="Linkse lijn een pixel naar rechts">+</button>
+            </div>
+          </div>
+          <div class="offset" data-line="right">
+            <label for="offRight">Verticale lijn rechts</label>
+            <div class="spin">
+              <button type="button" data-nudge="right" data-step="-1" aria-label="Rechtse lijn een pixel naar links">−</button>
+              <input id="offRight" type="number" step="1">
+              <button type="button" data-nudge="right" data-step="1" aria-label="Rechtse lijn een pixel naar rechts">+</button>
+            </div>
+          </div>
+          <div class="offset" data-line="top">
+            <label for="offTop">Horizontale lijn boven</label>
+            <div class="spin">
+              <button type="button" data-nudge="top" data-step="-1" aria-label="Bovenste lijn een pixel omhoog">−</button>
+              <input id="offTop" type="number" step="1">
+              <button type="button" data-nudge="top" data-step="1" aria-label="Bovenste lijn een pixel omlaag">+</button>
+            </div>
+          </div>
+          <div class="offset" data-line="bottom">
+            <label for="offBottom">Horizontale lijn onder</label>
+            <div class="spin">
+              <button type="button" data-nudge="bottom" data-step="-1" aria-label="Onderste lijn een pixel omhoog">−</button>
+              <input id="offBottom" type="number" step="1">
+              <button type="button" data-nudge="bottom" data-step="1" aria-label="Onderste lijn een pixel omlaag">+</button>
+            </div>
+          </div>
+        </div>
+        <p id="cropSize" class="crop-size">Nog geen kader</p>
+        <p class="hint">Positief is rechts of omlaag vanaf de ankerhoek. Pijltjes verplaatsen de gekozen lijn met 1 px, Shift met 10.</p>
+        <button type="button" id="resetLines" class="secondary">Zet lijnen op het standaard filmkader</button>
+      </section>
+
+      <section>
+        <h2><span>4</span> Hele map</h2>
+        <div class="path-row">
+          <input id="outputPath" type="text" spellcheck="false" placeholder="/pad/naar/uitsnede" aria-label="Doelmap">
+          <button type="button" id="browseOutput">Kies</button>
+        </div>
+        <p class="hint">De uitgesneden frames komen hierin, met dezelfde bestandsnaam. De bronmap blijft onaangeroerd. Een nieuwe map wordt aangemaakt.</p>
+        <button type="button" id="process" data-testid="process" disabled>Verwerk de map</button>
+        <button type="button" id="cancel" class="ghost" hidden>Stoppen</button>
+        <div class="progress" id="progressWrap" hidden>
+          <div id="progressBar"></div>
+        </div>
+        <p id="progressText" class="hint"></p>
+        <ul id="failures"></ul>
+      </section>
+
+      <p class="footnote">Dit model gebruikt een lichte perforatie in een donkere rand. Andere kleuren en transparante randen zijn een volgende stap.</p>
+    </aside>
+  </main>
+
+  <div id="modal" class="modal" hidden>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <h2 id="modalTitle">Map kiezen</h2>
+      <form id="jumpForm" class="path-row">
+        <input id="jumpPath" type="text" spellcheck="false" aria-label="Pad">
+        <button type="submit">Ga</button>
+      </form>
+      <p id="browseMeta" class="hint"></p>
+      <div id="dirList"></div>
+      <div class="dialog-actions">
+        <button type="button" id="useDir">Gebruik deze map</button>
+        <button type="button" id="closeModal" class="ghost">Sluiten</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

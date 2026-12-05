@@ -1,0 +1,802 @@
+const state = {
+  inputDir: "",
+  frames: [],
+  index: 0,
+  info: null,
+  offsets: null,
+  sideChoice: "auto",
+  lockedSide: null,
+  band: 0.36,
+  mode: "scan",
+  referenceSize: null,
+  selected: "left",
+  token: 0,
+  drag: null,
+  view: { zoom: 1, panX: 0, panY: 0, scale: 1 },
+  browse: { purpose: "input", path: "", images: 0 },
+  polling: false,
+};
+
+const el = (id) => document.getElementById(id);
+const stage = el("stage");
+const world = el("world");
+const frame = el("frame");
+const overlay = el("overlay");
+
+function init() {
+  el("openInput").addEventListener("click", () => openFolder(el("inputPath").value));
+  el("inputPath").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") openFolder(el("inputPath").value);
+  });
+  el("browseInput").addEventListener("click", () => openModal("input"));
+  el("browseOutput").addEventListener("click", () => openModal("output"));
+  el("loadDemo").addEventListener("click", loadDemo);
+  el("emptyDemo").addEventListener("click", loadDemo);
+  el("prev").addEventListener("click", () => step(-1));
+  el("next").addEventListener("click", () => step(1));
+  el("scrub").addEventListener("input", () => loadFrame(Number(el("scrub").value)));
+  el("side").addEventListener("change", onSideChange);
+  el("band").addEventListener("input", onBand);
+  el("relock").addEventListener("click", () => {
+    state.sideChoice = "auto";
+    state.lockedSide = null;
+    el("side").value = "auto";
+    loadFrame(state.index);
+  });
+  el("resetLines").addEventListener("click", resetLines);
+  for (const input of [el("offLeft"), el("offRight"), el("offTop"), el("offBottom")]) {
+    input.addEventListener("change", commitFields);
+  }
+  for (const button of document.querySelectorAll("[data-nudge]")) {
+    button.addEventListener("click", () => {
+      nudge(button.dataset.nudge, Number(button.dataset.step));
+    });
+  }
+  for (const row of document.querySelectorAll(".offset")) {
+    row.addEventListener("click", (event) => {
+      if (event.target.closest("button, input")) return;
+      state.selected = row.dataset.line;
+      markSelected();
+      draw();
+      stage.focus();
+    });
+  }
+  el("viewScan").addEventListener("click", () => setMode("scan"));
+  el("viewCrop").addEventListener("click", () => setMode("crop"));
+  el("zoomOut").addEventListener("click", () => zoomBy(1 / 1.2));
+  el("zoomIn").addEventListener("click", () => zoomBy(1.2));
+  el("zoomFit").addEventListener("click", () => {
+    state.view.zoom = 1;
+    state.view.panX = 0;
+    state.view.panY = 0;
+    layout();
+  });
+  el("zoomOne").addEventListener("click", zoomOneToOne);
+  el("process").addEventListener("click", startProcess);
+  el("cancel").addEventListener("click", () => post("/api/cancel", {}));
+  el("closeModal").addEventListener("click", closeModal);
+  el("useDir").addEventListener("click", useDirectory);
+  el("jumpForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    browse(el("jumpPath").value);
+  });
+  el("modal").addEventListener("click", (event) => {
+    if (event.target === el("modal")) closeModal();
+  });
+
+  stage.addEventListener("pointerdown", onPointerDown);
+  stage.addEventListener("pointermove", onPointerMove);
+  stage.addEventListener("pointerup", onPointerUp);
+  stage.addEventListener("pointercancel", onPointerUp);
+  stage.addEventListener("wheel", onWheel, { passive: false });
+  stage.addEventListener("keydown", onKeyDown);
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeModal();
+  });
+  new ResizeObserver(() => {
+    if (state.info) layout();
+  }).observe(stage);
+
+  window.__framesnede = {
+    state: () => ({
+      offsets: state.offsets ? { ...state.offsets } : null,
+      index: state.index,
+      lockedSide: state.lockedSide,
+      sideChoice: state.sideChoice,
+      perforation: state.info && state.info.perforation,
+      width: state.info && state.info.width,
+      height: state.info && state.info.height,
+      mode: state.mode,
+      inputDir: state.inputDir,
+    }),
+  };
+}
+
+async function loadDemo() {
+  setStatus("Voorbeeldframes maken…");
+  try {
+    const opened = await post("/api/demo", {});
+    applyOpened(opened);
+  } catch (error) {
+    setStatus(error.message, true);
+  }
+}
+
+async function openFolder(path) {
+  setStatus("Map openen…");
+  try {
+    const opened = await post("/api/open", { path });
+    applyOpened(opened);
+  } catch (error) {
+    setStatus(error.message, true);
+  }
+}
+
+function applyOpened(opened) {
+  state.inputDir = opened.path;
+  state.frames = opened.frames;
+  state.index = 0;
+  state.info = null;
+  state.offsets = null;
+  state.lockedSide = null;
+  state.sideChoice = "auto";
+  state.referenceSize = null;
+  state.mode = "scan";
+  state.view = { zoom: 1, panX: 0, panY: 0, scale: 1 };
+  el("side").value = "auto";
+  el("inputPath").value = opened.path;
+  world.hidden = true;
+  el("empty").hidden = false;
+  el("viewScan").classList.add("active");
+  el("viewCrop").classList.remove("active");
+  el("scrub").max = String(Math.max(0, opened.count - 1));
+  el("scrub").value = "0";
+  closeModal();
+  setStatus("");
+  loadFrame(0);
+}
+
+async function loadFrame(index) {
+  if (!state.frames.length) return;
+  index = Math.max(0, Math.min(state.frames.length - 1, index));
+  const request = ++state.token;
+  state.drag = null;
+  el("perfSummary").textContent = "Perforatie meten…";
+  try {
+    const info = await getJson(
+      `/api/frame?index=${index}&side=${encodeURIComponent(requestSide())}&band=${state.band}`
+    );
+    if (request !== state.token) return;
+    state.index = index;
+    state.info = info;
+    if (info.perforation && state.sideChoice === "auto" && !state.lockedSide) {
+      state.lockedSide = info.perforation.side;
+    }
+    if (info.perforation && info.suggestion && !state.offsets) {
+      state.offsets = offsetsFromBox(info.suggestion, info.perforation);
+      state.referenceSize = { width: info.width, height: info.height };
+    }
+    el("scrub").value = String(index);
+    paintChrome();
+    await showImage(info.preview_url, request);
+  } catch (error) {
+    if (request !== state.token) return;
+    setStatus(error.message, true);
+  }
+}
+
+function showImage(url, request) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done || request !== state.token) return;
+      done = true;
+      world.hidden = false;
+      el("empty").hidden = true;
+      layout();
+      resolve();
+    };
+    frame.onload = finish;
+    frame.onerror = () => {
+      if (request !== state.token) return;
+      setStatus("Het voorbeeldbeeld kon niet geladen worden.", true);
+      resolve();
+    };
+    frame.src = url;
+    if (frame.complete && frame.naturalWidth) finish();
+  });
+}
+
+function requestSide() {
+  if (state.sideChoice !== "auto") return state.sideChoice;
+  if (state.lockedSide) return state.lockedSide;
+  return "auto";
+}
+
+function onSideChange() {
+  state.sideChoice = el("side").value;
+  state.lockedSide = state.sideChoice === "auto" ? null : state.sideChoice;
+  state.offsets = null;
+  loadFrame(state.index);
+}
+
+function onBand() {
+  state.band = Number(el("band").value) / 100;
+  el("bandLabel").textContent = `${el("band").value}%`;
+  loadFrame(state.index);
+}
+
+function step(delta) {
+  loadFrame(state.index + delta);
+}
+
+function resetLines() {
+  const info = state.info;
+  if (!info || !info.perforation || !info.suggestion) {
+    setStatus("Er is geen perforatie om het kader op te zetten.", true);
+    return;
+  }
+  state.offsets = offsetsFromBox(info.suggestion, info.perforation);
+  if (!state.referenceSize) {
+    state.referenceSize = { width: info.width, height: info.height };
+  }
+  setStatus("");
+  paintChrome();
+  if (state.mode === "crop") layout();
+  else draw();
+}
+
+function offsetsFromBox(box, perforation) {
+  return {
+    left: box.left - perforation.anchor_x,
+    right: box.right - perforation.anchor_x,
+    top: box.top - perforation.anchor_y,
+    bottom: box.bottom - perforation.anchor_y,
+  };
+}
+
+function commitFields() {
+  const next = {
+    left: Math.round(Number(el("offLeft").value)),
+    right: Math.round(Number(el("offRight").value)),
+    top: Math.round(Number(el("offTop").value)),
+    bottom: Math.round(Number(el("offBottom").value)),
+  };
+  if (Object.values(next).some((value) => !Number.isFinite(value))) {
+    paintChrome();
+    return;
+  }
+  if (next.right - next.left < 8 || next.bottom - next.top < 8) {
+    setStatus("De uitsnede is te klein.", true);
+    paintChrome();
+    return;
+  }
+  state.offsets = next;
+  setStatus("");
+  paintChrome();
+  if (state.mode === "crop") layout();
+  else draw();
+}
+
+function nudge(line, stepPx) {
+  if (!state.offsets) return;
+  state.selected = line;
+  const next = { ...state.offsets, [line]: state.offsets[line] + stepPx };
+  if (next.right - next.left < 8 || next.bottom - next.top < 8) return;
+  state.offsets = next;
+  paintChrome();
+  draw();
+  stage.focus();
+}
+
+function setMode(mode) {
+  if (mode === "crop" && !state.offsets) return;
+  state.mode = mode;
+  state.view.zoom = 1;
+  state.view.panX = 0;
+  state.view.panY = 0;
+  el("viewScan").classList.toggle("active", mode === "scan");
+  el("viewCrop").classList.toggle("active", mode === "crop");
+  layout();
+}
+
+function paintChrome() {
+  const info = state.info;
+  const count = state.frames.length;
+  el("frameLabel").textContent = count
+    ? `${state.index + 1} / ${count}`
+    : "Geen frames";
+  el("frameMeta").textContent = info
+    ? `${info.name} · ${info.width}×${info.height}`
+    : state.inputDir || "Geen map geopend";
+  if (!info) {
+    el("perfSummary").textContent = "Nog niet gemeten.";
+    el("anchorText").textContent = "";
+  } else if (!info.perforation) {
+    el("perfSummary").textContent = info.message;
+    el("anchorText").textContent = "";
+  } else {
+    const perf = info.perforation;
+    const locked = state.lockedSide ? ` Vastgezet op ${sideLabel(state.lockedSide)}.` : "";
+    el("perfSummary").textContent =
+      `${info.message} ${perf.width}×${perf.height} px, zekerheid ${Math.round(perf.confidence * 100)}%.${locked}`;
+    el("anchorText").textContent = info.anchor_text || "";
+  }
+  const sizeWarning =
+    info &&
+    state.referenceSize &&
+    (info.width !== state.referenceSize.width || info.height !== state.referenceSize.height);
+  if (sizeWarning) {
+    setStatus("Dit frame heeft een andere afmeting dan het referentiekader. Het wordt bij de verwerking overgeslagen.", true);
+  }
+  syncFields();
+  markSelected();
+  const ready = Boolean(state.offsets && state.inputDir);
+  el("process").disabled = !ready;
+  el("resetLines").disabled = !(info && info.perforation && info.suggestion);
+}
+
+function syncFields() {
+  const offsets = state.offsets;
+  for (const [id, key] of [
+    ["offLeft", "left"],
+    ["offRight", "right"],
+    ["offTop", "top"],
+    ["offBottom", "bottom"],
+  ]) {
+    const input = el(id);
+    if (document.activeElement === input) continue;
+    input.value = offsets ? String(offsets[key]) : "";
+    input.disabled = !offsets;
+  }
+  el("cropSize").textContent = offsets
+    ? `Uitsnede ${offsets.right - offsets.left} × ${offsets.bottom - offsets.top} px. Die maat blijft gelijk.`
+    : "Nog geen kader";
+}
+
+function markSelected() {
+  for (const row of document.querySelectorAll(".offset")) {
+    row.classList.toggle("selected", row.dataset.line === state.selected);
+  }
+}
+
+function sideLabel(side) {
+  return { left: "links", right: "rechts", top: "boven", bottom: "onder" }[side] || side;
+}
+
+function layout() {
+  if (!state.info) return;
+  const geo = geometry();
+  state.view.scale = geo.scale;
+  world.style.width = `${state.info.preview_width}px`;
+  world.style.height = `${state.info.preview_height}px`;
+  world.style.transform = `translate(${geo.left}px, ${geo.top}px) scale(${geo.scale})`;
+  if (state.mode === "crop" && state.offsets && state.info.perforation) {
+    const crop = cropOnPreview();
+    const previewWidth = state.info.preview_width;
+    const previewHeight = state.info.preview_height;
+    const top = Math.max(0, crop.y);
+    const left = Math.max(0, crop.x);
+    const right = Math.max(0, previewWidth - (crop.x + crop.width));
+    const bottom = Math.max(0, previewHeight - (crop.y + crop.height));
+    world.style.clipPath = `inset(${top}px ${right}px ${bottom}px ${left}px)`;
+  } else {
+    world.style.clipPath = "none";
+  }
+  el("zoomLabel").textContent = `${Math.round(state.view.zoom * 100)}%`;
+  draw();
+}
+
+function geometry() {
+  const bounds = stage.getBoundingClientRect();
+  const previewWidth = state.info.preview_width;
+  const previewHeight = state.info.preview_height;
+  let focusX = previewWidth / 2;
+  let focusY = previewHeight / 2;
+  let focusW = previewWidth;
+  let focusH = previewHeight;
+  if (state.mode === "crop" && state.offsets && state.info.perforation) {
+    const crop = cropOnPreview();
+    focusW = Math.max(8, crop.width);
+    focusH = Math.max(8, crop.height);
+    focusX = crop.x + crop.width / 2;
+    focusY = crop.y + crop.height / 2;
+  }
+  const fit = Math.min(bounds.width / focusW, bounds.height / focusH);
+  const scale = fit * state.view.zoom;
+  return {
+    scale,
+    left: bounds.width / 2 - focusX * scale + state.view.panX,
+    top: bounds.height / 2 - focusY * scale + state.view.panY,
+  };
+}
+
+function cropOnPreview() {
+  const info = state.info;
+  const perf = info.perforation;
+  const offsets = state.offsets;
+  const scaleX = info.preview_width / info.width;
+  const scaleY = info.preview_height / info.height;
+  const left = (perf.anchor_x + offsets.left) * scaleX;
+  const right = (perf.anchor_x + offsets.right) * scaleX;
+  const top = (perf.anchor_y + offsets.top) * scaleY;
+  const bottom = (perf.anchor_y + offsets.bottom) * scaleY;
+  return { x: left, y: top, width: right - left, height: bottom - top, left, right, top, bottom };
+}
+
+function draw() {
+  const info = state.info;
+  overlay.replaceChildren();
+  if (!info || !info.perforation || !state.offsets) return;
+  const pw = info.preview_width;
+  const ph = info.preview_height;
+  const scale = state.view.scale || 1;
+  const unit = 1 / scale;
+  overlay.setAttribute("viewBox", `0 0 ${pw} ${ph}`);
+  const crop = cropOnPreview();
+  const perf = info.perforation;
+  const scaleX = pw / info.width;
+  const scaleY = ph / info.height;
+  const parts = [];
+  if (state.mode === "scan") {
+    const holeX = perf.x * scaleX;
+    const holeY = perf.y * scaleY;
+    const holeW = perf.width * scaleX;
+    const holeH = perf.height * scaleY;
+    parts.push(
+      `<defs><mask id="dimMask" maskUnits="userSpaceOnUse" x="0" y="0" width="${pw}" height="${ph}">` +
+        `<rect width="${pw}" height="${ph}" fill="white"/>` +
+        `<rect x="${crop.left}" y="${crop.top}" width="${crop.width}" height="${crop.height}" fill="black"/>` +
+        `<rect x="${holeX}" y="${holeY}" width="${holeW}" height="${holeH}" fill="black"/>` +
+      `</mask></defs>`,
+      `<rect width="${pw}" height="${ph}" fill="rgba(0,0,0,0.55)" mask="url(#dimMask)"/>`
+    );
+  }
+  parts.push(
+    `<rect x="${perf.x * scaleX}" y="${perf.y * scaleY}" width="${perf.width * scaleX}" height="${perf.height * scaleY}" fill="none" stroke="#8dcea0" stroke-width="${1.6 * unit}" stroke-dasharray="${6 * unit} ${4 * unit}"/>`
+  );
+  const ax = perf.anchor_x * scaleX;
+  const ay = perf.anchor_y * scaleY;
+  parts.push(
+    `<line x1="${ax - 8 * unit}" y1="${ay}" x2="${ax + 8 * unit}" y2="${ay}" stroke="#8dcea0" stroke-width="${1.6 * unit}"/>`,
+    `<line x1="${ax}" y1="${ay - 8 * unit}" x2="${ax}" y2="${ay + 8 * unit}" stroke="#8dcea0" stroke-width="${1.6 * unit}"/>`
+  );
+  const lines = [
+    ["left", "v", crop.left, fmt(state.offsets.left)],
+    ["right", "v", crop.right, fmt(state.offsets.right)],
+    ["top", "h", crop.top, fmt(state.offsets.top)],
+    ["bottom", "h", crop.bottom, fmt(state.offsets.bottom)],
+  ];
+  for (const [name, axis, pos, text] of lines) {
+    const selected = name === state.selected;
+    const color = axis === "v" ? "#ffd15a" : "#3ec1ff";
+    const width = (selected ? 2.6 : 1.5) * unit;
+    if (axis === "v") {
+      parts.push(`<line x1="${pos}" y1="0" x2="${pos}" y2="${ph}" stroke="#120f0a" stroke-width="${width + 2 * unit}"/>`);
+      parts.push(`<line data-line="${name}" x1="${pos}" y1="0" x2="${pos}" y2="${ph}" stroke="${color}" stroke-width="${width}"/>`);
+    } else {
+      parts.push(`<line x1="0" y1="${pos}" x2="${pw}" y2="${pos}" stroke="#120f0a" stroke-width="${width + 2 * unit}"/>`);
+      parts.push(`<line data-line="${name}" x1="0" y1="${pos}" x2="${pw}" y2="${pos}" stroke="${color}" stroke-width="${width}"/>`);
+    }
+    if (selected) parts.push(label(text, axis, pos, crop, unit));
+  }
+  overlay.innerHTML = parts.join("");
+}
+
+function label(text, axis, pos, crop, unit) {
+  const font = 13 * unit;
+  const pad = 5 * unit;
+  const boxW = (text.length * 7.2 + 8) * unit;
+  const boxH = 18 * unit;
+  let x = axis === "v" ? pos + 8 * unit : 12 * unit;
+  let y = axis === "v" ? crop.top + 12 * unit : pos + 8 * unit;
+  return `<g><rect x="${x}" y="${y}" width="${boxW}" height="${boxH}" rx="${4 * unit}" fill="rgba(14,12,10,0.88)"/><text x="${x + pad}" y="${y + boxH - pad}" fill="#f4f0e8" font-size="${font}" font-family="Liberation Sans, sans-serif">${text}</text></g>`;
+}
+
+function fmt(value) {
+  const rounded = Math.round(value);
+  return `${rounded > 0 ? "+" : ""}${rounded} px`;
+}
+
+function onPointerDown(event) {
+  if (!state.info) return;
+  stage.focus();
+  const line = event.button === 0 && !event.altKey ? hitLine(event) : null;
+  if (line) {
+    state.selected = line;
+    state.drag = { kind: "line", line };
+    stage.classList.add("dragging");
+    stage.setPointerCapture(event.pointerId);
+    markSelected();
+    draw();
+    return;
+  }
+  if (event.button === 0 || event.button === 1) {
+    state.drag = { kind: "pan", x: event.clientX, y: event.clientY, panX: state.view.panX, panY: state.view.panY };
+    stage.classList.add("dragging");
+    stage.setPointerCapture(event.pointerId);
+  }
+}
+
+function onPointerMove(event) {
+  if (!state.drag) {
+    const line = hitLine(event);
+    stage.style.cursor = line
+      ? line === "left" || line === "right" ? "ew-resize" : "ns-resize"
+      : "grab";
+    return;
+  }
+  if (state.drag.kind === "pan") {
+    state.view.panX = state.drag.panX + (event.clientX - state.drag.x);
+    state.view.panY = state.drag.panY + (event.clientY - state.drag.y);
+    layout();
+    return;
+  }
+  moveLine(state.drag.line, event);
+}
+
+function onPointerUp() {
+  state.drag = null;
+  stage.classList.remove("dragging");
+  if (state.mode === "crop") layout();
+}
+
+function onWheel(event) {
+  if (!state.info) return;
+  event.preventDefault();
+  const before = geometry();
+  const bounds = stage.getBoundingClientRect();
+  const px = event.clientX - bounds.left;
+  const py = event.clientY - bounds.top;
+  const worldX = (px - before.left) / before.scale;
+  const worldY = (py - before.top) / before.scale;
+  const factor = event.deltaY < 0 ? 1.12 : 1 / 1.12;
+  state.view.zoom = clamp(state.view.zoom * factor, 0.25, 16);
+  const next = geometry();
+  const baseLeft = next.left - state.view.panX;
+  const baseTop = next.top - state.view.panY;
+  state.view.panX = px - worldX * next.scale - baseLeft;
+  state.view.panY = py - worldY * next.scale - baseTop;
+  layout();
+}
+
+function zoomBy(factor) {
+  state.view.zoom = clamp(state.view.zoom * factor, 0.25, 16);
+  layout();
+}
+
+function zoomOneToOne() {
+  if (!state.info) return;
+  const bounds = stage.getBoundingClientRect();
+  const focus = state.mode === "crop" && state.offsets ? cropOnPreview() : null;
+  const focusW = focus ? Math.max(8, focus.width) : state.info.preview_width;
+  const focusH = focus ? Math.max(8, focus.height) : state.info.preview_height;
+  const fitNow = Math.min(bounds.width / focusW, bounds.height / focusH);
+  state.view.zoom = clamp(1 / fitNow, 0.25, 16);
+  state.view.panX = 0;
+  state.view.panY = 0;
+  layout();
+}
+
+function hitLine(event) {
+  if (!state.info || !state.info.perforation || !state.offsets) return null;
+  const point = screenToPreview(event.clientX, event.clientY);
+  if (!point) return null;
+  const rect = frame.getBoundingClientRect();
+  const thresh = 10 / (rect.width / state.info.preview_width);
+  const crop = cropOnPreview();
+  const lines = [
+    ["left", Math.abs(point.x - crop.left)],
+    ["right", Math.abs(point.x - crop.right)],
+    ["top", Math.abs(point.y - crop.top)],
+    ["bottom", Math.abs(point.y - crop.bottom)],
+  ];
+  lines.sort((a, b) => a[1] - b[1]);
+  return lines[0][1] <= thresh ? lines[0][0] : null;
+}
+
+function screenToPreview(clientX, clientY) {
+  const rect = frame.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  return {
+    x: ((clientX - rect.left) / rect.width) * state.info.preview_width,
+    y: ((clientY - rect.top) / rect.height) * state.info.preview_height,
+  };
+}
+
+function moveLine(line, event) {
+  const point = screenToPreview(event.clientX, event.clientY);
+  if (!point || !state.offsets) return;
+  const info = state.info;
+  const perf = info.perforation;
+  const fullX = clamp(Math.round(point.x * info.width / info.preview_width), 0, info.width);
+  const fullY = clamp(Math.round(point.y * info.height / info.preview_height), 0, info.height);
+  const next = { ...state.offsets };
+  if (line === "left") next.left = Math.min(fullX, perf.anchor_x + next.right - 8) - perf.anchor_x;
+  if (line === "right") next.right = Math.max(fullX, perf.anchor_x + next.left + 8) - perf.anchor_x;
+  if (line === "top") next.top = Math.min(fullY, perf.anchor_y + next.bottom - 8) - perf.anchor_y;
+  if (line === "bottom") next.bottom = Math.max(fullY, perf.anchor_y + next.top + 8) - perf.anchor_y;
+  state.offsets = next;
+  syncFields();
+  draw();
+}
+
+function onKeyDown(event) {
+  if (!state.offsets || !state.selected) return;
+  const stepPx = event.shiftKey ? 10 : 1;
+  const line = state.selected;
+  if ((line === "left" || line === "right") && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+    nudge(line, event.key === "ArrowLeft" ? -stepPx : stepPx);
+    event.preventDefault();
+  }
+  if ((line === "top" || line === "bottom") && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+    nudge(line, event.key === "ArrowUp" ? -stepPx : stepPx);
+    event.preventDefault();
+  }
+}
+
+async function startProcess() {
+  if (!state.offsets || !state.inputDir) return;
+  const outputDir = el("outputPath").value.trim();
+  if (!outputDir) {
+    setStatus("Kies een doelmap.", true);
+    return;
+  }
+  if (outputDir === state.inputDir) {
+    setStatus("De doelmap moet een andere map zijn dan de bronmap.", true);
+    return;
+  }
+  const side = state.lockedSide || (state.info && state.info.perforation && state.info.perforation.side);
+  if (!side) {
+    setStatus("Er is nog geen perforatie gevonden om de lijnen aan vast te zetten.", true);
+    return;
+  }
+  el("failures").replaceChildren();
+  el("progressWrap").hidden = false;
+  el("cancel").hidden = false;
+  el("process").disabled = true;
+  setStatus("Bezig met uitsnijden…");
+  try {
+    await post("/api/process", {
+      output_dir: outputDir,
+      side,
+      band: state.band,
+      offsets: state.offsets,
+      reference_size: state.referenceSize,
+    });
+    pollJob();
+  } catch (error) {
+    setStatus(error.message, true);
+    el("process").disabled = false;
+    el("cancel").hidden = true;
+  }
+}
+
+async function pollJob() {
+  if (state.polling) return;
+  state.polling = true;
+  try {
+    const job = await getJson("/api/job");
+    const total = job.total || 0;
+    const current = job.current || 0;
+    el("progressBar").style.width = total ? `${Math.round((current / total) * 100)}%` : "0";
+    el("progressText").textContent = job.name ? `${current} / ${total} · ${job.name}` : "";
+    el("failures").replaceChildren(
+      ...job.failures.map((failure) => {
+        const item = document.createElement("li");
+        item.textContent = `${failure.name}: ${failure.message}`;
+        return item;
+      })
+    );
+    if (job.running) {
+      state.polling = false;
+      setTimeout(pollJob, 300);
+      return;
+    }
+    el("cancel").hidden = true;
+    el("process").disabled = false;
+    const summary = `${job.succeeded} frames uitgesneden, ${job.failed} overgeslagen.`;
+    el("progressText").textContent = job.report_path ? `${summary} Rapport: ${job.report_path}` : summary;
+    if (job.error) {
+      setStatus(job.error, true);
+      el("progressText").textContent = job.error;
+    } else if (job.cancelled) {
+      setStatus(`Gestopt. ${job.succeeded} frames weggeschreven, ${job.failed} overgeslagen.`);
+    } else {
+      setStatus(summary);
+    }
+  } catch (error) {
+    setStatus(error.message, true);
+    el("process").disabled = false;
+  } finally {
+    state.polling = false;
+  }
+}
+
+async function openModal(purpose) {
+  state.browse.purpose = purpose;
+  el("modalTitle").textContent = purpose === "input" ? "Bronmap" : "Doelmap";
+  el("modal").hidden = false;
+  const start = purpose === "input" ? el("inputPath").value : el("outputPath").value;
+  await browse(start || state.inputDir || "");
+}
+
+function closeModal() {
+  el("modal").hidden = true;
+}
+
+async function browse(path) {
+  try {
+    const data = await getJson(`/api/browse?path=${encodeURIComponent(path || "")}`);
+    state.browse.path = data.path;
+    state.browse.images = data.images;
+    el("jumpPath").value = data.path;
+    el("browseMeta").textContent = data.images
+      ? `${data.images} beelden in deze map.`
+      : "Geen beelden in deze map.";
+    const list = el("dirList");
+    list.replaceChildren();
+    if (data.parent) {
+      list.append(dirButton("↑ Omhoog", data.parent));
+    }
+    for (const name of data.directories) {
+      const child = data.path.endsWith("/") ? data.path + name : `${data.path}/${name}`;
+      list.append(dirButton(name, child));
+    }
+  } catch (error) {
+    setStatus(error.message, true);
+  }
+}
+
+function dirButton(label, path) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = label;
+  button.addEventListener("click", () => browse(path));
+  return button;
+}
+
+function useDirectory() {
+  const path = state.browse.path;
+  if (!path) return;
+  if (state.browse.purpose === "input") {
+    if (!state.browse.images) {
+      el("browseMeta").textContent = "Deze map bevat geen beelden. Kies een onderliggende map of een andere map.";
+      return;
+    }
+    openFolder(path);
+    return;
+  }
+  el("outputPath").value = path;
+  closeModal();
+}
+
+function setStatus(message, isError) {
+  const status = el("status");
+  status.textContent = message || "";
+  status.classList.toggle("error", Boolean(isError));
+}
+
+async function getJson(url) {
+  const response = await fetch(url);
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.error || "Verzoek mislukt.");
+  return payload;
+}
+
+async function post(url, body) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.error || "Verzoek mislukt.");
+  return payload;
+}
+
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+
+init();

@@ -1,0 +1,270 @@
+"""De uitsnede moet met de perforatie mee bewegen en hetzelfde beeld houden."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from framesnede.batch import process_folder
+from framesnede.crop import (
+    nominal_picture_box,
+    offsets_from_box,
+    resolve_crop,
+)
+from framesnede.detect import find_perforation
+from framesnede.images import list_frames
+from framesnede.synthetic import DEMO_SHIFTS, make_scan, perforation_from_truth
+
+
+def test_sharp_hole_is_measured_exactly():
+    image, truth = make_scan()
+    found = find_perforation(image)
+    assert found is not None
+    assert (found.x, found.y, found.w, found.h) == truth["perf"]
+    assert found.side == "left"
+    assert (found.anchor_x, found.anchor_y) == truth["anchor"]
+    assert found.confidence > 0.5
+
+
+def test_suggestion_lands_on_the_picture():
+    image, truth = make_scan()
+    found = find_perforation(image)
+    box = nominal_picture_box(found)
+    assert (box.left, box.top, box.right, box.bottom) == truth["picture"]
+
+
+def test_locked_distance_survives_shift_on_every_side():
+    for side, size in (
+        ("left", (1400, 960)),
+        ("right", (1400, 960)),
+        ("top", (1200, 1500)),
+        ("bottom", (1200, 1500)),
+    ):
+        crops = []
+        offsets = None
+        for shift in ((0, 0), (14, -8), (-6, 11)):
+            image, truth = make_scan(width=size[0], height=size[1], side=side, shift=shift)
+            found = find_perforation(image, side=side)
+            assert found is not None, side
+            assert (found.x, found.y, found.w, found.h) == truth["perf"]
+            if offsets is None:
+                picture = truth["picture"]
+                from framesnede.crop import CropBox
+
+                offsets = offsets_from_box(
+                    found,
+                    CropBox(picture[0], picture[1], picture[2], picture[3]),
+                )
+            box, problem = resolve_crop(found, offsets, image.shape[1], image.shape[0])
+            assert problem is None, (side, problem)
+            crops.append(image[box.top : box.bottom, box.left : box.right])
+        assert crops[1].shape == crops[0].shape
+        assert np.array_equal(crops[1], crops[0])
+        assert np.array_equal(crops[2], crops[0])
+
+
+def test_rounded_hole_stays_within_one_pixel():
+    image, truth = make_scan(rounded=True)
+    found = find_perforation(image)
+    assert found is not None
+    tx, ty, tw, th = truth["perf"]
+    assert abs(found.x - tx) <= 1
+    assert abs(found.y - ty) <= 1
+    assert abs(found.w - tw) <= 2
+    assert abs(found.h - th) <= 2
+
+
+def test_ignores_edge_marks_specks_and_a_bright_window():
+    image, truth = make_scan(specks=True, edge_mark=True, decoy=True, seed=3)
+    found = find_perforation(image)
+    assert found is not None
+    assert (found.x, found.y, found.w, found.h) == truth["perf"]
+
+
+def test_noise_keeps_the_same_crop():
+    crops = []
+    offsets = None
+    for shift in ((0, 0), (10, -6), (-4, 9)):
+        image, truth = make_scan(shift=shift, noise=6, seed=4 + shift[0])
+        found = find_perforation(image)
+        assert found is not None
+        tx, ty, tw, th = truth["perf"]
+        assert abs(found.x - tx) <= 2
+        assert abs(found.y - ty) <= 2
+        assert abs((found.x + found.w) - (tx + tw)) <= 2
+        assert abs((found.y + found.h) - (ty + th)) <= 2
+        if offsets is None:
+            from framesnede.crop import CropBox
+
+            picture = truth["picture"]
+            # Zet de lijnen op het echte kader via het gemeten anker.
+            # Een vaste meetfout zit dan in de afstand en mag niet per frame wijzigen.
+            offsets = offsets_from_box(
+                found, CropBox(picture[0], picture[1], picture[2], picture[3])
+            )
+        box, problem = resolve_crop(found, offsets, image.shape[1], image.shape[0])
+        assert problem is None
+        crops.append(image[box.top : box.bottom, box.left : box.right])
+    # Ruis maakt de pixels zelf anders; de kaderpositie t.o.v. het echte beeld
+    # mag hoogstens een paar pixels schuiven.
+    assert abs(crops[1].shape[1] - crops[0].shape[1]) <= 4
+    assert abs(crops[1].shape[0] - crops[0].shape[0]) <= 4
+
+
+def test_no_hole_or_gray_border_is_rejected():
+    empty, _ = make_scan(hole=None)
+    assert find_perforation(empty) is None
+
+    gray, _ = make_scan(border=96)
+    assert find_perforation(gray) is None
+
+    photo = np.full((900, 1400, 3), 140, dtype=np.uint8)
+    photo[200:700, 300:1100] = 210
+    assert find_perforation(photo) is None
+
+
+def test_large_scan_is_refined_at_full_resolution():
+    image, truth = make_scan()
+    tall = np.repeat(np.repeat(image, 2, axis=0), 2, axis=1)
+    found = find_perforation(tall)
+    assert found is not None
+    tx, ty, tw, th = truth["perf"]
+    assert (found.x, found.y, found.w, found.h) == (tx * 2, ty * 2, tw * 2, th * 2)
+
+
+def test_two_holes_prefer_the_central_one():
+    image, truth = make_scan()
+    x, y, w, h = truth["perf"]
+    extra_y = 30
+    image[extra_y : extra_y + h, x : x + w] = 246
+    found = find_perforation(image)
+    assert found is not None
+    assert abs(found.y - y) <= 1
+
+
+def test_folder_crop_is_identical_for_every_frame(tmp_path: Path):
+    source = tmp_path / "in"
+    target = tmp_path / "out"
+    source.mkdir()
+    arrays = []
+    offsets = None
+    reference = None
+    for index, shift in enumerate(DEMO_SHIFTS, start=1):
+        image, truth = make_scan(shift=shift)
+        arrays.append(image)
+        Image.fromarray(image, mode="RGB").save(source / f"frame_{index:04d}.png")
+        if offsets is None:
+            from framesnede.crop import CropBox
+
+            found = find_perforation(image)
+            picture = truth["picture"]
+            offsets = offsets_from_box(
+                found, CropBox(picture[0], picture[1], picture[2], picture[3])
+            )
+            reference = (image.shape[1], image.shape[0])
+
+    names = [path.name for path in list_frames(source)]
+    assert names == [f"frame_{i:04d}.png" for i in range(1, 7)]
+    # natuurlijke volgorde, niet frame_10 voor frame_2
+    (source / "frame_10.png").write_bytes((source / "frame_0001.png").read_bytes())
+    ordered = [path.name for path in list_frames(source)]
+    assert ordered.index("frame_0002.png") < ordered.index("frame_10.png")
+    (source / "frame_10.png").unlink()
+
+    result = process_folder(
+        source,
+        target,
+        offsets,
+        side="left",
+        reference_size=reference,
+    )
+    assert result.failed == 0
+    assert result.succeeded == len(DEMO_SHIFTS)
+    expected = None
+    for index in range(1, len(DEMO_SHIFTS) + 1):
+        saved = np.asarray(Image.open(target / f"frame_{index:04d}.png"))
+        if expected is None:
+            expected = saved
+        else:
+            assert np.array_equal(saved, expected)
+    report = json.loads((target / "framesnede-rapport.json").read_text(encoding="utf-8"))
+    assert report["offsets"]["left"] == offsets.left
+    assert report["succeeded"] == len(DEMO_SHIFTS)
+
+
+def test_batch_skips_a_frame_without_a_hole(tmp_path: Path):
+    source = tmp_path / "in"
+    target = tmp_path / "out"
+    source.mkdir()
+    good, truth = make_scan()
+    bad, _ = make_scan(hole=None)
+    Image.fromarray(good, mode="RGB").save(source / "a.png")
+    Image.fromarray(bad, mode="RGB").save(source / "b.png")
+    found = find_perforation(good)
+    from framesnede.crop import CropBox
+
+    picture = truth["picture"]
+    offsets = offsets_from_box(found, CropBox(*picture))
+    result = process_folder(source, target, offsets, side="left", reference_size=good.shape[1::-1])
+    assert result.succeeded == 1
+    assert result.failed == 1
+    assert (target / "a.png").exists()
+    assert not (target / "b.png").exists()
+
+
+def test_sixteen_bit_tiff_keeps_its_depth(tmp_path: Path):
+    image, truth = make_scan()
+    gray = image[:, :, 0].astype(np.uint16) * 200
+    source = tmp_path / "in"
+    target = tmp_path / "out"
+    source.mkdir()
+    Image.frombytes("I;16", (gray.shape[1], gray.shape[0]), gray.astype("<u2").tobytes()).save(
+        source / "scan.tif"
+    )
+    found = find_perforation(image)
+    from framesnede.crop import CropBox
+
+    offsets = offsets_from_box(found, CropBox(*truth["picture"]))
+    result = process_folder(
+        source,
+        target,
+        offsets,
+        side="left",
+        reference_size=(image.shape[1], image.shape[0]),
+    )
+    assert result.succeeded == 1
+    saved = Image.open(target / "scan.tif")
+    assert saved.mode == "I;16"
+    picture = truth["picture"]
+    expected = gray[picture[1] : picture[3], picture[0] : picture[2]]
+    assert np.array_equal(np.asarray(saved), expected)
+
+
+def test_refuses_to_overwrite_the_source_folder(tmp_path: Path):
+    image, truth = make_scan()
+    Image.fromarray(image, mode="RGB").save(tmp_path / "a.png")
+    found = find_perforation(image)
+    from framesnede.crop import CropBox
+
+    offsets = offsets_from_box(found, CropBox(*truth["picture"]))
+    try:
+        process_folder(tmp_path, tmp_path, offsets, side="left")
+    except ValueError as error:
+        assert "doelmap" in str(error).lower() or "andere" in str(error).lower()
+    else:
+        raise AssertionError("bronmap mocht niet overschreven worden")
+
+
+def test_anchor_moves_exactly_with_the_hole():
+    base, truth = make_scan()
+    moved, moved_truth = make_scan(shift=(15, -11))
+    base_found = find_perforation(base)
+    moved_found = find_perforation(moved)
+    assert base_found.anchor_x - truth["anchor"][0] == 0
+    assert moved_found.anchor_x - base_found.anchor_x == 15
+    assert moved_found.anchor_y - base_found.anchor_y == -11
+    assert moved_truth["anchor"] == (moved_found.anchor_x, moved_found.anchor_y)
+    assert perforation_from_truth(truth).anchor == "inner-top"

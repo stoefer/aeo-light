@@ -1,0 +1,400 @@
+"""Lokale bediening. De server luistert alleen op deze computer."""
+
+from __future__ import annotations
+
+import json
+import threading
+import traceback
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from .batch import process_folder
+from .crop import (
+    ANCHOR_TEXT,
+    SIDE_NL,
+    CropOffsets,
+    clamp_box,
+    nominal_picture_box,
+)
+from .detect import SIDES, find_perforation
+from .images import IMAGE_EXTENSIONS, list_frames, load_frame, to_rgb8
+from .synthetic import write_demo
+
+STATIC = Path(__file__).resolve().parent / "static"
+_MAX_BODY = 1_000_000
+
+
+def _idle_job() -> dict:
+    return {
+        "running": False,
+        "done": False,
+        "current": 0,
+        "total": 0,
+        "name": "",
+        "succeeded": 0,
+        "failed": 0,
+        "cancelled": False,
+        "error": None,
+        "report_path": None,
+        "output_dir": None,
+        "failures": [],
+    }
+
+
+class State:
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.token = 0
+        self.input_dir: Path | None = None
+        self.frames: list[Path] = []
+        self.cache: dict = {}
+        self.job = _idle_job()
+        self.cancel = threading.Event()
+
+
+STATE = State()
+
+
+def reset_state() -> None:
+    global STATE
+    STATE = State()
+
+
+def serve(port: int = 8765) -> ThreadingHTTPServer:
+    ThreadingHTTPServer.allow_reuse_address = True
+    last_error: OSError | None = None
+    for candidate in range(port, port + 20):
+        try:
+            server = ThreadingHTTPServer(("127.0.0.1", candidate), Handler)
+            break
+        except OSError as error:
+            last_error = error
+    else:
+        raise last_error or OSError("Geen vrije poort")
+    server.daemon_threads = True
+    return server
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, fmt: str, *args) -> None:
+        return
+
+    def do_GET(self) -> None:
+        try:
+            parsed = urlparse(self.path)
+            path = parsed.path
+            query = parse_qs(parsed.query)
+            if path in ("/", "/index.html"):
+                self._send_file(STATIC / "index.html", "text/html; charset=utf-8")
+            elif path == "/static/style.css":
+                self._send_file(STATIC / "style.css", "text/css; charset=utf-8")
+            elif path == "/static/app.js":
+                self._send_file(STATIC / "app.js", "text/javascript; charset=utf-8")
+            elif path == "/favicon.ico":
+                self.send_response(204)
+                self.end_headers()
+            elif path == "/api/browse":
+                raw = query.get("path", [str(Path.home())])[0]
+                self._send_json(200, _browse(raw))
+            elif path == "/api/frame":
+                index = int(query.get("index", ["0"])[0])
+                side = query.get("side", ["auto"])[0]
+                band = float(query.get("band", ["0.36"])[0])
+                self._send_json(200, _frame(index, side, band))
+            elif path.startswith("/api/preview/"):
+                index = int(path.removeprefix("/api/preview/").removesuffix(".jpg"))
+                side = query.get("side", ["auto"])[0]
+                band = float(query.get("band", ["0.36"])[0])
+                self._send_bytes(200, _preview(index, side, band), "image/jpeg")
+            elif path == "/api/job":
+                with STATE.lock:
+                    payload = dict(STATE.job)
+                self._send_json(200, payload)
+            else:
+                self._send_json(404, {"error": "Niet gevonden."})
+        except Exception as error:
+            self._send_error(error)
+
+    def do_POST(self) -> None:
+        try:
+            parsed = urlparse(self.path)
+            payload = self._read_json()
+            if parsed.path == "/api/open":
+                self._send_json(200, _open_folder(payload.get("path", "")))
+            elif parsed.path == "/api/demo":
+                folder = Path.home() / ".cache" / "framesnede" / "voorbeeld"
+                write_demo(folder)
+                self._send_json(200, _open_folder(str(folder)))
+            elif parsed.path == "/api/process":
+                self._send_json(200, _start_job(payload))
+            elif parsed.path == "/api/cancel":
+                STATE.cancel.set()
+                self._send_json(200, {"ok": True})
+            else:
+                self._send_json(404, {"error": "Niet gevonden."})
+        except Exception as error:
+            self._send_error(error)
+
+    def _read_json(self) -> dict:
+        length = int(self.headers.get("Content-Length", "0"))
+        if length > _MAX_BODY:
+            raise ValueError("Het verzoek is te groot.")
+        raw = self.rfile.read(length) if length else b"{}"
+        data = json.loads(raw.decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("Ongeldig verzoek.")
+        return data
+
+    def _send_error(self, error: Exception) -> None:
+        if isinstance(error, (ValueError, FileNotFoundError, NotADirectoryError)):
+            self._send_json(400, {"error": str(error)})
+            return
+        traceback.print_exc()
+        self._send_json(500, {"error": "Er ging iets mis bij het verwerken."})
+
+    def _send_json(self, status: int, payload: dict) -> None:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self._send_bytes(status, body, "application/json; charset=utf-8")
+
+    def _send_file(self, path: Path, content_type: str) -> None:
+        if not path.is_file():
+            self._send_json(404, {"error": "Bestand ontbreekt."})
+            return
+        self._send_bytes(200, path.read_bytes(), content_type)
+
+    def _send_bytes(self, status: int, body: bytes, content_type: str) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def _browse(raw: str) -> dict:
+    if not str(raw).strip():
+        raw = str(Path.home())
+    path = Path(raw).expanduser()
+    if not path.exists():
+        raise FileNotFoundError("Die map bestaat niet.")
+    path = path.resolve()
+    if not path.is_dir():
+        raise NotADirectoryError("Dat is geen map.")
+    directories: list[str] = []
+    images = 0
+    truncated = False
+    try:
+        entries = sorted(path.iterdir(), key=lambda item: item.name.lower())
+    except PermissionError as error:
+        raise ValueError("Geen toegang tot die map.") from error
+    for entry in entries:
+        if entry.name.startswith("."):
+            continue
+        if entry.is_dir():
+            if len(directories) < 400:
+                directories.append(entry.name)
+            else:
+                truncated = True
+        elif entry.is_file() and entry.suffix.lower() in IMAGE_EXTENSIONS:
+            images += 1
+    parent = None if path.parent == path else str(path.parent)
+    return {
+        "path": str(path),
+        "parent": parent,
+        "directories": directories,
+        "images": images,
+        "truncated": truncated,
+    }
+
+
+def _open_folder(raw: str) -> dict:
+    if not str(raw).strip():
+        raise ValueError("Kies een map.")
+    with STATE.lock:
+        if STATE.job["running"]:
+            raise ValueError("Wacht tot de lopende verwerking klaar is.")
+    path = Path(raw).expanduser()
+    if not path.exists() or not path.is_dir():
+        raise FileNotFoundError("Die map bestaat niet.")
+    path = path.resolve()
+    frames = list_frames(path)
+    if not frames:
+        raise ValueError("Die map bevat geen JPG, PNG, TIFF, BMP of WebP.")
+    with STATE.lock:
+        STATE.token += 1
+        STATE.input_dir = path
+        STATE.frames = frames
+        STATE.cache.clear()
+        token = STATE.token
+    return {
+        "path": str(path),
+        "token": token,
+        "count": len(frames),
+        "frames": [frame.name for frame in frames],
+    }
+
+
+def _frame(index: int, side: str, band: float) -> dict:
+    record = _record(index, side, band)
+    return {key: value for key, value in record.items() if key != "preview_bytes"}
+
+
+def _preview(index: int, side: str, band: float) -> bytes:
+    return _record(index, side, band)["preview_bytes"]
+
+
+def _record(index: int, side: str, band: float) -> dict:
+    if side not in ("auto",) + SIDES:
+        raise ValueError("Onbekende kant.")
+    band = float(min(0.5, max(0.08, band)))
+    path, token = _frame_path(index)
+    key = (token, index, side, round(band, 3), path.stat().st_mtime_ns)
+    with STATE.lock:
+        cached = STATE.cache.get(key)
+    if cached is None:
+        cached = _inspect(path, side, band, token, index)
+        with STATE.lock:
+            if len(STATE.cache) > 32:
+                STATE.cache.clear()
+            STATE.cache[key] = cached
+    return cached
+
+
+def _inspect(path: Path, side: str, band: float, token: int, index: int) -> dict:
+    image = load_frame(path)
+    width, height = image.size
+    preview_bytes, preview_width, preview_height = _jpeg_preview(image)
+    perforation = find_perforation(to_rgb8(image), side=side, band_fraction=band)
+    suggestion = None
+    if perforation is None:
+        message = "Geen lichte perforatie in een donkere rand gevonden."
+        anchor_text = None
+        found = None
+    else:
+        box = clamp_box(nominal_picture_box(perforation), width, height)
+        suggestion = box.to_dict()
+        found = perforation.to_dict()
+        message = f"Perforatie gevonden, {SIDE_NL[perforation.side]}."
+        anchor_text = ANCHOR_TEXT[perforation.side]
+    return {
+        "index": index,
+        "name": path.name,
+        "token": token,
+        "width": width,
+        "height": height,
+        "preview_width": preview_width,
+        "preview_height": preview_height,
+        "preview_url": f"/api/preview/{index}.jpg?s={token}&side={side}&band={band}",
+        "perforation": found,
+        "suggestion": suggestion,
+        "anchor_text": anchor_text,
+        "message": message,
+        "preview_bytes": preview_bytes,
+    }
+
+
+def _jpeg_preview(image, max_edge: int = 1500) -> tuple[bytes, int, int]:
+    import io
+
+    from PIL import Image
+
+    preview = image.copy()
+    preview.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
+    if preview.mode != "RGB":
+        preview = preview.convert("RGB")
+    buffer = io.BytesIO()
+    preview.save(buffer, format="JPEG", quality=86)
+    return buffer.getvalue(), preview.size[0], preview.size[1]
+
+
+def _frame_path(index: int) -> tuple[Path, int]:
+    with STATE.lock:
+        frames = list(STATE.frames)
+        token = STATE.token
+    if not frames:
+        raise ValueError("Open eerst een map.")
+    if index < 0 or index >= len(frames):
+        raise ValueError("Dat frame bestaat niet.")
+    return frames[index], token
+
+
+def _start_job(payload: dict) -> dict:
+    with STATE.lock:
+        if STATE.job["running"]:
+            raise ValueError("Er loopt al een verwerking.")
+        input_dir = STATE.input_dir
+        if input_dir is None:
+            raise ValueError("Open eerst een bronmap.")
+    output_raw = str(payload.get("output_dir", "")).strip()
+    if not output_raw:
+        raise ValueError("Kies een doelmap.")
+    output_dir = Path(output_raw).expanduser()
+    side = payload.get("side")
+    if side not in SIDES:
+        raise ValueError("Zet eerst de kant van de perforatie vast.")
+    offsets = CropOffsets.from_dict(payload.get("offsets") or {})
+    if offsets.normalized().right - offsets.normalized().left < 8:
+        raise ValueError("De uitsnede is te smal.")
+    if offsets.normalized().bottom - offsets.normalized().top < 8:
+        raise ValueError("De uitsnede is te laag.")
+    band = float(payload.get("band", 0.36))
+    size = payload.get("reference_size") or {}
+    reference = None
+    if size:
+        reference = (int(size["width"]), int(size["height"]))
+    STATE.cancel.clear()
+    with STATE.lock:
+        STATE.job = _idle_job()
+        STATE.job["running"] = True
+        STATE.job["output_dir"] = str(output_dir)
+
+    def on_progress(current: int, total: int, name: str) -> None:
+        with STATE.lock:
+            STATE.job["current"] = current
+            STATE.job["total"] = total
+            STATE.job["name"] = name
+
+    def on_result(result, current: int, total: int) -> None:
+        with STATE.lock:
+            STATE.job["current"] = current
+            STATE.job["total"] = total
+            if result.ok:
+                STATE.job["succeeded"] += 1
+            else:
+                STATE.job["failed"] += 1
+                if len(STATE.job["failures"]) < 20:
+                    STATE.job["failures"].append(
+                        {"name": result.name, "message": result.message}
+                    )
+
+    def run() -> None:
+        try:
+            outcome = process_folder(
+                input_dir,
+                output_dir,
+                offsets,
+                side=side,
+                band_fraction=band,
+                reference_size=reference,
+                on_progress=on_progress,
+                on_result=on_result,
+                should_cancel=STATE.cancel.is_set,
+            )
+            with STATE.lock:
+                STATE.job["running"] = False
+                STATE.job["done"] = True
+                STATE.job["cancelled"] = outcome.cancelled
+                STATE.job["succeeded"] = outcome.succeeded
+                STATE.job["failed"] = outcome.failed
+                STATE.job["total"] = outcome.total
+                STATE.job["report_path"] = outcome.report_path
+                STATE.job["output_dir"] = outcome.output_dir
+        except Exception as error:
+            with STATE.lock:
+                STATE.job["running"] = False
+                STATE.job["done"] = True
+                STATE.job["error"] = str(error)
+
+    threading.Thread(target=run, daemon=True).start()
+    return {"ok": True}
