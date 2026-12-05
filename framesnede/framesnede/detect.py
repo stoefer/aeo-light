@@ -59,7 +59,22 @@ def find_perforation(
     side: str = "auto",
     band_fraction: float = 0.36,
 ) -> Perforation | None:
-    """Geef de perforatie terug, of None als dit model er geen ziet."""
+    """Geef de perforatie terug die als anker dient, of None."""
+
+    holes = find_perforations(rgb, side=side, band_fraction=band_fraction)
+    return holes[0] if holes else None
+
+
+def find_perforations(
+    rgb: np.ndarray,
+    side: str = "auto",
+    band_fraction: float = 0.36,
+) -> list[Perforation]:
+    """Alle gaten aan de gekozen kant.
+
+    Het eerste gat is het anker: het gat dat het dichtst bij het midden zit
+    en het best in de zwarte rand ligt. De rest staat op volgorde langs de film.
+    """
 
     image = _as_rgb8(rgb)
     height, width = image.shape[:2]
@@ -75,17 +90,22 @@ def find_perforation(
         reduced_h = max(1, int(round(height * factor)))
         work = cv2.resize(image, (reduced_w, reduced_h), interpolation=cv2.INTER_AREA)
 
-    found = _detect(work, side, fraction)
-    if found is None:
-        return None
-
-    if (reduced_w, reduced_h) != (width, height):
-        x, w = _scale_span(found.x, found.w, reduced_w, width)
-        y, h = _scale_span(found.y, found.h, reduced_h, height)
-        gray = _luminance(image)
-        x, y, w, h = measure_edges(gray, x, y, w, h)
-        return _perforation(x, y, w, h, found.side, found.confidence)
-    return _perforation(found.x, found.y, found.w, found.h, found.side, found.confidence)
+    found = _detect_hits(work, side, fraction)
+    if not found:
+        return []
+    gray = _luminance(image) if (reduced_w, reduced_h) != (width, height) else None
+    holes: list[Perforation] = []
+    for hit in found:
+        x, y, w, h = hit.x, hit.y, hit.w, hit.h
+        if gray is not None:
+            x, w = _scale_span(x, w, reduced_w, width)
+            y, h = _scale_span(y, h, reduced_h, height)
+            x, y, w, h = measure_edges(gray, x, y, w, h)
+        holes.append(_perforation(x, y, w, h, hit.side, hit.confidence))
+    anchor = holes[0]
+    rest = holes[1:]
+    rest.sort(key=lambda hole: hole.y if anchor.side in ("left", "right") else hole.x)
+    return [anchor, *rest]
 
 
 def measure_edges(
@@ -151,38 +171,41 @@ def measure_edges(
     return nx, ny, nw, nh
 
 
-def _detect(rgb: np.ndarray, side: str, fraction: float) -> _Hit | None:
+def _detect_hits(rgb: np.ndarray, side: str, fraction: float) -> list[_Hit]:
     gray = _luminance(rgb)
     minimum = rgb.min(axis=2).astype(np.float32)
     sides = SIDES if side == "auto" else (side,)
-    best: _Hit | None = None
+    chosen: list[_Hit] = []
+    best_score = -1.0
     for candidate_side in sides:
-        hit = _best_in_band(gray, minimum, candidate_side, fraction)
-        if hit is None:
+        hits = _hits_in_band(gray, minimum, candidate_side, fraction)
+        if not hits:
             continue
-        if best is None or hit.score > best.score:
-            best = hit
-    if best is None:
-        return None
-    x, y, w, h = measure_edges(gray, best.x, best.y, best.w, best.h)
-    return _Hit(x, y, w, h, best.side, best.score, best.confidence)
+        if hits[0].score > best_score:
+            best_score = hits[0].score
+            chosen = hits
+    refined: list[_Hit] = []
+    for hit in chosen:
+        x, y, w, h = measure_edges(gray, hit.x, hit.y, hit.w, hit.h)
+        refined.append(_Hit(x, y, w, h, hit.side, hit.score, hit.confidence))
+    return refined
 
 
-def _best_in_band(
+def _hits_in_band(
     gray: np.ndarray,
     minimum: np.ndarray,
     side: str,
     fraction: float,
-) -> _Hit | None:
+) -> list[_Hit]:
     height, width = gray.shape[:2]
     bx, by, bw, bh = _band_rect(width, height, side, fraction)
     band_gray = gray[by : by + bh, bx : bx + bw]
     band_min = minimum[by : by + bh, bx : bx + bw]
     if band_gray.size == 0:
-        return None
+        return []
     background = float(np.percentile(band_gray, 20))
     if background > 58:
-        return None
+        return []
 
     threshold = float(np.clip(background + 70.0, 96.0, 210.0))
     mask = (band_gray >= threshold) & (band_min >= threshold - 28.0)
@@ -243,20 +266,22 @@ def _best_in_band(
             }
         )
     if not raw:
-        return None
+        return []
     largest = max(item["area"] for item in raw)
     raw = [item for item in raw if item["area"] >= largest * 0.4]
     raw.sort(key=lambda item: item["score"], reverse=True)
-    chosen = raw[0]
-    return _Hit(
-        chosen["x"],
-        chosen["y"],
-        chosen["w"],
-        chosen["h"],
-        side,
-        float(chosen["score"]),
-        float(chosen["confidence"]),
-    )
+    return [
+        _Hit(
+            item["x"],
+            item["y"],
+            item["w"],
+            item["h"],
+            side,
+            float(item["score"]),
+            float(item["confidence"]),
+        )
+        for item in raw
+    ]
 
 
 def _band_rect(width: int, height: int, side: str, fraction: float) -> tuple[int, int, int, int]:

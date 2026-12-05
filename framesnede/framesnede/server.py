@@ -14,13 +14,14 @@ from .batch import process_folder
 from .crop import (
     ANCHOR_TEXT,
     SIDE_NL,
+    CropBox,
     CropOffsets,
     clamp_box,
     nominal_picture_box,
     separate_picture_from_soundtrack,
     suggest_soundtrack_box,
 )
-from .detect import SIDES, find_perforation
+from .detect import SIDES, find_perforations
 from .images import entry_kind, list_frames, load_frame, to_rgb8
 from .picker import pick_folder, windows_drives
 from .synthetic import write_demo
@@ -317,7 +318,8 @@ def _inspect(path: Path, side: str, band: float, token: int, index: int) -> dict
     width, height = image.size
     preview_bytes, preview_width, preview_height = _jpeg_preview(image)
     rgb = to_rgb8(image)
-    perforation = find_perforation(rgb, side=side, band_fraction=band)
+    holes = find_perforations(rgb, side=side, band_fraction=band)
+    perforation = holes[0] if holes else None
     suggestion = None
     soundtrack = None
     if perforation is None:
@@ -325,10 +327,17 @@ def _inspect(path: Path, side: str, band: float, token: int, index: int) -> dict
         anchor_text = None
         found = None
     else:
+        picture = nominal_picture_box(perforation, holes)
         soundtrack_box = suggest_soundtrack_box(rgb, perforation)
-        box = separate_picture_from_soundtrack(
-            nominal_picture_box(perforation), soundtrack_box, perforation
-        )
+        if perforation.side in ("left", "right"):
+            soundtrack_box = CropBox(
+                soundtrack_box.left, picture.top, soundtrack_box.right, picture.bottom
+            )
+        else:
+            soundtrack_box = CropBox(
+                picture.left, soundtrack_box.top, picture.right, soundtrack_box.bottom
+            )
+        box = separate_picture_from_soundtrack(picture, soundtrack_box, perforation)
         box = clamp_box(box, width, height)
         suggestion = box.to_dict()
         soundtrack = soundtrack_box.to_dict()

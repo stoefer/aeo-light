@@ -17,6 +17,8 @@ const state = {
   browse: { purpose: "input", path: "", images: 0 },
   polling: false,
   picking: false,
+  anchorMode: "hole",
+  fallback: false,
 };
 
 const el = (id) => document.getElementById(id);
@@ -55,6 +57,12 @@ function init() {
     el("offSoundRight"),
   ]) {
     input.addEventListener("change", commitFields);
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        commitFields();
+      }
+    });
   }
   for (const button of document.querySelectorAll("[data-nudge]")) {
     button.addEventListener("click", () => {
@@ -150,6 +158,8 @@ function applyOpened(opened) {
   state.index = 0;
   state.info = null;
   state.offsets = null;
+  state.anchorMode = "hole";
+  state.fallback = false;
   state.lockedSide = null;
   state.sideChoice = "auto";
   state.referenceSize = null;
@@ -187,11 +197,7 @@ async function loadFrame(index) {
     if (info.perforation && state.sideChoice === "auto" && !state.lockedSide) {
       state.lockedSide = info.perforation.side;
     }
-    if (info.perforation && info.suggestion && !state.offsets) {
-      state.offsets = offsetsFromBox(info.suggestion, info.perforation);
-      if (state.sound) applySoundSuggestion();
-      state.referenceSize = { width: info.width, height: info.height };
-    }
+    adoptFrame(info);
     el("scrub").value = String(index);
     paintChrome();
     await showImage(info.preview_url, request);
@@ -233,7 +239,54 @@ function onSideChange() {
   state.sideChoice = el("side").value;
   state.lockedSide = state.sideChoice === "auto" ? null : state.sideChoice;
   state.offsets = null;
+  state.anchorMode = "hole";
+  state.fallback = false;
   loadFrame(state.index);
+}
+
+function adoptFrame(info) {
+  if (info.perforation && info.suggestion && (state.fallback || !state.offsets)) {
+    state.offsets = offsetsFromBox(info.suggestion, info.perforation);
+    state.anchorMode = "hole";
+    state.fallback = false;
+    if (state.sound) applySoundSuggestion();
+    state.referenceSize = { width: info.width, height: info.height };
+    return;
+  }
+  if (info.perforation && state.anchorMode === "corner" && state.offsets) {
+    const perf = info.perforation;
+    const shifted = {
+      left: state.offsets.left - perf.anchor_x,
+      right: state.offsets.right - perf.anchor_x,
+      top: state.offsets.top - perf.anchor_y,
+      bottom: state.offsets.bottom - perf.anchor_y,
+    };
+    if (state.offsets.sound_left != null && state.offsets.sound_right != null) {
+      const vertical = perf.side === "left" || perf.side === "right";
+      const anchor = vertical ? perf.anchor_x : perf.anchor_y;
+      shifted.sound_left = state.offsets.sound_left - anchor;
+      shifted.sound_right = state.offsets.sound_right - anchor;
+    }
+    state.offsets = shifted;
+    state.anchorMode = "hole";
+    state.fallback = false;
+    if (!state.referenceSize) {
+      state.referenceSize = { width: info.width, height: info.height };
+    }
+    return;
+  }
+  if (!info.perforation && !state.offsets) {
+    const marginX = Math.max(8, Math.round(info.width * 0.12));
+    const marginY = Math.max(8, Math.round(info.height * 0.12));
+    state.offsets = {
+      left: marginX,
+      top: marginY,
+      right: Math.max(marginX + 8, info.width - marginX),
+      bottom: Math.max(marginY + 8, info.height - marginY),
+    };
+    state.anchorMode = "corner";
+    state.fallback = true;
+  }
 }
 
 function onBand() {
@@ -253,6 +306,8 @@ function resetLines() {
     return;
   }
   state.offsets = offsetsFromBox(info.suggestion, info.perforation);
+  state.anchorMode = "hole";
+  state.fallback = false;
   if (state.sound) applySoundSuggestion();
   if (!state.referenceSize) {
     state.referenceSize = { width: info.width, height: info.height };
@@ -304,26 +359,40 @@ function offsetsFromBox(box, perforation) {
   };
 }
 
+function readOffset(value) {
+  const text = String(value).trim().replace(/\s+/g, "").replaceAll("−", "-").replace(",", ".");
+  if (!/^[+-]?\d+(?:\.\d+)?$/.test(text)) return null;
+  const number = Number(text);
+  return Number.isFinite(number) ? Math.round(number) : null;
+}
+
 function commitFields() {
   const next = {
-    left: Math.round(Number(el("offLeft").value)),
-    right: Math.round(Number(el("offRight").value)),
-    top: Math.round(Number(el("offTop").value)),
-    bottom: Math.round(Number(el("offBottom").value)),
+    left: readOffset(el("offLeft").value),
+    right: readOffset(el("offRight").value),
+    top: readOffset(el("offTop").value),
+    bottom: readOffset(el("offBottom").value),
   };
+  if ([next.left, next.right, next.top, next.bottom].some((value) => value == null)) {
+    const started = ["offLeft", "offRight", "offTop", "offBottom"].some((id) => el(id).value.trim());
+    if (started) setStatus("Vul de vier afstanden in als hele pixels.", true);
+    return;
+  }
   if (state.offsets && state.offsets.sound_left != null) {
     next.sound_left = state.offsets.sound_left;
     next.sound_right = state.offsets.sound_right;
   }
   if (state.sound) {
-    next.sound_left = Math.round(Number(el("offSoundLeft").value));
-    next.sound_right = Math.round(Number(el("offSoundRight").value));
-  }
-  const values = [next.left, next.right, next.top, next.bottom];
-  if (state.sound) values.push(next.sound_left, next.sound_right);
-  if (values.some((value) => !Number.isFinite(value))) {
-    paintChrome();
-    return;
+    const soundLeft = readOffset(el("offSoundLeft").value);
+    const soundRight = readOffset(el("offSoundRight").value);
+    if (soundLeft == null || soundRight == null) {
+      if (el("offSoundLeft").value.trim() || el("offSoundRight").value.trim()) {
+        setStatus("Vul beide afstanden van de geluidstrack in.", true);
+      }
+      return;
+    }
+    next.sound_left = soundLeft;
+    next.sound_right = soundRight;
   }
   if (next.right - next.left < 8 || next.bottom - next.top < 8) {
     setStatus("De uitsnede is te klein.", true);
@@ -336,6 +405,7 @@ function commitFields() {
     return;
   }
   state.offsets = next;
+  state.fallback = false;
   setStatus("");
   paintChrome();
   layout();
@@ -348,6 +418,7 @@ function nudge(line, stepPx) {
   if (next.right - next.left < 8 || next.bottom - next.top < 8) return;
   if (next.sound_left != null && next.sound_right - next.sound_left < 4) return;
   state.offsets = next;
+  state.fallback = false;
   paintChrome();
   draw();
   stage.focus();
@@ -380,7 +451,9 @@ function paintChrome() {
     el("anchorText").textContent = "";
   } else if (!info.perforation) {
     el("perfSummary").textContent = info.message;
-    el("anchorText").textContent = "";
+    el("anchorText").textContent = state.anchorMode === "corner"
+      ? "Geen perforatie. De getallen zijn pixels vanaf de linkerbovenhoek. Ze schuiven pas mee zodra een gat gevonden is."
+      : "";
   } else {
     const perf = info.perforation;
     const locked = state.lockedSide ? ` Vastgezet op ${sideLabel(state.lockedSide)}.` : "";
@@ -413,9 +486,9 @@ function syncFields() {
     ["offBottom", "bottom"],
   ]) {
     const input = el(id);
+    input.disabled = !state.info;
     if (document.activeElement === input) continue;
-    input.value = offsets ? String(offsets[key]) : "";
-    input.disabled = !offsets;
+    if (offsets) input.value = String(offsets[key]);
   }
   const soundFields = [
     ["offSoundLeft", "sound_left"],
@@ -423,9 +496,9 @@ function syncFields() {
   ];
   for (const [id, key] of soundFields) {
     const input = el(id);
+    input.disabled = !state.info || !state.sound;
     if (document.activeElement === input) continue;
-    input.value = offsets && offsets[key] != null ? String(offsets[key]) : "";
-    input.disabled = !offsets || !state.sound;
+    if (offsets && offsets[key] != null) input.value = String(offsets[key]);
   }
   const labels = soundIsVertical()
     ? ["Geluid, linkse lijn", "Geluid, rechtse lijn"]
@@ -543,35 +616,43 @@ function soundOnPreview() {
   };
 }
 
+function anchorOf() {
+  const perf = state.info && state.info.perforation;
+  if (perf && state.anchorMode !== "corner") return { x: perf.anchor_x, y: perf.anchor_y };
+  return { x: 0, y: 0 };
+}
+
 function cropOnPreview() {
   const info = state.info;
-  const perf = info.perforation;
   const offsets = state.offsets;
+  if (!info || !offsets) return null;
+  const anchor = anchorOf();
   const scaleX = info.preview_width / info.width;
   const scaleY = info.preview_height / info.height;
-  const left = (perf.anchor_x + offsets.left) * scaleX;
-  const right = (perf.anchor_x + offsets.right) * scaleX;
-  const top = (perf.anchor_y + offsets.top) * scaleY;
-  const bottom = (perf.anchor_y + offsets.bottom) * scaleY;
+  const left = (anchor.x + offsets.left) * scaleX;
+  const right = (anchor.x + offsets.right) * scaleX;
+  const top = (anchor.y + offsets.top) * scaleY;
+  const bottom = (anchor.y + offsets.bottom) * scaleY;
   return { x: left, y: top, width: right - left, height: bottom - top, left, right, top, bottom };
 }
 
 function draw() {
   const info = state.info;
   overlay.replaceChildren();
-  if (!info || !info.perforation || !state.offsets) return;
+  if (!info || !state.offsets) return;
+  const crop = cropOnPreview();
+  if (!crop) return;
   const pw = info.preview_width;
   const ph = info.preview_height;
   const scale = state.view.scale || 1;
   const unit = 1 / scale;
   overlay.setAttribute("viewBox", `0 0 ${pw} ${ph}`);
-  const crop = cropOnPreview();
   const sound = state.sound ? soundOnPreview() : null;
   const perf = info.perforation;
   const scaleX = pw / info.width;
   const scaleY = ph / info.height;
   const parts = [];
-  if (state.mode === "scan") {
+  if (state.mode === "scan" && perf) {
     const holeX = perf.x * scaleX;
     const holeY = perf.y * scaleY;
     const holeW = perf.width * scaleX;
@@ -589,15 +670,17 @@ function draw() {
       `<rect width="${pw}" height="${ph}" fill="rgba(0,0,0,0.55)" mask="url(#dimMask)"/>`
     );
   }
-  parts.push(
-    `<rect x="${perf.x * scaleX}" y="${perf.y * scaleY}" width="${perf.width * scaleX}" height="${perf.height * scaleY}" fill="none" stroke="#8dcea0" stroke-width="${1.6 * unit}" stroke-dasharray="${6 * unit} ${4 * unit}"/>`
-  );
-  const ax = perf.anchor_x * scaleX;
-  const ay = perf.anchor_y * scaleY;
-  parts.push(
-    `<line x1="${ax - 8 * unit}" y1="${ay}" x2="${ax + 8 * unit}" y2="${ay}" stroke="#8dcea0" stroke-width="${1.6 * unit}"/>`,
-    `<line x1="${ax}" y1="${ay - 8 * unit}" x2="${ax}" y2="${ay + 8 * unit}" stroke="#8dcea0" stroke-width="${1.6 * unit}"/>`
-  );
+  if (perf && state.anchorMode !== "corner") {
+    parts.push(
+      `<rect x="${perf.x * scaleX}" y="${perf.y * scaleY}" width="${perf.width * scaleX}" height="${perf.height * scaleY}" fill="none" stroke="#8dcea0" stroke-width="${1.6 * unit}" stroke-dasharray="${6 * unit} ${4 * unit}"/>`
+    );
+    const ax = perf.anchor_x * scaleX;
+    const ay = perf.anchor_y * scaleY;
+    parts.push(
+      `<line x1="${ax - 8 * unit}" y1="${ay}" x2="${ax + 8 * unit}" y2="${ay}" stroke="#8dcea0" stroke-width="${1.6 * unit}"/>`,
+      `<line x1="${ax}" y1="${ay - 8 * unit}" x2="${ax}" y2="${ay + 8 * unit}" stroke="#8dcea0" stroke-width="${1.6 * unit}"/>`
+    );
+  }
   const lines = [
     ["left", "v", crop.left, fmt(state.offsets.left)],
     ["right", "v", crop.right, fmt(state.offsets.right)],
@@ -738,7 +821,7 @@ function zoomOneToOne() {
 }
 
 function hitLine(event) {
-  if (!state.info || !state.info.perforation || !state.offsets) return null;
+  if (!state.info || !state.offsets) return null;
   const point = screenToPreview(event.clientX, event.clientY);
   if (!point) return null;
   const rect = frame.getBoundingClientRect();
@@ -777,22 +860,23 @@ function moveLine(line, event) {
   const point = screenToPreview(event.clientX, event.clientY);
   if (!point || !state.offsets) return;
   const info = state.info;
-  const perf = info.perforation;
   const fullX = clamp(Math.round(point.x * info.width / info.preview_width), 0, info.width);
   const fullY = clamp(Math.round(point.y * info.height / info.preview_height), 0, info.height);
+  const anchor = anchorOf();
   const next = { ...state.offsets };
-  if (line === "left") next.left = Math.min(fullX, perf.anchor_x + next.right - 8) - perf.anchor_x;
-  if (line === "right") next.right = Math.max(fullX, perf.anchor_x + next.left + 8) - perf.anchor_x;
-  if (line === "top") next.top = Math.min(fullY, perf.anchor_y + next.bottom - 8) - perf.anchor_y;
-  if (line === "bottom") next.bottom = Math.max(fullY, perf.anchor_y + next.top + 8) - perf.anchor_y;
+  if (line === "left") next.left = Math.min(fullX, anchor.x + next.right - 8) - anchor.x;
+  if (line === "right") next.right = Math.max(fullX, anchor.x + next.left + 8) - anchor.x;
+  if (line === "top") next.top = Math.min(fullY, anchor.y + next.bottom - 8) - anchor.y;
+  if (line === "bottom") next.bottom = Math.max(fullY, anchor.y + next.top + 8) - anchor.y;
   if (line === "sound_left" || line === "sound_right") {
     const vertical = soundIsVertical();
     const pos = vertical ? fullX : fullY;
-    const anchor = vertical ? perf.anchor_x : perf.anchor_y;
-    if (line === "sound_left") next.sound_left = Math.min(pos, anchor + next.sound_right - 4) - anchor;
-    if (line === "sound_right") next.sound_right = Math.max(pos, anchor + next.sound_left + 4) - anchor;
+    const soundAnchor = vertical ? anchor.x : anchor.y;
+    if (line === "sound_left") next.sound_left = Math.min(pos, soundAnchor + next.sound_right - 4) - soundAnchor;
+    if (line === "sound_right") next.sound_right = Math.max(pos, soundAnchor + next.sound_left + 4) - soundAnchor;
   }
   state.offsets = next;
+  state.fallback = false;
   syncFields();
   draw();
 }

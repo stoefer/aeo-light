@@ -18,7 +18,7 @@ from framesnede.crop import (
     separate_picture_from_soundtrack,
     suggest_soundtrack_box,
 )
-from framesnede.detect import find_perforation
+from framesnede.detect import find_perforation, find_perforations
 from framesnede.images import list_frames
 from framesnede.synthetic import DEMO_SHIFTS, make_scan, perforation_from_truth
 
@@ -31,6 +31,23 @@ def test_sharp_hole_is_measured_exactly():
     assert found.side == "left"
     assert (found.anchor_x, found.anchor_y) == truth["anchor"]
     assert found.confidence > 0.5
+
+
+def test_two_holes_put_the_frame_between_them():
+    image = np.full((800, 1000, 3), 14, dtype=np.uint8)
+    hole = (246, 246, 246)
+    image[130:530, 220:860] = (70, 90, 60)
+    image[40:124, 36:156] = hole
+    image[535:619, 36:156] = hole
+    holes = find_perforations(image, side="left")
+    assert len(holes) >= 2
+    box = nominal_picture_box(holes[0], holes)
+    upper = min(holes, key=lambda item: item.y)
+    lower = max(holes, key=lambda item: item.y)
+    assert box.top >= upper.y + upper.h - 4
+    assert box.bottom <= lower.y + 4
+    assert box.height > 200
+    assert box.left > upper.x + upper.w
 
 
 def test_suggestion_lands_on_the_picture():

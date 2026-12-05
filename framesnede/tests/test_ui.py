@@ -48,11 +48,19 @@ def test_lines_stay_locked_while_browsing_and_the_folder_is_cut(tmp_path: Path):
             assert first["offsets"]["right"] > first["offsets"]["left"]
             left_before = page.locator("#overlay line[data-line='left']").get_attribute("x1")
 
+            assert page.locator("#offLeft").is_enabled()
             page.locator("#offLeft").fill(str(first["offsets"]["left"] + 15))
             page.locator("#offLeft").blur()
+            top_field = page.locator("#offTop")
+            top_field.click()
+            top_field.press("Control+a")
+            top_field.press("Backspace")
+            top_field.press_sequentially("-30")
+            top_field.press("Enter")
             moved = page.evaluate("() => window.__framesnede.state()")
             assert moved["offsets"]["left"] == first["offsets"]["left"] + 15
             assert moved["offsets"]["right"] == first["offsets"]["right"]
+            assert moved["offsets"]["top"] == -30
             left_after = page.locator("#overlay line[data-line='left']").get_attribute("x1")
             assert float(left_after) > float(left_before)
 

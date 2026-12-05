@@ -31,7 +31,8 @@ body {
 }
 
 header, .toolbar, .transport, aside, button, input, select {
-  font: inherit;
+  font-family: inherit;
+  font-size: inherit;
 }
 
 header {
@@ -187,7 +188,12 @@ input[type="text"], input[type="number"], select {
   color: var(--ink);
   padding: 8px 10px;
 }
-input[type="number"] { width: 7.2em; text-align: right; font-variant-numeric: tabular-nums; }
+input[type="number"], .spin input {
+  width: 7.2em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  line-height: normal;
+}
 input[type="range"] { width: 100%; accent-color: var(--gold); }
 input:focus, select:focus, button:focus-visible {
   outline: 2px solid var(--gold);

@@ -32,7 +32,7 @@ De app opent in de browser en draait alleen op deze computer.
 
 1. Kies de map met scans (JPG, PNG, TIFF, BMP of WebP), of gebruik de voorbeeldframes.
 2. Controleer het groene kader rond de perforatie.
-3. Sleep de vier lijnen tot het filmbeeld goed zit. De getallen ernaast zijn de afstand tot de ankerhoek van de perforatie.
+3. De vier lijnen staan bij twee perforaties al op het filmbeeld ertussen. Sleep ze bij, of typ de afstand tot de ankerhoek rechtstreeks in het veld.
 4. Blader een paar frames verder. De lijnen moeten met de perforatie mee bewegen en hetzelfde beelddeel raken.
 5. Bij film met perforatie aan één kant: vink *Geluidstrack mee uitsnijden* aan en zet de twee oranje lijnen om de optische strook. Die strook zit tegenover de perforatie.
 6. Kies een andere doelmap en verwerk de hele map.

@@ -7,6 +7,7 @@ afstand tot de rand, en dus ook de grootte van het kader, blijft gelijk.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -135,9 +136,24 @@ def offsets_from_box(perf: Perforation, box: CropBox) -> CropOffsets:
     )
 
 
-def nominal_picture_box(perf: Perforation) -> CropBox:
-    """Eerste voorstel voor het filmkader, gecentreerd op de perforatie."""
+def nominal_picture_box(
+    perf: Perforation,
+    holes: Sequence[Perforation] | None = None,
+) -> CropBox:
+    """Eerste voorstel voor één filmbeeld.
 
+    Op echte 16mm zit de perforatie op de beeldlijn, niet midden in het beeld.
+    Staan er twee gaten op de scan, dan komt het kader ertussen. Met één gat
+    blijft het voorstel gecentreerd op dat gat; dat is alleen een beginpunt.
+    """
+
+    between = _picture_between_holes(perf, holes or ())
+    if between is not None:
+        return between
+    return _centered_picture_box(perf)
+
+
+def _centered_picture_box(perf: Perforation) -> CropBox:
     if perf.side in ("left", "right"):
         along = perf.h
         across = perf.w
@@ -169,6 +185,54 @@ def nominal_picture_box(perf: Perforation) -> CropBox:
             bottom = perf.y - gap
             top = bottom - frame_across
     return CropBox(left, top, right, bottom)
+
+
+def _picture_between_holes(
+    perf: Perforation,
+    holes: Sequence[Perforation],
+) -> CropBox | None:
+    """Kader tussen twee opeenvolgende perforaties, als de stap een beeld is."""
+
+    same = [hole for hole in holes if hole.side == perf.side]
+    if len(same) < 2:
+        return None
+    vertical = perf.side in ("left", "right")
+    same.sort(key=lambda hole: (hole.y if vertical else hole.x, hole.x if vertical else hole.y))
+    along = max(1, perf.h if vertical else perf.w)
+    expected = along * FRAME_ALONG_PER_PERF
+    best: tuple[float, float, int, int] | None = None
+    for upper, lower in zip(same, same[1:]):
+        if vertical:
+            pitch = (lower.y + lower.h / 2.0) - (upper.y + upper.h / 2.0)
+            start = upper.y + upper.h
+            end = lower.y
+        else:
+            pitch = (lower.x + lower.w / 2.0) - (upper.x + upper.w / 2.0)
+            start = upper.x + upper.w
+            end = lower.x
+        if pitch <= 0 or end - start < along * 2:
+            continue
+        error = abs(pitch - expected) / expected
+        if error > 0.35:
+            continue
+        anchor = perf.anchor_y if vertical else perf.anchor_x
+        mid = (start + end) / 2.0
+        rank = (error, abs(mid - anchor))
+        if best is None or rank < best[:2]:
+            best = (rank[0], rank[1], start, end)
+    if best is None:
+        return None
+    start = best[2]
+    end = best[3]
+    inset = max(1, int(round(along * 0.06)))
+    start += inset
+    end -= inset
+    if end - start < 8:
+        return None
+    across = _centered_picture_box(perf)
+    if vertical:
+        return CropBox(across.left, start, across.right, end)
+    return CropBox(start, across.top, end, across.bottom)
 
 
 def clamp_box(box: CropBox, width: int, height: int) -> CropBox:
