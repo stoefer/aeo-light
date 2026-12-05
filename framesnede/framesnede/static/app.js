@@ -1,0 +1,2028 @@
+const state = {
+  inputDir: "",
+  frames: [],
+  index: 0,
+  info: null,
+  offsets: null,
+  sideChoice: "auto",
+  lockedSide: null,
+  band: 0.36,
+  sensitivity: 50,
+  lastScan: null,
+  previousScan: null,
+  mode: "scan",
+  sound: false,
+  soundAttached: false,
+  pictureEdge: null,
+  referenceSize: null,
+  selected: "left",
+  token: 0,
+  drag: null,
+  view: { zoom: 1, panX: 0, panY: 0, scale: 1 },
+  browse: { purpose: "input", path: "", images: 0 },
+  polling: false,
+  picking: false,
+  jobRunning: false,
+  jobStartedAt: 0,
+  aborting: false,
+  outputCount: null,
+  outputExists: false,
+  outputCountToken: 0,
+  completed: new Set(),
+  projectName: "",
+  restore: null,
+  pendingOffsets: null,
+  pendingReference: null,
+  pausing: false,
+  anchorMode: "hole",
+  fallback: false,
+  perfPad: { left: 0, top: 0, right: 0, bottom: 0 },
+};
+
+const el = (id) => document.getElementById(id);
+const stage = el("stage");
+const world = el("world");
+const frame = el("frame");
+const overlay = el("overlay");
+
+function init() {
+  el("openInput").addEventListener("click", () => openFolder(el("inputPath").value));
+  el("inputPath").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") openFolder(el("inputPath").value);
+  });
+  el("browseInput").addEventListener("click", () => chooseFolder("input"));
+  el("browseOutput").addEventListener("click", () => chooseFolder("output"));
+  el("loadDemo").addEventListener("click", loadDemo);
+  el("emptyDemo").addEventListener("click", loadDemo);
+  el("prev").addEventListener("click", () => step(-1));
+  el("next").addEventListener("click", () => step(1));
+  el("scrub").addEventListener("input", () => loadFrame(Number(el("scrub").value)));
+  el("side").addEventListener("change", onSideChange);
+  el("band").addEventListener("input", onBand);
+  el("sensitivity").addEventListener("input", onSensitivity);
+  el("resetDetection").addEventListener("click", resetDetection);
+  el("scanErrors").addEventListener("click", startScan);
+  el("relock").addEventListener("click", () => {
+    state.sideChoice = "auto";
+    state.lockedSide = null;
+    el("side").value = "auto";
+    state.perfPad = { left: 0, top: 0, right: 0, bottom: 0 };
+    loadFrame(state.index);
+  });
+  el("resetLines").addEventListener("click", resetLines);
+  el("resetPerf").addEventListener("click", () => setPerfPad({ left: 0, top: 0, right: 0, bottom: 0 }));
+  for (const input of [el("perfLeft"), el("perfRight"), el("perfTop"), el("perfBottom")]) {
+    input.addEventListener("change", commitPerfPad);
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        commitPerfPad();
+      }
+    });
+  }
+  for (const input of [
+    el("offLeft"),
+    el("offRight"),
+    el("offTop"),
+    el("offBottom"),
+    el("offSoundLeft"),
+    el("offSoundRight"),
+  ]) {
+    input.addEventListener("change", commitFields);
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        commitFields();
+      }
+    });
+  }
+  for (const button of document.querySelectorAll("[data-nudge]")) {
+    button.addEventListener("click", () => {
+      const line = button.dataset.nudge;
+      const step = Number(button.dataset.step);
+      if (String(line).startsWith("perf-")) nudgePerf(line.slice(5), step);
+      else nudge(line, step);
+    });
+  }
+  for (const row of document.querySelectorAll(".offset")) {
+    row.addEventListener("click", (event) => {
+      if (event.target.closest("button, input")) return;
+      state.selected = row.dataset.line;
+      markSelected();
+      draw();
+      stage.focus();
+    });
+  }
+  el("viewScan").addEventListener("click", () => setMode("scan"));
+  el("viewCrop").addEventListener("click", () => setMode("crop"));
+  el("viewSound").addEventListener("click", () => setMode("sound"));
+  el("soundEnabled").addEventListener("change", toggleSound);
+  el("soundSeparate").addEventListener("change", () => {
+    if (el("soundSeparate").checked) setSoundAttached(false);
+  });
+  el("soundAttached").addEventListener("change", () => {
+    if (el("soundAttached").checked) setSoundAttached(true);
+  });
+  el("zoomOut").addEventListener("click", () => zoomBy(1 / 1.2));
+  el("zoomIn").addEventListener("click", () => zoomBy(1.2));
+  el("zoomFit").addEventListener("click", () => {
+    state.view.zoom = 1;
+    state.view.panX = 0;
+    state.view.panY = 0;
+    layout();
+  });
+  el("zoomOne").addEventListener("click", zoomOneToOne);
+  el("process").addEventListener("click", startProcess);
+  el("pause").addEventListener("click", pauseJob);
+  el("saveProject").addEventListener("click", saveProject);
+  el("newProject").addEventListener("click", newProject);
+  el("loadProject").addEventListener("click", openSavedProject);
+  el("projectList").addEventListener("change", paintChrome);
+  el("cancel").addEventListener("click", abortJob);
+  el("scanCancel").addEventListener("click", abortJob);
+  el("outputPath").addEventListener("input", scheduleOutputCount);
+  el("closeModal").addEventListener("click", closeModal);
+  el("useDir").addEventListener("click", useDirectory);
+  el("jumpForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    browse(el("jumpPath").value);
+  });
+  el("modal").addEventListener("click", (event) => {
+    if (event.target === el("modal")) closeModal();
+  });
+
+  stage.addEventListener("pointerdown", onPointerDown);
+  stage.addEventListener("pointermove", onPointerMove);
+  stage.addEventListener("pointerup", onPointerUp);
+  stage.addEventListener("pointercancel", onPointerUp);
+  stage.addEventListener("wheel", onWheel, { passive: false });
+  stage.addEventListener("keydown", onKeyDown);
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeModal();
+  });
+  new ResizeObserver(() => {
+    if (state.info) layout();
+  }).observe(stage);
+  refreshProjectList();
+
+  window.__framesnede = {
+    state: () => ({
+      offsets: state.offsets ? { ...state.offsets } : null,
+      index: state.index,
+      lockedSide: state.lockedSide,
+      sideChoice: state.sideChoice,
+      perforation: state.info && state.info.perforation,
+      perfPad: { ...state.perfPad },
+      width: state.info && state.info.width,
+      height: state.info && state.info.height,
+      mode: state.mode,
+      sound: state.sound,
+      soundAttached: state.soundAttached,
+      inputDir: state.inputDir,
+      sensitivity: state.sensitivity,
+      band: state.band,
+    }),
+    etaText,
+  };
+}
+
+async function loadDemo() {
+  setStatus("Voorbeeldframes maken…");
+  try {
+    const opened = await post("/api/demo", {});
+    applyOpened(opened);
+  } catch (error) {
+    setStatus(error.message, true);
+  }
+}
+
+async function openFolder(path) {
+  setStatus("Map openen…");
+  try {
+    const opened = await post("/api/open", { path });
+    applyOpened(opened);
+  } catch (error) {
+    state.restore = null;
+    setStatus(error.message, true);
+  }
+}
+
+function applyOpened(opened) {
+  const restore = state.restore;
+  state.restore = null;
+  state.inputDir = opened.path;
+  state.frames = opened.frames;
+  state.index = 0;
+  state.info = null;
+  state.offsets = null;
+  state.anchorMode = "hole";
+  state.fallback = false;
+  state.lockedSide = null;
+  state.sideChoice = "auto";
+  state.referenceSize = null;
+  state.mode = "scan";
+  state.sound = false;
+  state.soundAttached = false;
+  state.pendingOffsets = null;
+  state.pendingReference = null;
+  el("soundEnabled").checked = false;
+  el("soundSeparate").checked = true;
+  el("soundAttached").checked = false;
+  state.view = { zoom: 1, panX: 0, panY: 0, scale: 1 };
+  el("side").value = "auto";
+  el("inputPath").value = opened.path;
+  if (restore) {
+    state.completed = new Set(restore.completed || []);
+    state.projectName = restore.name || "";
+    el("projectName").value = state.projectName;
+    el("outputPath").value = restore.output_dir || "";
+    state.band = Number(restore.band);
+    state.sensitivity = Number(restore.sensitivity);
+    el("band").value = String(Math.round(state.band * 100));
+    el("bandLabel").textContent = `${el("band").value}%`;
+    el("sensitivity").value = String(state.sensitivity);
+    el("sensitivityLabel").textContent = String(state.sensitivity);
+    state.sideChoice = restore.side;
+    state.lockedSide = restore.side;
+    el("side").value = restore.side;
+    state.sound = Boolean(restore.sound);
+    state.soundAttached = Boolean(restore.sound_attached);
+    el("soundEnabled").checked = state.sound;
+    el("soundSeparate").checked = !state.soundAttached;
+    el("soundAttached").checked = state.soundAttached;
+    state.pendingOffsets = restore.offsets ? { ...restore.offsets } : null;
+    state.pendingReference = restore.reference_size || null;
+    state.perfPad = clampPad(restore.perf_pad);
+    scheduleOutputCount();
+  } else {
+    state.completed = new Set();
+    state.projectName = folderTitle(opened.path);
+    state.perfPad = { left: 0, top: 0, right: 0, bottom: 0 };
+    el("projectName").value = state.projectName;
+  }
+  world.hidden = true;
+  el("empty").hidden = false;
+  el("viewScan").classList.add("active");
+  el("viewCrop").classList.remove("active");
+  el("viewSound").classList.remove("active");
+  el("scrub").max = String(Math.max(0, opened.count - 1));
+  el("scrub").value = "0";
+  paintCounts();
+  closeModal();
+  setStatus("");
+  loadFrame(0);
+}
+
+async function loadFrame(index) {
+  if (!state.frames.length) return;
+  index = Math.max(0, Math.min(state.frames.length - 1, index));
+  const request = ++state.token;
+  state.drag = null;
+  el("perfSummary").textContent = "Perforatie meten…";
+  try {
+    const info = await getJson(
+      `/api/frame?index=${index}&side=${encodeURIComponent(requestSide())}&band=${state.band}&sensitivity=${state.sensitivity}`
+    );
+    if (request !== state.token) return;
+    state.index = index;
+    state.info = info;
+    info.rawPerforation = info.perforation ? { ...info.perforation } : null;
+    info.perforation = adjustedPerforation(info.rawPerforation, state.perfPad, info.width, info.height);
+    if (info.perforation && state.sideChoice === "auto" && !state.lockedSide) {
+      state.lockedSide = info.perforation.side;
+    }
+    adoptFrame(info);
+    el("scrub").value = String(index);
+    paintChrome();
+    await showImage(info.preview_url, request);
+  } catch (error) {
+    if (request !== state.token) return;
+    setStatus(error.message, true);
+  }
+}
+
+function showImage(url, request) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done || request !== state.token) return;
+      done = true;
+      world.hidden = false;
+      el("empty").hidden = true;
+      layout();
+      resolve();
+    };
+    frame.onload = finish;
+    frame.onerror = () => {
+      if (request !== state.token) return;
+      setStatus("Het voorbeeldbeeld kon niet geladen worden.", true);
+      resolve();
+    };
+    frame.src = url;
+    if (frame.complete && frame.naturalWidth) finish();
+  });
+}
+
+function requestSide() {
+  if (state.sideChoice !== "auto") return state.sideChoice;
+  if (state.lockedSide) return state.lockedSide;
+  return "auto";
+}
+
+function onSideChange() {
+  state.sideChoice = el("side").value;
+  state.lockedSide = state.sideChoice === "auto" ? null : state.sideChoice;
+  state.perfPad = { left: 0, top: 0, right: 0, bottom: 0 };
+  state.offsets = null;
+  state.anchorMode = "hole";
+  state.fallback = false;
+  loadFrame(state.index);
+}
+
+function adoptFrame(info) {
+  if (state.pendingOffsets) {
+    state.offsets = state.pendingOffsets;
+    state.pendingOffsets = null;
+    state.anchorMode = "hole";
+    state.fallback = false;
+    if (state.pendingReference) {
+      state.referenceSize = state.pendingReference;
+      state.pendingReference = null;
+    }
+    return;
+  }
+  if (info.perforation && info.suggestion && (state.fallback || !state.offsets)) {
+    state.offsets = offsetsFromBox(info.suggestion, info.perforation);
+    state.anchorMode = "hole";
+    state.fallback = false;
+    applyChosenSound(info);
+    state.referenceSize = { width: info.width, height: info.height };
+    return;
+  }
+  if (info.perforation && state.anchorMode === "corner" && state.offsets) {
+    const perf = info.perforation;
+    const shifted = {
+      left: state.offsets.left - perf.anchor_x,
+      right: state.offsets.right - perf.anchor_x,
+      top: state.offsets.top - perf.anchor_y,
+      bottom: state.offsets.bottom - perf.anchor_y,
+    };
+    if (state.offsets.sound_left != null && state.offsets.sound_right != null) {
+      const vertical = perf.side === "left" || perf.side === "right";
+      const anchor = vertical ? perf.anchor_x : perf.anchor_y;
+      shifted.sound_left = state.offsets.sound_left - anchor;
+      shifted.sound_right = state.offsets.sound_right - anchor;
+    }
+    state.offsets = shifted;
+    state.anchorMode = "hole";
+    state.fallback = false;
+    if (!state.referenceSize) {
+      state.referenceSize = { width: info.width, height: info.height };
+    }
+    return;
+  }
+  if (!info.perforation && !state.offsets) {
+    const marginX = Math.max(8, Math.round(info.width * 0.12));
+    const marginY = Math.max(8, Math.round(info.height * 0.12));
+    state.offsets = {
+      left: marginX,
+      top: marginY,
+      right: Math.max(marginX + 8, info.width - marginX),
+      bottom: Math.max(marginY + 8, info.height - marginY),
+    };
+    state.anchorMode = "corner";
+    state.fallback = true;
+  }
+}
+
+function onBand() {
+  state.band = Number(el("band").value) / 100;
+  el("bandLabel").textContent = `${el("band").value}%`;
+  loadFrame(state.index);
+}
+
+function onSensitivity() {
+  state.sensitivity = Number(el("sensitivity").value);
+  el("sensitivityLabel").textContent = el("sensitivity").value;
+  loadFrame(state.index);
+}
+
+function resetDetection() {
+  state.band = 0.36;
+  state.sensitivity = 50;
+  el("band").value = "36";
+  el("bandLabel").textContent = "36%";
+  el("sensitivity").value = "50";
+  el("sensitivityLabel").textContent = "50";
+  loadFrame(state.index);
+}
+
+function step(delta) {
+  loadFrame(state.index + delta);
+}
+
+function resetLines() {
+  const info = state.info;
+  if (!info || !info.perforation || !info.suggestion) {
+    setStatus("Er is geen perforatie om het kader op te zetten.", true);
+    return;
+  }
+  state.offsets = offsetsFromBox(info.suggestion, info.perforation);
+  state.anchorMode = "hole";
+  state.fallback = false;
+  applyChosenSound(info);
+  if (!state.referenceSize) {
+    state.referenceSize = { width: info.width, height: info.height };
+  }
+  setStatus("");
+  paintChrome();
+  layout();
+}
+
+function toggleSound() {
+  state.sound = el("soundEnabled").checked;
+  if (!state.sound) {
+    restorePictureEdge();
+    state.soundAttached = false;
+    state.pictureEdge = null;
+    el("soundSeparate").checked = true;
+    if (state.mode === "sound") state.mode = "scan";
+  } else if (state.soundAttached) {
+    setSoundAttached(true);
+    return;
+  } else {
+    applySoundSuggestion();
+  }
+  setStatus("");
+  paintChrome();
+  layout();
+}
+
+function farKey(side) {
+  if (side === "right") return "left";
+  if (side === "top") return "bottom";
+  if (side === "bottom") return "top";
+  return "right";
+}
+
+function applyChosenSound(info) {
+  if (!state.sound || !state.offsets || !info || !info.perforation) return;
+  if (state.soundAttached && info.attached) {
+    const key = farKey(info.perforation.side);
+    state.pictureEdge = state.offsets[key];
+    state.offsets[key] = offsetsFromBox(info.attached, info.perforation)[key];
+    delete state.offsets.sound_left;
+    delete state.offsets.sound_right;
+    return;
+  }
+  applySoundSuggestion();
+}
+
+function restorePictureEdge() {
+  if (state.pictureEdge == null || !state.offsets || !state.info || !state.info.perforation) return;
+  state.offsets[farKey(state.info.perforation.side)] = state.pictureEdge;
+  state.pictureEdge = null;
+}
+
+function setSoundAttached(attached) {
+  state.soundAttached = attached;
+  if (attached && state.mode === "sound") state.mode = "scan";
+  if (!state.offsets || !state.info || !state.info.perforation) {
+    paintChrome();
+    layout();
+    return;
+  }
+  if (attached) {
+    const info = state.info;
+    const key = farKey(info.perforation.side);
+    if (state.pictureEdge == null) state.pictureEdge = state.offsets[key];
+    if (info.attached) {
+      state.offsets[key] = offsetsFromBox(info.attached, info.perforation)[key];
+    }
+    delete state.offsets.sound_left;
+    delete state.offsets.sound_right;
+  } else {
+    restorePictureEdge();
+    applySoundSuggestion();
+  }
+  setStatus("");
+  paintChrome();
+  layout();
+}
+
+function applySoundSuggestion() {
+  const info = state.info;
+  if (!state.offsets || !info || !info.perforation || !info.soundtrack) return;
+  if (state.offsets.sound_left != null && state.offsets.sound_right != null) return;
+  const added = soundOffsetsFromBox(info.soundtrack, info.perforation);
+  state.offsets = { ...state.offsets, ...added };
+}
+
+function soundOffsetsFromBox(box, perforation) {
+  const vertical = perforation.side === "left" || perforation.side === "right";
+  return {
+    sound_left: vertical ? box.left - perforation.anchor_x : box.top - perforation.anchor_y,
+    sound_right: vertical ? box.right - perforation.anchor_x : box.bottom - perforation.anchor_y,
+  };
+}
+
+function soundIsVertical() {
+  const side = (state.info && state.info.perforation && state.info.perforation.side) || state.lockedSide;
+  return side !== "top" && side !== "bottom";
+}
+
+function offsetsFromBox(box, perforation) {
+  return {
+    left: box.left - perforation.anchor_x,
+    right: box.right - perforation.anchor_x,
+    top: box.top - perforation.anchor_y,
+    bottom: box.bottom - perforation.anchor_y,
+  };
+}
+
+function readOffset(value) {
+  const text = String(value).trim().replace(/\s+/g, "").replaceAll("−", "-").replace(",", ".");
+  if (!/^[+-]?\d+(?:\.\d+)?$/.test(text)) return null;
+  const number = Number(text);
+  return Number.isFinite(number) ? Math.round(number) : null;
+}
+
+function commitFields() {
+  const next = {
+    left: readOffset(el("offLeft").value),
+    right: readOffset(el("offRight").value),
+    top: readOffset(el("offTop").value),
+    bottom: readOffset(el("offBottom").value),
+  };
+  if ([next.left, next.right, next.top, next.bottom].some((value) => value == null)) {
+    const started = ["offLeft", "offRight", "offTop", "offBottom"].some((id) => el(id).value.trim());
+    if (started) setStatus("Vul de vier afstanden in als hele pixels.", true);
+    return;
+  }
+  if (state.offsets && state.offsets.sound_left != null) {
+    next.sound_left = state.offsets.sound_left;
+    next.sound_right = state.offsets.sound_right;
+  }
+  if (state.sound && !state.soundAttached) {
+    const soundLeft = readOffset(el("offSoundLeft").value);
+    const soundRight = readOffset(el("offSoundRight").value);
+    if (soundLeft == null || soundRight == null) {
+      if (el("offSoundLeft").value.trim() || el("offSoundRight").value.trim()) {
+        setStatus("Vul beide afstanden van de geluidstrack in.", true);
+      }
+      return;
+    }
+    next.sound_left = soundLeft;
+    next.sound_right = soundRight;
+  }
+  if (next.right - next.left < 8 || next.bottom - next.top < 8) {
+    setStatus("De uitsnede is te klein.", true);
+    paintChrome();
+    return;
+  }
+  if (state.sound && !state.soundAttached && next.sound_right - next.sound_left < 4) {
+    setStatus("De geluidstrack is te smal.", true);
+    paintChrome();
+    return;
+  }
+  state.offsets = next;
+  state.fallback = false;
+  setStatus("");
+  paintChrome();
+  layout();
+}
+
+function nudge(line, stepPx) {
+  if (!state.offsets) return;
+  state.selected = line;
+  const next = { ...state.offsets, [line]: state.offsets[line] + stepPx };
+  if (next.right - next.left < 8 || next.bottom - next.top < 8) return;
+  if (next.sound_left != null && next.sound_right - next.sound_left < 4) return;
+  state.offsets = next;
+  state.fallback = false;
+  paintChrome();
+  draw();
+  stage.focus();
+}
+
+function setMode(mode) {
+  if ((mode === "crop" || mode === "sound") && !state.offsets) return;
+  if (mode === "sound" && (!state.sound || state.soundAttached)) return;
+  state.mode = mode;
+  state.view.zoom = 1;
+  state.view.panX = 0;
+  state.view.panY = 0;
+  el("viewScan").classList.toggle("active", mode === "scan");
+  el("viewCrop").classList.toggle("active", mode === "crop");
+  el("viewSound").classList.toggle("active", mode === "sound");
+  layout();
+}
+
+function paintChrome() {
+  const info = state.info;
+  const count = state.frames.length;
+  el("frameLabel").textContent = count
+    ? `${state.index + 1} / ${count}`
+    : "Geen frames";
+  el("frameMeta").textContent = info
+    ? `${info.name} · ${info.width}×${info.height}`
+    : state.inputDir || "Geen map geopend";
+  if (!info) {
+    el("perfSummary").textContent = "Nog niet gemeten.";
+    el("anchorText").textContent = "";
+  } else if (!info.perforation) {
+    el("perfSummary").textContent = info.message;
+    el("anchorText").textContent = state.anchorMode === "corner"
+      ? "Geen perforatie. De getallen zijn pixels vanaf de linkerbovenhoek. Ze schuiven pas mee zodra een gat gevonden is."
+      : "";
+  } else {
+    const perf = info.perforation;
+    const locked = state.lockedSide ? ` Vastgezet op ${sideLabel(state.lockedSide)}.` : "";
+    el("perfSummary").textContent =
+      `${info.message} ${perf.width}×${perf.height} px, zekerheid ${Math.round(perf.confidence * 100)}%.${locked}`;
+    el("anchorText").textContent = info.anchor_text || "";
+    if (padActive()) el("perfSummary").textContent += " Venster bijgesteld.";
+  }
+  const sizeWarning =
+    info &&
+    state.referenceSize &&
+    (info.width !== state.referenceSize.width || info.height !== state.referenceSize.height);
+  if (sizeWarning) {
+    setStatus("Dit frame heeft een andere afmeting dan het referentiekader. Het wordt bij de verwerking overgeslagen.", true);
+  }
+  syncFields();
+  markSelected();
+  el("viewSound").hidden = !state.sound || state.soundAttached;
+  el("soundChoices").hidden = !state.sound;
+  el("soundPanel").hidden = !state.sound || state.soundAttached;
+  el("soundAttachedHint").hidden = !state.sound || !state.soundAttached;
+  const ready = Boolean(state.offsets && state.inputDir);
+  if (!state.jobRunning) {
+    el("process").disabled = !ready;
+    el("scanErrors").disabled = !ready;
+  }
+  const busy = state.jobRunning;
+  el("saveProject").disabled = busy || !state.inputDir;
+  el("newProject").disabled = busy;
+  el("loadProject").disabled = busy || !el("projectList").value;
+  el("projectList").disabled = busy;
+  el("projectName").disabled = busy;
+  paintProcessButton();
+  paintProjectHint();
+  paintCounts();
+  el("resetLines").disabled = !(info && info.perforation && info.suggestion);
+}
+
+function syncFields() {
+  const offsets = state.offsets;
+  for (const [id, key] of [
+    ["offLeft", "left"],
+    ["offRight", "right"],
+    ["offTop", "top"],
+    ["offBottom", "bottom"],
+  ]) {
+    const input = el(id);
+    input.disabled = !state.info;
+    if (document.activeElement === input) continue;
+    if (offsets) input.value = String(offsets[key]);
+  }
+  const soundFields = [
+    ["offSoundLeft", "sound_left"],
+    ["offSoundRight", "sound_right"],
+  ];
+  for (const [id, key] of soundFields) {
+    const input = el(id);
+    input.disabled = !state.info || !state.sound;
+    if (document.activeElement === input) continue;
+    if (offsets && offsets[key] != null) input.value = String(offsets[key]);
+  }
+  const labels = soundIsVertical()
+    ? ["Geluid, linkse lijn", "Geluid, rechtse lijn"]
+    : ["Geluid, bovenste lijn", "Geluid, onderste lijn"];
+  el("soundLeftLabel").textContent = labels[0];
+  el("soundRightLabel").textContent = labels[1];
+  const withTrack = state.sound && state.soundAttached ? " Het geluidspoor zit in dit kader." : "";
+  el("cropSize").textContent = offsets
+    ? `Uitsnede ${offsets.right - offsets.left} × ${offsets.bottom - offsets.top} px. Die maat blijft gelijk.${withTrack}`
+    : "Nog geen kader";
+  const soundSpan = offsets && offsets.sound_right != null ? offsets.sound_right - offsets.sound_left : 0;
+  el("soundSize").textContent = state.sound && offsets && offsets.sound_right != null
+    ? soundIsVertical()
+      ? `Geluidstrack ${soundSpan} px breed, even hoog als het beeld.`
+      : `Geluidstrack ${soundSpan} px hoog, even breed als het beeld.`
+    : "";
+  syncPerfFields();
+}
+
+function markSelected() {
+  for (const row of document.querySelectorAll(".offset")) {
+    row.classList.toggle("selected", row.dataset.line === state.selected);
+  }
+}
+
+function sideLabel(side) {
+  return { left: "links", right: "rechts", top: "boven", bottom: "onder" }[side] || side;
+}
+
+function layout() {
+  if (!state.info) return;
+  const geo = geometry();
+  state.view.scale = geo.scale;
+  world.style.width = `${state.info.preview_width}px`;
+  world.style.height = `${state.info.preview_height}px`;
+  world.style.transform = `translate(${geo.left}px, ${geo.top}px) scale(${geo.scale})`;
+  const focus = focusedRect();
+  if (focus && state.mode !== "scan") {
+    const previewWidth = state.info.preview_width;
+    const previewHeight = state.info.preview_height;
+    const top = Math.max(0, focus.y);
+    const left = Math.max(0, focus.x);
+    const right = Math.max(0, previewWidth - (focus.x + focus.width));
+    const bottom = Math.max(0, previewHeight - (focus.y + focus.height));
+    world.style.clipPath = `inset(${top}px ${right}px ${bottom}px ${left}px)`;
+  } else {
+    world.style.clipPath = "none";
+  }
+  el("zoomLabel").textContent = `${Math.round(state.view.zoom * 100)}%`;
+  draw();
+}
+
+function geometry() {
+  const bounds = stage.getBoundingClientRect();
+  const previewWidth = state.info.preview_width;
+  const previewHeight = state.info.preview_height;
+  let focusX = previewWidth / 2;
+  let focusY = previewHeight / 2;
+  let focusW = previewWidth;
+  let focusH = previewHeight;
+  const focus = focusedRect();
+  if (focus && state.mode !== "scan") {
+    focusW = Math.max(8, focus.width);
+    focusH = Math.max(8, focus.height);
+    focusX = focus.x + focus.width / 2;
+    focusY = focus.y + focus.height / 2;
+  }
+  const fit = Math.min(bounds.width / focusW, bounds.height / focusH);
+  const scale = fit * state.view.zoom;
+  return {
+    scale,
+    left: bounds.width / 2 - focusX * scale + state.view.panX,
+    top: bounds.height / 2 - focusY * scale + state.view.panY,
+  };
+}
+
+function focusedRect() {
+  if (state.mode === "sound") return soundOnPreview();
+  if (state.mode === "crop") return cropOnPreview();
+  return null;
+}
+
+function soundOnPreview() {
+  const info = state.info;
+  if (!info || !info.perforation || !state.offsets || state.offsets.sound_left == null) return null;
+  const perf = info.perforation;
+  const picture = cropOnPreview();
+  const scaleX = info.preview_width / info.width;
+  const scaleY = info.preview_height / info.height;
+  const start = Math.min(state.offsets.sound_left, state.offsets.sound_right);
+  const end = Math.max(state.offsets.sound_left, state.offsets.sound_right);
+  if (soundIsVertical()) {
+    const left = (perf.anchor_x + start) * scaleX;
+    const right = (perf.anchor_x + end) * scaleX;
+    return {
+      x: left,
+      y: picture.y,
+      width: right - left,
+      height: picture.height,
+      left,
+      right,
+      top: picture.top,
+      bottom: picture.bottom,
+    };
+  }
+  const top = (perf.anchor_y + start) * scaleY;
+  const bottom = (perf.anchor_y + end) * scaleY;
+  return {
+    x: picture.x,
+    y: top,
+    width: picture.width,
+    height: bottom - top,
+    left: picture.left,
+    right: picture.right,
+    top,
+    bottom,
+  };
+}
+
+function anchorOf() {
+  const perf = state.info && state.info.perforation;
+  if (perf && state.anchorMode !== "corner") return { x: perf.anchor_x, y: perf.anchor_y };
+  return { x: 0, y: 0 };
+}
+
+function cropOnPreview() {
+  const info = state.info;
+  const offsets = state.offsets;
+  if (!info || !offsets) return null;
+  const anchor = anchorOf();
+  const scaleX = info.preview_width / info.width;
+  const scaleY = info.preview_height / info.height;
+  const left = (anchor.x + offsets.left) * scaleX;
+  const right = (anchor.x + offsets.right) * scaleX;
+  const top = (anchor.y + offsets.top) * scaleY;
+  const bottom = (anchor.y + offsets.bottom) * scaleY;
+  return { x: left, y: top, width: right - left, height: bottom - top, left, right, top, bottom };
+}
+
+function draw() {
+  const info = state.info;
+  overlay.replaceChildren();
+  if (!info || !state.offsets) return;
+  const crop = cropOnPreview();
+  if (!crop) return;
+  const pw = info.preview_width;
+  const ph = info.preview_height;
+  const scale = state.view.scale || 1;
+  const unit = 1 / scale;
+  overlay.setAttribute("viewBox", `0 0 ${pw} ${ph}`);
+  const sound = state.sound ? soundOnPreview() : null;
+  const perf = info.perforation;
+  const scaleX = pw / info.width;
+  const scaleY = ph / info.height;
+  const parts = [];
+  if (state.mode === "scan" && perf) {
+    const holeX = perf.x * scaleX;
+    const holeY = perf.y * scaleY;
+    const holeW = perf.width * scaleX;
+    const holeH = perf.height * scaleY;
+    const soundHole = sound
+      ? `<rect x="${sound.left}" y="${sound.top}" width="${sound.width}" height="${sound.height}" fill="black"/>`
+      : "";
+    parts.push(
+      `<defs><mask id="dimMask" maskUnits="userSpaceOnUse" x="0" y="0" width="${pw}" height="${ph}">` +
+        `<rect width="${pw}" height="${ph}" fill="white"/>` +
+        `<rect x="${crop.left}" y="${crop.top}" width="${crop.width}" height="${crop.height}" fill="black"/>` +
+        `<rect x="${holeX}" y="${holeY}" width="${holeW}" height="${holeH}" fill="black"/>` +
+        soundHole +
+      `</mask></defs>`,
+      `<rect width="${pw}" height="${ph}" fill="rgba(0,0,0,0.55)" mask="url(#dimMask)"/>`
+    );
+  }
+  if (perf && state.anchorMode !== "corner") {
+    const holeX = perf.x * scaleX;
+    const holeY = perf.y * scaleY;
+    const holeW = perf.width * scaleX;
+    const holeH = perf.height * scaleY;
+    parts.push(
+      `<rect x="${holeX}" y="${holeY}" width="${holeW}" height="${holeH}" fill="none" stroke="#8dcea0" stroke-width="${1.6 * unit}" stroke-dasharray="${6 * unit} ${4 * unit}"/>`
+    );
+    const handle = 4.5 * unit;
+    const handles = [
+      [holeX, holeY + holeH / 2],
+      [holeX + holeW, holeY + holeH / 2],
+      [holeX + holeW / 2, holeY],
+      [holeX + holeW / 2, holeY + holeH],
+    ];
+    for (const [hx, hy] of handles) {
+      parts.push(
+        `<rect x="${hx - handle}" y="${hy - handle}" width="${handle * 2}" height="${handle * 2}" fill="#8dcea0" stroke="#120f0a" stroke-width="${unit}"/>`
+      );
+    }
+    const ax = perf.anchor_x * scaleX;
+    const ay = perf.anchor_y * scaleY;
+    parts.push(
+      `<line x1="${ax - 8 * unit}" y1="${ay}" x2="${ax + 8 * unit}" y2="${ay}" stroke="#8dcea0" stroke-width="${1.6 * unit}"/>`,
+      `<line x1="${ax}" y1="${ay - 8 * unit}" x2="${ax}" y2="${ay + 8 * unit}" stroke="#8dcea0" stroke-width="${1.6 * unit}"/>`
+    );
+  }
+  const lines = [
+    ["left", "v", crop.left, fmt(state.offsets.left)],
+    ["right", "v", crop.right, fmt(state.offsets.right)],
+    ["top", "h", crop.top, fmt(state.offsets.top)],
+    ["bottom", "h", crop.bottom, fmt(state.offsets.bottom)],
+  ];
+  for (const [name, axis, pos, text] of lines) {
+    const selected = name === state.selected;
+    const color = axis === "v" ? "#ffd15a" : "#3ec1ff";
+    const width = (selected ? 2.6 : 1.5) * unit;
+    if (axis === "v") {
+      parts.push(`<line x1="${pos}" y1="0" x2="${pos}" y2="${ph}" stroke="#120f0a" stroke-width="${width + 2 * unit}"/>`);
+      parts.push(`<line data-line="${name}" x1="${pos}" y1="0" x2="${pos}" y2="${ph}" stroke="${color}" stroke-width="${width}"/>`);
+    } else {
+      parts.push(`<line x1="0" y1="${pos}" x2="${pw}" y2="${pos}" stroke="#120f0a" stroke-width="${width + 2 * unit}"/>`);
+      parts.push(`<line data-line="${name}" x1="0" y1="${pos}" x2="${pw}" y2="${pos}" stroke="${color}" stroke-width="${width}"/>`);
+    }
+    if (selected) parts.push(label(text, axis, pos, crop, unit));
+  }
+  if (sound) {
+    const soundLines = soundIsVertical()
+      ? [
+          ["sound_left", "v", sound.left, fmt(state.offsets.sound_left)],
+          ["sound_right", "v", sound.right, fmt(state.offsets.sound_right)],
+        ]
+      : [
+          ["sound_left", "h", sound.top, fmt(state.offsets.sound_left)],
+          ["sound_right", "h", sound.bottom, fmt(state.offsets.sound_right)],
+        ];
+    for (const [name, axis, pos, text] of soundLines) {
+      const selected = name === state.selected;
+      const width = (selected ? 2.6 : 1.5) * unit;
+      const dash = `${5 * unit} ${4 * unit}`;
+      if (axis === "v") {
+        parts.push(`<line x1="${pos}" y1="0" x2="${pos}" y2="${ph}" stroke="#120f0a" stroke-width="${width + 2 * unit}"/>`);
+        parts.push(`<line data-line="${name}" x1="${pos}" y1="0" x2="${pos}" y2="${ph}" stroke="#ff8a3d" stroke-width="${width}" stroke-dasharray="${dash}"/>`);
+      } else {
+        parts.push(`<line x1="0" y1="${pos}" x2="${pw}" y2="${pos}" stroke="#120f0a" stroke-width="${width + 2 * unit}"/>`);
+        parts.push(`<line data-line="${name}" x1="0" y1="${pos}" x2="${pw}" y2="${pos}" stroke="#ff8a3d" stroke-width="${width}" stroke-dasharray="${dash}"/>`);
+      }
+      if (selected) parts.push(label(text, axis, pos, sound, unit));
+    }
+  }
+  overlay.innerHTML = parts.join("");
+}
+
+function label(text, axis, pos, crop, unit) {
+  const font = 13 * unit;
+  const pad = 5 * unit;
+  const boxW = (text.length * 7.2 + 8) * unit;
+  const boxH = 18 * unit;
+  let x = axis === "v" ? pos + 8 * unit : 12 * unit;
+  let y = axis === "v" ? crop.top + 12 * unit : pos + 8 * unit;
+  return `<g><rect x="${x}" y="${y}" width="${boxW}" height="${boxH}" rx="${4 * unit}" fill="rgba(14,12,10,0.88)"/><text x="${x + pad}" y="${y + boxH - pad}" fill="#f4f0e8" font-size="${font}" font-family="Liberation Sans, sans-serif">${text}</text></g>`;
+}
+
+function fmt(value) {
+  const rounded = Math.round(value);
+  return `${rounded > 0 ? "+" : ""}${rounded} px`;
+}
+
+function onPointerDown(event) {
+  if (!state.info) return;
+  stage.focus();
+  const target = event.button === 0 && !event.altKey ? hitTarget(event) : null;
+  if (target && target.kind === "perf") {
+    state.selected = target.edge === "move" ? state.selected : `perf-${target.edge}`;
+    state.drag = {
+      kind: "perf",
+      edge: target.edge,
+      x: event.clientX,
+      y: event.clientY,
+      pad: { ...state.perfPad },
+    };
+    stage.classList.add("dragging");
+    stage.setPointerCapture(event.pointerId);
+    markSelected();
+    draw();
+    return;
+  }
+  const line = target && target.kind === "line" ? target.line : null;
+  if (line) {
+    state.selected = line;
+    state.drag = { kind: "line", line };
+    stage.classList.add("dragging");
+    stage.setPointerCapture(event.pointerId);
+    markSelected();
+    draw();
+    return;
+  }
+  if (event.button === 0 || event.button === 1) {
+    state.drag = { kind: "pan", x: event.clientX, y: event.clientY, panX: state.view.panX, panY: state.view.panY };
+    stage.classList.add("dragging");
+    stage.setPointerCapture(event.pointerId);
+  }
+}
+
+function onPointerMove(event) {
+  if (!state.drag) {
+    const target = hitTarget(event);
+    if (!target) stage.style.cursor = "grab";
+    else if (target.kind === "line") stage.style.cursor = lineIsVertical(target.line) ? "ew-resize" : "ns-resize";
+    else if (target.edge === "move") stage.style.cursor = "move";
+    else stage.style.cursor = target.edge === "left" || target.edge === "right" ? "ew-resize" : "ns-resize";
+    return;
+  }
+  if (state.drag.kind === "perf") {
+    movePerf(event);
+    return;
+  }
+  if (state.drag.kind === "pan") {
+    state.view.panX = state.drag.panX + (event.clientX - state.drag.x);
+    state.view.panY = state.drag.panY + (event.clientY - state.drag.y);
+    layout();
+    return;
+  }
+  moveLine(state.drag.line, event);
+}
+
+function onPointerUp() {
+  state.drag = null;
+  stage.classList.remove("dragging");
+  if (state.mode !== "scan") layout();
+}
+
+function onWheel(event) {
+  if (!state.info) return;
+  event.preventDefault();
+  const before = geometry();
+  const bounds = stage.getBoundingClientRect();
+  const px = event.clientX - bounds.left;
+  const py = event.clientY - bounds.top;
+  const worldX = (px - before.left) / before.scale;
+  const worldY = (py - before.top) / before.scale;
+  const factor = event.deltaY < 0 ? 1.12 : 1 / 1.12;
+  state.view.zoom = clamp(state.view.zoom * factor, 0.25, 16);
+  const next = geometry();
+  const baseLeft = next.left - state.view.panX;
+  const baseTop = next.top - state.view.panY;
+  state.view.panX = px - worldX * next.scale - baseLeft;
+  state.view.panY = py - worldY * next.scale - baseTop;
+  layout();
+}
+
+function zoomBy(factor) {
+  state.view.zoom = clamp(state.view.zoom * factor, 0.25, 16);
+  layout();
+}
+
+function zoomOneToOne() {
+  if (!state.info) return;
+  const bounds = stage.getBoundingClientRect();
+  const focus = state.mode !== "scan" && state.offsets ? focusedRect() : null;
+  const focusW = focus ? Math.max(8, focus.width) : state.info.preview_width;
+  const focusH = focus ? Math.max(8, focus.height) : state.info.preview_height;
+  const fitNow = Math.min(bounds.width / focusW, bounds.height / focusH);
+  state.view.zoom = clamp(1 / fitNow, 0.25, 16);
+  state.view.panX = 0;
+  state.view.panY = 0;
+  layout();
+}
+
+function hitTarget(event) {
+  if (!state.info || !state.offsets) return null;
+  const point = screenToPreview(event.clientX, event.clientY);
+  if (!point) return null;
+  const rect = frame.getBoundingClientRect();
+  const thresh = 10 / (rect.width / state.info.preview_width);
+  const line = closestLine(point, thresh);
+  const perf = hitPerf(point, thresh);
+  if (perf && perf.edge !== "move" && (!line || perf.dist <= line.dist)) {
+    return { kind: "perf", edge: perf.edge, dist: perf.dist };
+  }
+  if (line) return { kind: "line", line: line.name, dist: line.dist };
+  if (perf && perf.edge === "move") return { kind: "perf", edge: "move", dist: perf.dist };
+  return null;
+}
+
+function closestLine(point, thresh) {
+  const crop = cropOnPreview();
+  if (!crop) return null;
+  const lines = [
+    ["left", Math.abs(point.x - crop.left)],
+    ["right", Math.abs(point.x - crop.right)],
+    ["top", Math.abs(point.y - crop.top)],
+    ["bottom", Math.abs(point.y - crop.bottom)],
+  ];
+  const sound = state.sound ? soundOnPreview() : null;
+  if (sound) {
+    if (soundIsVertical()) {
+      lines.push(["sound_left", Math.abs(point.x - sound.left)]);
+      lines.push(["sound_right", Math.abs(point.x - sound.right)]);
+    } else {
+      lines.push(["sound_left", Math.abs(point.y - sound.top)]);
+      lines.push(["sound_right", Math.abs(point.y - sound.bottom)]);
+    }
+  }
+  lines.sort((a, b) => a[1] - b[1]);
+  return lines[0][1] <= thresh ? { name: lines[0][0], dist: lines[0][1] } : null;
+}
+
+function hitPerf(point, thresh) {
+  const box = perfOnPreview();
+  if (!box) return null;
+  const withinX = point.x >= box.left - thresh && point.x <= box.right + thresh;
+  const withinY = point.y >= box.top - thresh && point.y <= box.bottom + thresh;
+  const edges = [];
+  if (withinY) {
+    edges.push(["left", Math.abs(point.x - box.left)]);
+    edges.push(["right", Math.abs(point.x - box.right)]);
+  }
+  if (withinX) {
+    edges.push(["top", Math.abs(point.y - box.top)]);
+    edges.push(["bottom", Math.abs(point.y - box.bottom)]);
+  }
+  edges.sort((a, b) => a[1] - b[1]);
+  if (edges.length && edges[0][1] <= thresh) return { edge: edges[0][0], dist: edges[0][1] };
+  const inside = point.x >= box.left && point.x <= box.right && point.y >= box.top && point.y <= box.bottom;
+  if (inside) return { edge: "move", dist: thresh };
+  return null;
+}
+
+function perfOnPreview() {
+  const info = state.info;
+  const perf = info && info.perforation;
+  if (!info || !perf || state.anchorMode === "corner") return null;
+  const scaleX = info.preview_width / info.width;
+  const scaleY = info.preview_height / info.height;
+  return {
+    left: perf.x * scaleX,
+    right: (perf.x + perf.width) * scaleX,
+    top: perf.y * scaleY,
+    bottom: (perf.y + perf.height) * scaleY,
+  };
+}
+
+function hitLine(event) {
+  if (!state.info || !state.offsets) return null;
+  const point = screenToPreview(event.clientX, event.clientY);
+  if (!point) return null;
+  const rect = frame.getBoundingClientRect();
+  const thresh = 10 / (rect.width / state.info.preview_width);
+  const crop = cropOnPreview();
+  const lines = [
+    ["left", Math.abs(point.x - crop.left)],
+    ["right", Math.abs(point.x - crop.right)],
+    ["top", Math.abs(point.y - crop.top)],
+    ["bottom", Math.abs(point.y - crop.bottom)],
+  ];
+  const sound = state.sound ? soundOnPreview() : null;
+  if (sound) {
+    if (soundIsVertical()) {
+      lines.push(["sound_left", Math.abs(point.x - sound.left)]);
+      lines.push(["sound_right", Math.abs(point.x - sound.right)]);
+    } else {
+      lines.push(["sound_left", Math.abs(point.y - sound.top)]);
+      lines.push(["sound_right", Math.abs(point.y - sound.bottom)]);
+    }
+  }
+  lines.sort((a, b) => a[1] - b[1]);
+  return lines[0][1] <= thresh ? lines[0][0] : null;
+}
+
+function screenToPreview(clientX, clientY) {
+  const rect = frame.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  return {
+    x: ((clientX - rect.left) / rect.width) * state.info.preview_width,
+    y: ((clientY - rect.top) / rect.height) * state.info.preview_height,
+  };
+}
+
+function moveLine(line, event) {
+  const point = screenToPreview(event.clientX, event.clientY);
+  if (!point || !state.offsets) return;
+  const info = state.info;
+  const fullX = clamp(Math.round(point.x * info.width / info.preview_width), 0, info.width);
+  const fullY = clamp(Math.round(point.y * info.height / info.preview_height), 0, info.height);
+  const anchor = anchorOf();
+  const next = { ...state.offsets };
+  if (line === "left") next.left = Math.min(fullX, anchor.x + next.right - 8) - anchor.x;
+  if (line === "right") next.right = Math.max(fullX, anchor.x + next.left + 8) - anchor.x;
+  if (line === "top") next.top = Math.min(fullY, anchor.y + next.bottom - 8) - anchor.y;
+  if (line === "bottom") next.bottom = Math.max(fullY, anchor.y + next.top + 8) - anchor.y;
+  if (line === "sound_left" || line === "sound_right") {
+    const vertical = soundIsVertical();
+    const pos = vertical ? fullX : fullY;
+    const soundAnchor = vertical ? anchor.x : anchor.y;
+    if (line === "sound_left") next.sound_left = Math.min(pos, soundAnchor + next.sound_right - 4) - soundAnchor;
+    if (line === "sound_right") next.sound_right = Math.max(pos, soundAnchor + next.sound_left + 4) - soundAnchor;
+  }
+  state.offsets = next;
+  state.fallback = false;
+  syncFields();
+  draw();
+}
+
+function clampPad(pad) {
+  const source = pad || {};
+  const number = (value) => {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) return 0;
+    return clamp(Math.round(parsed), -500, 500);
+  };
+  return {
+    left: number(source.left),
+    top: number(source.top),
+    right: number(source.right),
+    bottom: number(source.bottom),
+  };
+}
+
+function padActive() {
+  const pad = state.perfPad;
+  return Boolean(pad && (pad.left || pad.top || pad.right || pad.bottom));
+}
+
+function adjustedPerforation(raw, pad, width, height) {
+  if (!raw) return null;
+  const shift = clampPad(pad);
+  let x1 = raw.x - shift.left;
+  let y1 = raw.y - shift.top;
+  let x2 = raw.x + raw.width + shift.right;
+  let y2 = raw.y + raw.height + shift.bottom;
+  const limitX = Math.max(0, width - 2);
+  const limitY = Math.max(0, height - 2);
+  x1 = clamp(x1, 0, limitX);
+  y1 = clamp(y1, 0, limitY);
+  x2 = clamp(x2, x1 + 1, Math.max(1, width));
+  y2 = clamp(y2, y1 + 1, Math.max(1, height));
+  if (x2 - x1 < 4) x2 = Math.min(Math.max(1, width), x1 + 4);
+  if (y2 - y1 < 4) y2 = Math.min(Math.max(1, height), y1 + 4);
+  const side = raw.side;
+  let anchorX = x1;
+  let anchorY = y1;
+  let anchor = "inner-left";
+  if (side === "left") {
+    anchorX = x2;
+    anchorY = y1;
+    anchor = "inner-top";
+  } else if (side === "right") {
+    anchorX = x1;
+    anchorY = y1;
+    anchor = "inner-top";
+  } else if (side === "top") {
+    anchorX = x1;
+    anchorY = y2;
+    anchor = "inner-left";
+  }
+  return {
+    x: Math.round(x1),
+    y: Math.round(y1),
+    width: Math.round(x2 - x1),
+    height: Math.round(y2 - y1),
+    side,
+    confidence: raw.confidence,
+    anchor_x: Math.round(anchorX),
+    anchor_y: Math.round(anchorY),
+    anchor,
+  };
+}
+
+function setPerfPad(pad) {
+  const next = clampPad(pad);
+  const raw = state.info && state.info.rawPerforation;
+  if (raw) {
+    if (raw.width + next.left + next.right < 8) {
+      const overflow = 8 - (raw.width + next.left + next.right);
+      if (Math.abs(next.right) >= Math.abs(next.left)) next.right += overflow;
+      else next.left += overflow;
+    }
+    if (raw.height + next.top + next.bottom < 8) {
+      const overflow = 8 - (raw.height + next.top + next.bottom);
+      if (Math.abs(next.bottom) >= Math.abs(next.top)) next.bottom += overflow;
+      else next.top += overflow;
+    }
+  }
+  state.perfPad = next;
+  if (state.info && state.info.rawPerforation) {
+    state.info.perforation = adjustedPerforation(
+      state.info.rawPerforation,
+      state.perfPad,
+      state.info.width,
+      state.info.height
+    );
+  }
+  syncPerfFields();
+  if (state.info) {
+    paintChrome();
+    draw();
+  }
+}
+
+function nudgePerf(side, step) {
+  if (!state.info || !state.info.rawPerforation) return;
+  state.selected = `perf-${side}`;
+  setPerfPad({ ...state.perfPad, [side]: state.perfPad[side] + step });
+  stage.focus();
+}
+
+function commitPerfPad() {
+  const left = readPad(el("perfLeft").value);
+  const right = readPad(el("perfRight").value);
+  const top = readPad(el("perfTop").value);
+  const bottom = readPad(el("perfBottom").value);
+  if (left == null || right == null || top == null || bottom == null) {
+    setStatus("Vul de venstercorrectie in als hele pixels.", true);
+    syncPerfFields();
+    return;
+  }
+  setPerfPad({ left, right, top, bottom });
+  setStatus("");
+}
+
+function readPad(value) {
+  const text = String(value).trim();
+  if (!/^-?\d+$/.test(text)) return null;
+  return clamp(Number(text), -500, 500);
+}
+
+function syncPerfFields() {
+  const pad = state.perfPad;
+  const raw = state.info && state.info.rawPerforation;
+  for (const [id, key] of [
+    ["perfLeft", "left"],
+    ["perfRight", "right"],
+    ["perfTop", "top"],
+    ["perfBottom", "bottom"],
+  ]) {
+    const input = el(id);
+    input.disabled = !raw;
+    if (document.activeElement === input) continue;
+    input.value = String(pad[key]);
+  }
+  const perf = state.info && state.info.perforation;
+  el("perfWindowSize").textContent = perf
+    ? `Venster ${perf.width} × ${perf.height} px.`
+    : "Nog geen venster";
+  el("resetPerf").disabled = !raw;
+}
+
+function movePerf(event) {
+  const info = state.info;
+  const raw = info && info.rawPerforation;
+  const point = screenToPreview(event.clientX, event.clientY);
+  if (!raw || !point || !state.drag) return;
+  const fullX = Math.round(point.x * info.width / info.preview_width);
+  const fullY = Math.round(point.y * info.height / info.preview_height);
+  const pad = { ...state.drag.pad };
+  if (state.drag.edge === "move") {
+    const origin = screenToPreview(state.drag.x, state.drag.y);
+    if (!origin) return;
+    const dx = fullX - Math.round(origin.x * info.width / info.preview_width);
+    const dy = fullY - Math.round(origin.y * info.height / info.preview_height);
+    pad.left = state.drag.pad.left - dx;
+    pad.right = state.drag.pad.right + dx;
+    pad.top = state.drag.pad.top - dy;
+    pad.bottom = state.drag.pad.bottom + dy;
+  } else if (state.drag.edge === "left") pad.left = raw.x - fullX;
+  else if (state.drag.edge === "right") pad.right = fullX - (raw.x + raw.width);
+  else if (state.drag.edge === "top") pad.top = raw.y - fullY;
+  else if (state.drag.edge === "bottom") pad.bottom = fullY - (raw.y + raw.height);
+  setPerfPad(pad);
+}
+
+function onKeyDown(event) {
+  if (state.selected && String(state.selected).startsWith("perf-")) {
+    const side = state.selected.slice(5);
+    const step = event.shiftKey ? 10 : 1;
+    if ((side === "left" || side === "right") && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      const outward = side === "left" ? event.key === "ArrowLeft" : event.key === "ArrowRight";
+      nudgePerf(side, outward ? step : -step);
+      event.preventDefault();
+    }
+    if ((side === "top" || side === "bottom") && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+      const outward = side === "top" ? event.key === "ArrowUp" : event.key === "ArrowDown";
+      nudgePerf(side, outward ? step : -step);
+      event.preventDefault();
+    }
+    return;
+  }
+  if (!state.offsets || !state.selected) return;
+  const stepPx = event.shiftKey ? 10 : 1;
+  const line = state.selected;
+  const horizontalKeys = event.key === "ArrowLeft" || event.key === "ArrowRight";
+  const verticalKeys = event.key === "ArrowUp" || event.key === "ArrowDown";
+  if (lineIsVertical(line) && horizontalKeys) {
+    nudge(line, event.key === "ArrowLeft" ? -stepPx : stepPx);
+    event.preventDefault();
+  }
+  if (!lineIsVertical(line) && verticalKeys) {
+    nudge(line, event.key === "ArrowUp" ? -stepPx : stepPx);
+    event.preventDefault();
+  }
+}
+
+function lineIsVertical(line) {
+  if (line === "left" || line === "right") return true;
+  if (line === "top" || line === "bottom") return false;
+  return soundIsVertical();
+}
+
+async function startProcess() {
+  if (!state.offsets || !state.inputDir) return;
+  const outputDir = el("outputPath").value.trim();
+  if (!outputDir) {
+    setStatus("Kies een doelmap.", true);
+    return;
+  }
+  if (outputDir === state.inputDir) {
+    setStatus("De doelmap moet een andere map zijn dan de bronmap.", true);
+    return;
+  }
+  const side = state.lockedSide || (state.info && state.info.perforation && state.info.perforation.side);
+  if (!side) {
+    setStatus("Er is nog geen perforatie gevonden om de lijnen aan vast te zetten.", true);
+    return;
+  }
+  el("failures").replaceChildren();
+  beginJob("process");
+  setStatus("Bezig met uitsnijden…");
+  try {
+    const offsets = { ...state.offsets };
+    if (!state.sound || state.soundAttached) {
+      delete offsets.sound_left;
+      delete offsets.sound_right;
+    }
+    const left = remainingFrames();
+    const resume = state.completed.size > 0 && left > 0 && left < state.frames.length;
+    await post("/api/process", {
+      output_dir: outputDir,
+      side,
+      band: state.band,
+      sensitivity: state.sensitivity,
+      offsets,
+      reference_size: state.referenceSize,
+      resume,
+      project: resume ? state.projectName || el("projectName").value.trim() : "",
+      sound: state.sound,
+      sound_attached: state.soundAttached,
+      perf_pad: { ...state.perfPad },
+    });
+    pollJob();
+  } catch (error) {
+    setStatus(error.message, true);
+    endJob();
+  }
+}
+
+function jobSettings() {
+  const side = state.lockedSide || (state.info && state.info.perforation && state.info.perforation.side);
+  const offsets = { ...state.offsets };
+  if (!state.sound || state.soundAttached) {
+    delete offsets.sound_left;
+    delete offsets.sound_right;
+  }
+  return { side, offsets };
+}
+
+async function startScan() {
+  if (!state.offsets || !state.inputDir) return;
+  const { side, offsets } = jobSettings();
+  if (!side) {
+    setStatus("Er is nog geen perforatie gevonden om de lijnen aan vast te zetten.", true);
+    return;
+  }
+  if (state.lastScan) state.previousScan = state.lastScan;
+  state.lastScan = null;
+  renderScans();
+  el("scanSummary").textContent = "Map scannen…";
+  beginJob("scan");
+  try {
+    await post("/api/scan", {
+      side,
+      band: state.band,
+      sensitivity: state.sensitivity,
+      offsets,
+      reference_size: state.referenceSize,
+      perf_pad: { ...state.perfPad },
+    });
+    pollJob();
+  } catch (error) {
+    setStatus(error.message, true);
+    endJob();
+  }
+}
+
+function beginJob(kind) {
+  state.jobRunning = true;
+  state.jobStartedAt = performance.now();
+  state.aborting = false;
+  state.outputBase = state.outputExists ? state.outputCount || 0 : 0;
+  state.pausing = false;
+  el("process").disabled = true;
+  el("scanErrors").disabled = true;
+  const scan = kind === "scan";
+  el("pause").hidden = scan;
+  el("pause").disabled = true;
+  el("pause").textContent = "Pauzeren";
+  el("scanCancel").hidden = !scan;
+  el("scanProgressWrap").hidden = !scan;
+  el("scanProgressBar").style.width = "0";
+  el("scanProgressText").textContent = "";
+  el("scanEta").hidden = !scan;
+  el("progressEta").hidden = scan;
+  el("scanEtaValue").textContent = "resterende tijd berekenen…";
+  el("progressEtaValue").textContent = "resterende tijd berekenen…";
+  el("cancel").hidden = scan;
+  el("cancel").disabled = false;
+  el("scanCancel").disabled = false;
+  el("cancel").textContent = "Afbreken";
+  el("scanCancel").textContent = "Afbreken";
+  el("progressWrap").hidden = scan;
+  if (!scan) el("progressBar").style.width = "0";
+}
+
+function endJob() {
+  state.jobRunning = false;
+  state.aborting = false;
+  state.pausing = false;
+  el("pause").hidden = true;
+  el("pause").disabled = false;
+  el("pause").textContent = "Pauzeren";
+  el("cancel").hidden = true;
+  el("scanCancel").hidden = true;
+  el("cancel").disabled = false;
+  el("scanCancel").disabled = false;
+  el("cancel").textContent = "Afbreken";
+  el("scanCancel").textContent = "Afbreken";
+  el("scanProgressWrap").hidden = true;
+  el("scanProgressText").textContent = "";
+  el("scanEta").hidden = true;
+  el("progressEta").hidden = true;
+  paintChrome();
+}
+
+async function pauseJob() {
+  if (!state.jobRunning || state.pausing) return;
+  state.pausing = true;
+  el("pause").disabled = true;
+  el("cancel").disabled = true;
+  el("pause").textContent = "Pauzeren…";
+  try {
+    await post("/api/pause", projectPayload());
+  } catch (error) {
+    state.pausing = false;
+    el("pause").disabled = false;
+    el("cancel").disabled = false;
+    el("pause").textContent = "Pauzeren";
+    setStatus(error.message, true);
+  }
+}
+
+async function abortJob() {
+  state.aborting = true;
+  state.pausing = false;
+  el("cancel").disabled = true;
+  el("scanCancel").disabled = true;
+  el("cancel").textContent = "Afbreken…";
+  el("scanCancel").textContent = "Afbreken…";
+  try {
+    await post("/api/cancel", {});
+  } catch (error) {
+    setStatus(error.message, true);
+  }
+}
+
+function frameWord(count) {
+  return count === 1 ? "1 frame" : `${count} frames`;
+}
+
+function folderTitle(path) {
+  const parts = String(path || "").split(/[\\/]/).filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : "Project";
+}
+
+function remainingFrames() {
+  if (!state.frames.length) return 0;
+  if (!state.completed.size) return state.frames.length;
+  let left = 0;
+  for (const name of state.frames) if (!state.completed.has(name)) left += 1;
+  return left;
+}
+
+function paintProcessButton() {
+  const left = remainingFrames();
+  const resume = state.completed.size > 0 && left > 0 && left < state.frames.length;
+  el("process").textContent = resume ? "Ga verder met de resterende bestanden" : "Verwerk de map";
+}
+
+function paintProjectHint() {
+  const name = el("projectName").value.trim() || state.projectName;
+  const left = remainingFrames();
+  if (state.inputDir && state.completed.size && left === 0) {
+    el("projectHint").textContent = `Project ${name}. Alle ${state.completed.size} bestanden zijn klaar. Verwerk de map schrijft ze opnieuw.`;
+    return;
+  }
+  if (state.inputDir && state.completed.size) {
+    el("projectHint").textContent = `Project ${name}. ${state.completed.size} bestanden zijn klaar, nog ${left}.`;
+    return;
+  }
+  el("projectHint").textContent = "Bewaar de bronmap, de doelmap en de lijnen onder een naam. Zonder naam gebruikt FrameSnede de naam van de bronmap. Bewaren vervangt een project met dezelfde naam.";
+}
+
+function formatDuration(ms) {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  if (seconds < 60) return `${seconds} s`;
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  if (minutes < 60) return rest ? `${minutes} min ${rest} s` : `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const minuteRest = minutes % 60;
+  return minuteRest ? `${hours} u ${minuteRest} min` : `${hours} u`;
+}
+
+function etaText(current, total, startedAt) {
+  const done = Math.max(0, current - 1);
+  if (!total || done < 1 || !startedAt) return "resterende tijd berekenen…";
+  const remaining = ((performance.now() - startedAt) / done) * (total - done);
+  if (remaining < 1000) return "nog minder dan een seconde";
+  return `nog ${formatDuration(remaining)}`;
+}
+
+function paintJobProgress(job) {
+  const total = job.total || 0;
+  const current = job.current || 0;
+  const percent = total ? Math.min(100, Math.round((current / total) * 100)) : 0;
+  const scan = job.kind === "scan";
+  const bar = scan ? el("scanProgressBar") : el("progressBar");
+  const text = scan ? el("scanProgressText") : el("progressText");
+  bar.style.width = `${percent}%`;
+  bar.parentElement.setAttribute("aria-valuenow", String(percent));
+  const pausing = state.pausing || job.pausing;
+  const eta = pausing
+    ? "pauzeren na dit frame"
+    : state.aborting || job.stopping
+      ? "afbreken na dit frame"
+      : etaText(current, total, state.jobStartedAt);
+  if (!scan && state.jobRunning) el("pause").disabled = state.pausing;
+  const name = job.name ? ` · ${job.name}` : "";
+  text.textContent = total ? `${current} / ${total} · ${percent}%${name}` : "";
+  const etaBox = scan ? el("scanEta") : el("progressEta");
+  const etaValue = scan ? el("scanEtaValue") : el("progressEtaValue");
+  etaBox.hidden = false;
+  etaValue.textContent = eta;
+  if (job.kind === "process") {
+    const written = job.succeeded || 0;
+    state.outputCount = state.outputBase + written;
+    if (written > 0) state.outputExists = true;
+    paintCounts();
+  }
+}
+
+function scheduleOutputCount() {
+  clearTimeout(scheduleOutputCount.timer);
+  scheduleOutputCount.timer = setTimeout(refreshOutputCount, 300);
+}
+
+async function refreshOutputCount() {
+  const path = el("outputPath").value.trim();
+  const token = ++state.outputCountToken;
+  if (!path) {
+    state.outputCount = null;
+    state.outputExists = false;
+    paintCounts();
+    return;
+  }
+  try {
+    const result = await getJson(`/api/count?path=${encodeURIComponent(path)}`);
+    if (token !== state.outputCountToken || state.jobRunning) return;
+    state.outputCount = result.images;
+    state.outputExists = result.exists;
+  } catch (error) {
+    if (token !== state.outputCountToken || state.jobRunning) return;
+    state.outputCount = null;
+    state.outputExists = false;
+  }
+  paintCounts();
+}
+
+function paintCounts() {
+  const opened = Boolean(state.inputDir);
+  el("inputCount").textContent = opened
+    ? `${frameWord(state.frames.length)} in deze map`
+    : "Geen map geopend.";
+  const input = opened ? `Bronmap: ${frameWord(state.frames.length)}` : "Bronmap: geen map geopend";
+  const path = el("outputPath").value.trim();
+  let output = "Doelmap: niet gekozen";
+  if (path && state.outputExists) output = `Doelmap: ${frameWord(state.outputCount || 0)}`;
+  else if (path) output = "Doelmap: nog geen map";
+  el("inputFolderCount").textContent = input;
+  el("outputFolderCount").textContent = output;
+}
+
+function scanLines(scan) {
+  if (!scan || !scan.failures.length) return "Geen foute frames.";
+  return scan.failures.map((failure) => `${failure.name}: ${failure.message}`).join("\n");
+}
+
+function renderScans() {
+  const current = state.lastScan;
+  const previous = state.previousScan;
+  el("scanList").hidden = !current;
+  el("scanList").value = current ? scanLines(current) : "";
+  el("scanPrevious").hidden = !previous;
+  el("scanPreviousLabel").hidden = !previous;
+  if (previous) {
+    const zone = Math.round(previous.band * 100);
+    el("scanPreviousLabel").textContent =
+      `Vorige scan · gevoeligheid ${previous.sensitivity}, zoekzone ${zone}% · ${previous.failed} van ${previous.total} fout`;
+    el("scanPrevious").value = scanLines(previous);
+  }
+  if (!current || !previous) {
+    el("scanCompare").textContent = "";
+    return;
+  }
+  const before = new Set(previous.failures.map((failure) => failure.name));
+  const after = new Set(current.failures.map((failure) => failure.name));
+  let recovered = 0;
+  let added = 0;
+  for (const name of before) if (!after.has(name)) recovered += 1;
+  for (const name of after) if (!before.has(name)) added += 1;
+  el("scanCompare").textContent =
+    `${recovered} frames die toen fout waren, zijn nu goed. ${added} frames zijn nu extra fout.`;
+}
+
+function projectPayload() {
+  const settings = state.offsets ? jobSettings() : { side: state.lockedSide, offsets: null };
+  return {
+    name: el("projectName").value.trim(),
+    input_dir: state.inputDir || el("inputPath").value.trim(),
+    output_dir: el("outputPath").value.trim(),
+    side: settings.side,
+    band: state.band,
+    sensitivity: state.sensitivity,
+    offsets: settings.offsets,
+    sound: state.sound,
+    sound_attached: state.soundAttached,
+    perf_pad: { ...state.perfPad },
+    reference_size: state.referenceSize,
+  };
+}
+
+async function saveProject() {
+  if (!state.inputDir) {
+    setStatus("Open eerst een bronmap.", true);
+    return;
+  }
+  try {
+    const saved = await post("/api/project", projectPayload());
+    state.projectName = saved.name;
+    el("projectName").value = saved.name;
+    state.completed = new Set(saved.completed || []);
+    await refreshProjectList(saved.name);
+    setStatus(saved.message);
+    paintChrome();
+  } catch (error) {
+    setStatus(error.message, true);
+  }
+}
+
+function newProject() {
+  state.completed = new Set();
+  state.projectName = state.inputDir ? folderTitle(state.inputDir) : "Project";
+  el("projectName").value = state.projectName;
+  el("projectList").value = "";
+  paintChrome();
+  setStatus(`Nieuw project. De naam is ${state.projectName}. Pas die aan of bewaar hem zo.`);
+}
+
+async function openSavedProject() {
+  const name = el("projectList").value;
+  if (!name) {
+    setStatus("Kies een project.", true);
+    return;
+  }
+  try {
+    const project = await getJson(`/api/project?name=${encodeURIComponent(name)}`);
+    state.restore = project;
+    await openFolder(project.input_dir);
+    if (!state.inputDir || state.projectName !== project.name) return;
+    const left = project.remaining == null ? remainingFrames() : project.remaining;
+    setStatus(`Project ${project.name} geopend. Nog ${frameWord(left)}.`);
+    paintProjectHint();
+    await refreshProjectList(project.name);
+  } catch (error) {
+    state.restore = null;
+    setStatus(error.message, true);
+  }
+}
+
+async function refreshProjectList(selectName) {
+  try {
+    const data = await getJson("/api/projects");
+    const select = el("projectList");
+    const current = selectName || select.value;
+    select.replaceChildren(new Option("Kies een project…", ""));
+    for (const project of data.projects || []) {
+      const done = project.done ? ` · ${project.done} klaar` : "";
+      select.append(new Option(`${project.name}${done}`, project.name));
+    }
+    if ([...select.options].some((option) => option.value === current)) select.value = current;
+  } catch (error) {
+    if (!state.jobRunning) setStatus(error.message, true);
+  }
+}
+
+async function pollJob() {
+  if (state.polling) return;
+  state.polling = true;
+  let job = null;
+  try {
+    job = await getJson("/api/job", 4000);
+    if (!state.jobRunning) return;
+    paintJobProgress(job);
+    if (job.kind !== "scan") {
+      el("failures").replaceChildren(
+        ...(job.failures || []).map((failure) => {
+          const item = document.createElement("li");
+          item.textContent = `${failure.name}: ${failure.message}`;
+          return item;
+        })
+      );
+    }
+    if (job.running && job.kind === "scan") {
+      const eta = state.aborting || job.stopping ? "Afbreken na dit frame." : etaText(job.current || 0, job.total || 0, state.jobStartedAt);
+      el("scanSummary").textContent = job.total
+        ? `Scannen… ${job.current} / ${job.total}. ${eta}`
+        : "Map scannen…";
+    }
+    if (!job.running) {
+      if (job.completed && job.completed.length) state.completed = new Set(job.completed);
+      if (job.project_name) {
+        state.projectName = job.project_name;
+        el("projectName").value = job.project_name;
+      }
+      endJob();
+      if (job.project_name) refreshProjectList(job.project_name);
+      if (job.kind === "process") refreshOutputCount();
+      if (job.kind === "scan") {
+        finishScan(job);
+        return;
+      }
+      const summary = job.geluid_dir
+        ? `${job.succeeded} frames uitgesneden, ${job.failed} overgeslagen. Geluid in ${job.geluid_dir}.`
+        : `${job.succeeded} frames uitgesneden, ${job.failed} overgeslagen.`;
+      el("progressText").textContent = job.report_path ? `${summary} Rapport: ${job.report_path}` : summary;
+      if (job.error) {
+        setStatus(job.error, true);
+        el("progressText").textContent = job.error;
+      } else if (job.paused) {
+        const left = job.remaining == null ? remainingFrames() : job.remaining;
+        const paused = `Gepauzeerd. Project ${job.project_name} bewaard. Nog ${frameWord(left)}.`;
+        setStatus(paused);
+        el("progressText").textContent = paused;
+      } else if (job.cancelled) {
+        setStatus(`Gestopt. ${job.succeeded} frames weggeschreven, ${job.failed} overgeslagen.`);
+      } else {
+        setStatus(summary);
+      }
+    }
+  } catch (error) {
+    // Een trage of afgebroken statusvraag stopt de teller niet. Het werk
+    // loopt op de achtergrond door; de volgende vraag haalt de stand op.
+    if (!state.jobRunning) return;
+    if (error.name !== "TimeoutError" && error.name !== "AbortError" && error.name !== "TypeError") {
+      setStatus(error.message, true);
+    }
+  } finally {
+    state.polling = false;
+  }
+  if (state.jobRunning) setTimeout(pollJob, 300);
+}
+
+function finishScan(job) {
+  const zone = Math.round((job.band_fraction || state.band) * 100);
+  const sensitivity = job.sensitivity == null ? state.sensitivity : job.sensitivity;
+  if (job.error) {
+    el("scanSummary").textContent = job.error;
+    setStatus(job.error, true);
+    return;
+  }
+  state.lastScan = {
+    sensitivity,
+    band: job.band_fraction == null ? state.band : job.band_fraction,
+    total: job.total || 0,
+    failed: job.failed || 0,
+    failures: job.failures || [],
+  };
+  const stopped = job.cancelled ? "Gestopt. " : "";
+  el("scanSummary").textContent =
+    `${stopped}Gevoeligheid ${sensitivity}, zoekzone ${zone}%: ${job.failed} van ${job.total} fout.`;
+  el("scanProgressText").textContent = "";
+  renderScans();
+  setStatus(el("scanSummary").textContent);
+}
+
+async function chooseFolder(purpose) {
+  if (state.picking) return;
+  state.picking = true;
+  const field = purpose === "input" ? el("inputPath") : el("outputPath");
+  try {
+    const picked = await post("/api/pick-folder", {
+      purpose,
+      initial: field.value.trim(),
+    });
+    if (!picked.available) {
+      await openModal(purpose);
+      return;
+    }
+    if (picked.cancelled) return;
+    field.value = picked.path;
+    if (purpose === "output") {
+      refreshOutputCount();
+      return;
+    }
+    if (picked.images) {
+      await openFolder(picked.path);
+      return;
+    }
+    setStatus("Die map bevat geen beelden. Kies een onderliggende map.", true);
+    await openModal(purpose);
+  } catch (error) {
+    setStatus(error.message, true);
+    await openModal(purpose);
+  } finally {
+    state.picking = false;
+  }
+}
+
+async function openModal(purpose) {
+  state.browse.purpose = purpose;
+  el("modalTitle").textContent = purpose === "input" ? "Bronmap" : "Doelmap";
+  el("modal").hidden = false;
+  const start = purpose === "input" ? el("inputPath").value : el("outputPath").value;
+  await browse(start || state.inputDir || "");
+}
+
+function closeModal() {
+  el("modal").hidden = true;
+}
+
+function childPath(parent, name) {
+  const base = String(parent || "").replace(/[\\/]+$/, "");
+  const sep = String(parent).includes("\\") ? "\\" : "/";
+  return `${base}${sep}${name}`;
+}
+
+async function browse(path) {
+  try {
+    const query = String(path || "").replaceAll("\\", "/");
+    const data = await getJson(`/api/browse?path=${encodeURIComponent(query)}`);
+    state.browse.path = data.path;
+    state.browse.images = data.images;
+    el("jumpPath").value = data.path;
+    el("browseMeta").textContent = data.notice
+      ? data.notice
+      : data.images
+        ? `${data.images} beelden in deze map.`
+        : "Geen beelden in deze map.";
+    const list = el("dirList");
+    list.replaceChildren();
+    for (const drive of data.drives || []) {
+      list.append(dirButton(drive, drive));
+    }
+    if (data.parent) {
+      list.append(dirButton("↑ Omhoog", data.parent));
+    }
+    for (const name of data.directories) {
+      list.append(dirButton(name, childPath(data.path, name)));
+    }
+  } catch (error) {
+    el("browseMeta").textContent = error.message;
+    setStatus(error.message, true);
+  }
+}
+
+function dirButton(label, path) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = label;
+  button.addEventListener("click", () => browse(path));
+  return button;
+}
+
+function useDirectory() {
+  const path = state.browse.path;
+  if (!path) return;
+  if (state.browse.purpose === "input") {
+    if (!state.browse.images) {
+      el("browseMeta").textContent = "Deze map bevat geen beelden. Kies een onderliggende map of een andere map.";
+      return;
+    }
+    openFolder(path);
+    return;
+  }
+  el("outputPath").value = path;
+  closeModal();
+  refreshOutputCount();
+}
+
+function setStatus(message, isError) {
+  const status = el("status");
+  status.textContent = message || "";
+  status.classList.toggle("error", Boolean(isError));
+}
+
+async function getJson(url, timeoutMs) {
+  const options = timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {};
+  const response = await fetch(url, options);
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.error || "Verzoek mislukt.");
+  return payload;
+}
+
+async function post(url, body) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.error || "Verzoek mislukt.");
+  return payload;
+}
+
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+
+init();

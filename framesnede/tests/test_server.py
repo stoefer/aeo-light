@@ -1,0 +1,356 @@
+"""De lokale bediening houdt de afstand tot de perforatie gelijk over een map."""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from framesnede.server import _browse, reset_state, serve
+from framesnede.synthetic import DEMO_SHIFTS, make_scan
+
+
+def _request(base: str, path: str, payload: dict | None = None) -> dict:
+    data = None if payload is None else json.dumps(payload).encode("utf-8")
+    request = urllib.request.Request(
+        base + path,
+        data=data,
+        headers={"Content-Type": "application/json"} if data else {},
+    )
+    with urllib.request.urlopen(request) as response:
+        body = response.read()
+    if path.startswith("/api/preview/"):
+        return {"bytes": len(body)}
+    return json.loads(body.decode("utf-8"))
+
+
+def test_folder_is_cut_from_the_locked_perforation(tmp_path: Path):
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        source = tmp_path / "scans"
+        source.mkdir()
+        for index, shift in enumerate(DEMO_SHIFTS, start=1):
+            image, _ = make_scan(shift=shift)
+            Image.fromarray(image, mode="RGB").save(source / f"frame_{index:04d}.png")
+
+        opened = _request(base, "/api/open", {"path": str(source)})
+        assert opened["count"] == len(DEMO_SHIFTS)
+
+        first = _request(base, "/api/frame?index=0&side=auto&band=0.36")
+        second = _request(base, "/api/frame?index=1&side=left&band=0.36")
+        assert first["perforation"]["side"] == "left"
+        assert "preview_bytes" not in first
+        assert second["perforation"]["anchor_x"] - first["perforation"]["anchor_x"] == DEMO_SHIFTS[1][0]
+        assert second["perforation"]["anchor_y"] - first["perforation"]["anchor_y"] == DEMO_SHIFTS[1][1]
+
+        preview = _request(base, first["preview_url"])
+        assert preview["bytes"] > 1000
+
+        perf = first["perforation"]
+        box = first["suggestion"]
+        offsets = {
+            "left": box["left"] - perf["anchor_x"],
+            "right": box["right"] - perf["anchor_x"],
+            "top": box["top"] - perf["anchor_y"],
+            "bottom": box["bottom"] - perf["anchor_y"],
+        }
+        target = tmp_path / "uitsnede"
+        _request(
+            base,
+            "/api/process",
+            {
+                "output_dir": str(target),
+                "side": "left",
+                "band": 0.36,
+                "offsets": offsets,
+                "reference_size": {"width": first["width"], "height": first["height"]},
+            },
+        )
+        deadline = time.time() + 30
+        job = {}
+        while time.time() < deadline:
+            job = _request(base, "/api/job")
+            if not job["running"]:
+                break
+            time.sleep(0.05)
+        assert job["done"] is True
+        assert job["failed"] == 0
+        assert job["succeeded"] == len(DEMO_SHIFTS)
+
+        saved = [np.asarray(Image.open(target / f"frame_{i:04d}.png")) for i in range(1, len(DEMO_SHIFTS) + 1)]
+        assert all(np.array_equal(image, saved[0]) for image in saved[1:])
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()
+
+
+def test_browse_skips_a_folder_windows_will_not_open(tmp_path: Path, monkeypatch):
+    (tmp_path / "scans").mkdir()
+    (tmp_path / "locked").mkdir()
+    (tmp_path / "frame.JPG").write_bytes(b"")
+    real_is_dir = Path.is_dir
+    real_is_file = Path.is_file
+
+    def is_dir(self):
+        if self.name == "locked":
+            raise PermissionError("denied")
+        return real_is_dir(self)
+
+    def is_file(self):
+        if self.name == "locked":
+            raise PermissionError("denied")
+        return real_is_file(self)
+
+    monkeypatch.setattr(Path, "is_dir", is_dir)
+    monkeypatch.setattr(Path, "is_file", is_file)
+    listed = _browse(str(tmp_path))
+    assert "scans" in listed["directories"]
+    assert "locked" not in listed["directories"]
+    assert listed["images"] == 1
+    assert listed["drives"] == []
+
+
+def test_pick_folder_stays_in_the_browser_outside_windows(tmp_path: Path):
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        picked = _request(base, "/api/pick-folder", {"purpose": "input", "initial": str(tmp_path)})
+        assert picked == {"available": False}
+        listed = _request(base, "/api/browse?path=" + urllib.parse.quote(str(tmp_path)))
+        assert listed["drives"] == []
+        assert listed["images"] == 0
+        assert Path(listed["path"]) == tmp_path.resolve()
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()
+
+
+def test_count_reports_images_in_a_folder(tmp_path: Path):
+    folder = tmp_path / "scans"
+    folder.mkdir()
+    Image.fromarray(make_scan()[0], mode="RGB").save(folder / "a.png")
+    Image.fromarray(make_scan()[0], mode="RGB").save(folder / "b.JPG")
+    (folder / "notes.txt").write_text("geen beeld")
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        counted = _request(base, "/api/count?path=" + urllib.parse.quote(str(folder)))
+        assert counted == {"exists": True, "images": 2}
+        missing = _request(base, "/api/count?path=" + urllib.parse.quote(str(tmp_path / "nee")))
+        assert missing == {"exists": False, "images": 0}
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()
+
+
+def test_cancel_stops_after_the_frame_in_progress(tmp_path: Path, monkeypatch):
+    import framesnede.batch as batch
+
+    source = tmp_path / "scans"
+    source.mkdir()
+    for index, shift in enumerate(DEMO_SHIFTS, start=1):
+        image, _ = make_scan(shift=shift)
+        Image.fromarray(image, mode="RGB").save(source / f"frame_{index:04d}.png")
+    output = tmp_path / "uit"
+    entered = threading.Event()
+    release = threading.Event()
+    real = batch._process_one
+
+    def blocked(*args, **kwargs):
+        entered.set()
+        assert release.wait(5)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(batch, "_process_one", blocked)
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        _request(base, "/api/open", {"path": str(source)})
+        first = _request(base, "/api/frame?index=0&side=left&band=0.36")
+        perf = first["perforation"]
+        box = first["suggestion"]
+        _request(
+            base,
+            "/api/process",
+            {
+                "output_dir": str(output),
+                "side": "left",
+                "band": 0.36,
+                "offsets": {
+                    "left": box["left"] - perf["anchor_x"],
+                    "right": box["right"] - perf["anchor_x"],
+                    "top": box["top"] - perf["anchor_y"],
+                    "bottom": box["bottom"] - perf["anchor_y"],
+                },
+                "reference_size": {"width": first["width"], "height": first["height"]},
+            },
+        )
+        assert entered.wait(10)
+        assert _request(base, "/api/cancel", {})["ok"] is True
+        assert _request(base, "/api/job")["stopping"] is True
+        release.set()
+        deadline = time.time() + 20
+        job = {}
+        while time.time() < deadline:
+            job = _request(base, "/api/job")
+            if not job["running"]:
+                break
+            time.sleep(0.05)
+        assert job["cancelled"] is True
+        assert job["succeeded"] < len(DEMO_SHIFTS)
+    finally:
+        release.set()
+        server.shutdown()
+        server.server_close()
+        reset_state()
+
+
+def test_pause_saves_the_project_and_resume_finishes_the_rest(tmp_path: Path, monkeypatch):
+    import framesnede.batch as batch
+
+    monkeypatch.setenv("FRAMESNEDE_PROJECTS", str(tmp_path / "projecten"))
+    source = tmp_path / "scans"
+    source.mkdir()
+    for index, shift in enumerate(DEMO_SHIFTS, start=1):
+        image, _ = make_scan(shift=shift)
+        Image.fromarray(image, mode="RGB").save(source / f"frame_{index:04d}.png")
+    output = tmp_path / "uit"
+    entered = threading.Event()
+    release = threading.Event()
+    real = batch._process_one
+
+    def blocked(*args, **kwargs):
+        entered.set()
+        assert release.wait(5)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(batch, "_process_one", blocked)
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        _request(base, "/api/open", {"path": str(source)})
+        first = _request(base, "/api/frame?index=0&side=left&band=0.36")
+        perf = first["perforation"]
+        box = first["suggestion"]
+        offsets = {
+            "left": box["left"] - perf["anchor_x"],
+            "right": box["right"] - perf["anchor_x"],
+            "top": box["top"] - perf["anchor_y"],
+            "bottom": box["bottom"] - perf["anchor_y"],
+        }
+        body = {
+            "name": "",
+            "input_dir": str(source),
+            "output_dir": str(output),
+            "side": "left",
+            "band": 0.36,
+            "sensitivity": 50,
+            "offsets": offsets,
+            "reference_size": {"width": first["width"], "height": first["height"]},
+        }
+        saved = _request(base, "/api/project", body)
+        assert saved["name"] == "scans"
+        assert saved["remaining"] == len(DEMO_SHIFTS)
+        assert _request(base, "/api/projects")["projects"][0]["name"] == "scans"
+        _request(
+            base,
+            "/api/process",
+            {
+                "output_dir": str(output),
+                "side": "left",
+                "band": 0.36,
+                "offsets": offsets,
+                "reference_size": body["reference_size"],
+            },
+        )
+        assert entered.wait(10)
+        assert _request(base, "/api/pause", body)["pausing"] is True
+        release.set()
+        deadline = time.time() + 20
+        job = {}
+        while time.time() < deadline:
+            job = _request(base, "/api/job")
+            if not job["running"]:
+                break
+            time.sleep(0.05)
+        assert job["paused"] is True
+        assert job["project_name"] == "scans"
+        assert job["succeeded"] < len(DEMO_SHIFTS)
+        assert job["remaining"] == len(DEMO_SHIFTS) - job["succeeded"]
+        kept = (output / "frame_0001.png").read_bytes()
+        monkeypatch.setattr(batch, "_process_one", real)
+        _request(
+            base,
+            "/api/process",
+            {
+                "output_dir": str(output),
+                "side": "left",
+                "band": 0.36,
+                "offsets": offsets,
+                "reference_size": body["reference_size"],
+                "resume": True,
+                "project": "scans",
+            },
+        )
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            job = _request(base, "/api/job")
+            if not job["running"]:
+                break
+            time.sleep(0.05)
+        assert job["paused"] is False
+        assert job["failed"] == 0
+        assert job["succeeded"] == len(DEMO_SHIFTS) - 1
+        assert job["remaining"] == 0
+        assert (output / "frame_0001.png").read_bytes() == kept
+        assert len(list(output.glob("frame_*.png"))) == len(DEMO_SHIFTS)
+    finally:
+        release.set()
+        server.shutdown()
+        server.server_close()
+        reset_state()
+
+
+def test_running_status_does_not_carry_the_whole_failure_list():
+    from framesnede import server
+
+    server.reset_state()
+    server.STATE.job["running"] = True
+    server.STATE.job["current"] = 727
+    server.STATE.job["total"] = 2091
+    server.STATE.job["succeeded"] = 700
+    server.STATE.job["failures"] = [
+        {"name": f"frame_{index:04d}.png", "message": "overgeslagen"} for index in range(80)
+    ]
+    running = server._job_payload()
+    assert running["current"] == 727
+    assert running["total"] == 2091
+    assert len(running["failures"]) == 20
+    server.STATE.job["running"] = False
+    finished = server._job_payload()
+    assert len(finished["failures"]) == 80

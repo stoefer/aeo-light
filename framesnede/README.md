@@ -1,0 +1,87 @@
+# FrameSnede
+
+Zelfstandig programma om 16mm-scans uit te snijden. Het kader wordt één keer gezet met twee verticale en twee horizontale lijnen. Daarna blijft de afstand van die lijnen tot de rand van de perforatie gelijk, ook als de film tussen de frames verschuift.
+
+Deze versie herkent een **lichte perforatie in een donkere rand**. Andere kleuren en transparante randen zijn bewust nog niet opgenomen.
+
+## Installeren
+
+```bash
+cd framesnede
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+Op Windows pakt de testrelease uit en start je `starten.bat`. Die zoekt Python 3.10 of nieuwer via `py -3`, installeert de bibliotheken en opent de bediening. **Kies** opent daarna het gewone Windows-mapvenster, ook voor een schijf zoals `D:`.
+
+```powershell
+cd "D:\pad\naar\framesnede"
+.\starten.bat
+```
+
+Ontbreekt Python, installeer die dan vanaf [python.org](https://www.python.org/downloads/) en zet **Add python.exe to PATH** aan. Daarna een nieuw PowerShell-venster openen en `starten.bat` opnieuw draaien.
+
+## Bediening
+
+```bash
+python -m framesnede
+```
+
+De app opent in de browser en draait alleen op deze computer.
+
+1. Kies de map met scans (JPG, PNG, TIFF, BMP of WebP), of gebruik de voorbeeldframes.
+2. Controleer het groene kader rond de perforatie. Sleep een rand, of typ hoeveel pixels die rand naar buiten schuift. 0 volgt de meting. Die correctie geldt voor elk volgend frame. *Venster op de meting* zet ze terug op 0.
+3. De vier lijnen staan bij twee perforaties al op het filmbeeld ertussen. Sleep ze bij, of typ de afstand tot de ankerhoek rechtstreeks in het veld.
+4. Blader een paar frames verder. De lijnen moeten met de perforatie mee bewegen en hetzelfde beelddeel raken.
+5. Bij film met perforatie aan één kant: vink *Optisch geluidspoor meenemen* aan. Kies *Aparte uitsnede in de map geluid* en zet de twee oranje lijnen om de strook, of kies *Bij het beeld houden* zodat het spoor in het beeldframe blijft.
+6. *Gevoeligheid zwarte rand* staat op 50. Hoger laat een lichtere rand nog als zwart tellen, lager eist een donkerdere rand. *Standaardwaarden* zet de gevoeligheid terug op 50 en de zoekzone op 36%.
+7. *Toon foute frames* loopt de map na met dezelfde regels als de verwerking, zonder beelden weg te schrijven. De foute frames staan in een tekstlijst. Een volgende scan houdt de vorige lijst eronder, zodat je de nieuwe waarde met de vorige of met de standaardwaarden kunt vergelijken.
+8. Kies een andere doelmap en verwerk de map. Input staat in het rode kader, output in het groene. Tijdens het uitsnijden of de scan staat de resterende tijd in het gele kader. **Pauzeren** stopt na het frame dat bezig is en bewaart het project, zodat je later alleen de resterende bestanden doet. **Afbreken** stopt zonder dat project bij te werken.
+9. **Bewaar project** onthoudt de bronmap, de doelmap, de lijnen en welke bestanden al in de doelmap staan. Zonder naam gebruikt FrameSnede de naam van de bronmap. **Open project** zet die instellingen terug. De projecten staan in de map `.framesnede/projecten` in je gebruikersmap, en een kopie ligt als `framesnede-project.json` in de doelmap.
+
+De bronbestanden blijven staan. In de doelmap komt per frame een uitgesneden beeld met dezelfde bestandsnaam, plus `framesnede-rapport.json`. Bij een aparte geluidstrook komt in de submap `geluid` per frame één strook, met dezelfde bestandsnaam en dezelfde hoogte als het beeld. Houd je het spoor bij het beeld, dan loopt het kader tot over de strook en is er geen map `geluid`. Een frame zonder bruikbare perforatie, of met een andere afmeting dan het referentieframe, wordt overgeslagen en staat in dat rapport. Beeld en geluid van dat frame worden dan allebei niet weggeschreven. Een gat dat aan het heldere filmbeeld vastzit, blijft bruikbaar: alleen het heldere gat zelf is het anker. Een oranje randletter naast het gat verbergt de perforatie niet. Een gat dat in een hoge heldere vlek vastzit, blijft ook de perforatie. Zitten twee gaten via de lichte filmrand aan elkaar, dan blijven ze allebei staan en valt het kader ertussen.
+
+PNG en TIFF behouden de pixeldiepte van de bron. JPEG wordt bij het opslaan opnieuw gecomprimeerd.
+
+## Wat vast blijft
+
+Het anker is één hoek van de perforatie:
+
+- perforatie links of rechts: de binnenrand en de bovenrand
+- perforatie boven of onder: de linkerrand en de binnenrand
+
+De vier lijnen zijn afstanden tot die hoek. Het kader verschuift dus met de perforatie mee en houdt dezelfde maat. Zitten er perforaties aan beide kanten, dan blijft het beeld tussen die twee binnenranden: de zwarte rand en de overkantse perforatie komen niet in de uitsnede.
+
+Het standaard filmkader is alleen een beginpunt, afgeleid van de gebruikelijke 16mm-maten. De lijnen die je zelf zet, zijn de maat die voor de hele map geldt.
+
+## Geluidstrack
+
+Film met één perforatierij heeft aan de andere kant een optische geluidstrack. FrameSnede kan die apart uitsnijden, vast aan dezelfde ankerhoek als het beeld, of het spoor in het beeldframe laten zitten.
+
+Kies *Bij het beeld houden* als het spoor in het frame moet blijven. De verste lijn van het beeld schuift dan tot de buitenkant van de strook. Er komt geen aparte uitsnede.
+
+De twee oranje lijnen van een aparte strook bepalen de breedte. Boven en onder vallen samen met het beeld, zodat elke strook bij één frame hoort. Zet je de stroken in volgorde onder elkaar (perforatie links of rechts) of naast elkaar (perforatie boven of onder), dan sluiten ze aan. Die map `geluid` kun je daarna in AEO-Light openen om de geluidsfilm samen te stellen. FrameSnede roept AEO-Light niet aan.
+
+Een gele of oranje strook over de volle hoogte wordt als beginpunt voorgesteld. Randletters, zoals de oranje filmcodes, zijn te kort en worden niet als geluidstrack genomen. De lijnen die je zelf zet, blijven de maat.
+
+## Opdrachtregel
+
+Voorbeeldframes:
+
+```bash
+python -m framesnede demo --out voorbeeld
+```
+
+Een map verwerken met afstanden die je al gezet hebt (in pixels, zoals in het rapport):
+
+```bash
+python -m framesnede batch \
+  --input scans \
+  --output uitsnede \
+  --side left \
+  --left 51 --right 892 --top -289 --bottom 324 \
+  --sound-left 980 --sound-right 1180
+```
+
+`left` is links, `right` rechts, `top` boven, `bottom` onder. `--sound-left` en `--sound-right` zijn de twee geluidslijnen, in dezelfde richting als de ankerhoek: horizontaal bij een perforatie links of rechts, verticaal bij een perforatie boven of onder. Laat ze allebei weg als je geen geluidstrack wilt.
