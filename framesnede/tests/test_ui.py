@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from pathlib import Path
 
 import numpy as np
@@ -10,7 +11,7 @@ import pytest
 from PIL import Image
 
 from framesnede.server import reset_state, serve
-from framesnede.synthetic import DEMO_SHIFTS
+from framesnede.synthetic import DEMO_SHIFTS, make_scan
 
 pytest.importorskip("playwright")
 
@@ -163,6 +164,73 @@ def test_lines_stay_locked_while_browsing_and_the_folder_is_cut(tmp_path: Path):
             with_sound["offsets"]["sound_right"] - with_sound["offsets"]["sound_left"]
         )
     finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()
+
+
+def test_progress_keeps_moving_while_the_folder_count_is_slow(tmp_path: Path):
+    """Een trage telling van de doelmap mag de balk niet laten stilvallen."""
+
+    from playwright.sync_api import sync_playwright
+
+    from framesnede import batch
+    from framesnede import server as server_module
+
+    source = tmp_path / "scans"
+    source.mkdir()
+    for index in range(16):
+        image, _ = make_scan(shift=(index % 4, index % 3), seed=index)
+        Image.fromarray(image).save(source / f"frame_{index:04d}.png")
+    output = tmp_path / "uitsnede"
+    original = batch._process_one
+
+    def paced(*args, **kwargs):
+        time.sleep(0.25)
+        return original(*args, **kwargs)
+
+    batch._process_one = paced
+    real_count = server_module._count_images
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                executable_path="/usr/bin/google-chrome",
+                headless=True,
+                args=["--no-sandbox", "--disable-dev-shm-usage"],
+            )
+            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            page.goto(base)
+            page.wait_for_function("() => window.__framesnede")
+            page.locator("#inputPath").fill(str(source))
+            page.locator("#openInput").click()
+            page.get_by_text("Perforatie gevonden").wait_for()
+            page.locator("#outputPath").fill(str(output))
+            page.locator("#folderCounts").get_by_text("nog geen map").wait_for()
+            real_count = server_module._count_images
+
+            def slow_count(path):
+                time.sleep(30)
+                return real_count(path)
+
+            server_module._count_images = slow_count
+            page.get_by_role("button", name="Verwerk de map").click()
+            page.wait_for_function(
+                """() => {
+                  const match = document.getElementById('progressText').textContent.match(/^(\\d+) \\/ 16/);
+                  return match && Number(match[1]) >= 8;
+                }""",
+                timeout=12000,
+            )
+            page.locator("#status").get_by_text("16 frames uitgesneden").wait_for(timeout=15000)
+            browser.close()
+    finally:
+        server_module._count_images = real_count
+        batch._process_one = original
         server.shutdown()
         server.server_close()
         reset_state()

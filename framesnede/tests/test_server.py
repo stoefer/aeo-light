@@ -225,3 +225,23 @@ def test_cancel_stops_after_the_frame_in_progress(tmp_path: Path, monkeypatch):
         server.shutdown()
         server.server_close()
         reset_state()
+
+
+def test_running_status_does_not_carry_the_whole_failure_list():
+    from framesnede import server
+
+    server.reset_state()
+    server.STATE.job["running"] = True
+    server.STATE.job["current"] = 727
+    server.STATE.job["total"] = 2091
+    server.STATE.job["succeeded"] = 700
+    server.STATE.job["failures"] = [
+        {"name": f"frame_{index:04d}.png", "message": "overgeslagen"} for index in range(80)
+    ]
+    running = server._job_payload()
+    assert running["current"] == 727
+    assert running["total"] == 2091
+    assert len(running["failures"]) == 20
+    server.STATE.job["running"] = False
+    finished = server._job_payload()
+    assert len(finished["failures"]) == 80

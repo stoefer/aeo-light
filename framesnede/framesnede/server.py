@@ -23,7 +23,7 @@ from .crop import (
     suggest_soundtrack_box,
 )
 from .detect import DEFAULT_BAND, DEFAULT_SENSITIVITY, SIDES, find_perforations
-from .images import entry_kind, list_frames, load_frame, to_rgb8
+from .images import IMAGE_EXTENSIONS, entry_kind, list_frames, load_frame, to_rgb8
 from .picker import pick_folder, windows_drives
 from .synthetic import write_demo
 
@@ -124,9 +124,7 @@ class Handler(BaseHTTPRequestHandler):
                 sensitivity = float(query.get("sensitivity", [str(DEFAULT_SENSITIVITY)])[0])
                 self._send_bytes(200, _preview(index, side, band, sensitivity), "image/jpeg")
             elif path == "/api/job":
-                with STATE.lock:
-                    payload = dict(STATE.job)
-                self._send_json(200, payload)
+                self._send_json(200, _job_payload())
             else:
                 self._send_json(404, {"error": "Niet gevonden."})
         except Exception as error:
@@ -254,11 +252,60 @@ def _count(raw: str) -> dict:
 
 
 def _count_images(path: Path) -> int:
+    """Tel beelden zonder voor elk bestand een extra schijfaanroep.
+
+    Een volledige telling tijdens het uitsnijden liep op Windows vast zodra
+    de map groot werd: de pagina bleef op het laatste getal staan terwijl
+    de verwerking doorging.
+    """
+
+    total = 0
     try:
-        entries = list(path.iterdir())
+        with os.scandir(path) as entries:
+            for entry in entries:
+                name = entry.name
+                if not name or name.startswith("."):
+                    continue
+                dot = name.rfind(".")
+                if dot <= 0 or name[dot:].lower() not in IMAGE_EXTENSIONS:
+                    continue
+                try:
+                    if entry.is_file(follow_symlinks=False):
+                        total += 1
+                except OSError:
+                    continue
     except OSError:
         return 0
-    return sum(1 for entry in entries if entry_kind(entry) == "image")
+    return total
+
+
+def _job_payload() -> dict:
+    """Kleine momentopname. De lange foutenlijst gaat pas mee als het werk klaar is."""
+
+    with STATE.lock:
+        job = STATE.job
+        failures = list(job["failures"])
+        running = bool(job["running"])
+        payload = {
+            "running": running,
+            "done": job["done"],
+            "current": job["current"],
+            "total": job["total"],
+            "name": job["name"],
+            "succeeded": job["succeeded"],
+            "failed": job["failed"],
+            "cancelled": job["cancelled"],
+            "stopping": job["stopping"],
+            "error": job["error"],
+            "report_path": job["report_path"],
+            "output_dir": job["output_dir"],
+            "geluid_dir": job["geluid_dir"],
+            "kind": job["kind"],
+            "sensitivity": job["sensitivity"],
+            "band_fraction": job["band_fraction"],
+        }
+    payload["failures"] = failures[-20:] if running else failures
+    return payload
 
 
 def _pick_folder(payload: dict) -> dict:

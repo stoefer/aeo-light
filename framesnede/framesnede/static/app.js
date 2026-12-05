@@ -1093,6 +1093,7 @@ function beginJob(kind) {
   state.jobRunning = true;
   state.jobStartedAt = performance.now();
   state.aborting = false;
+  state.outputBase = state.outputExists ? state.outputCount || 0 : 0;
   el("process").disabled = true;
   el("scanErrors").disabled = true;
   const scan = kind === "scan";
@@ -1181,6 +1182,12 @@ function paintJobProgress(job) {
   const etaValue = scan ? el("scanEtaValue") : el("progressEtaValue");
   etaBox.hidden = false;
   etaValue.textContent = eta;
+  if (job.kind === "process") {
+    const written = job.succeeded || 0;
+    state.outputCount = state.outputBase + written;
+    if (written > 0) state.outputExists = true;
+    paintCounts();
+  }
 }
 
 function scheduleOutputCount() {
@@ -1199,11 +1206,11 @@ async function refreshOutputCount() {
   }
   try {
     const result = await getJson(`/api/count?path=${encodeURIComponent(path)}`);
-    if (token !== state.outputCountToken) return;
+    if (token !== state.outputCountToken || state.jobRunning) return;
     state.outputCount = result.images;
     state.outputExists = result.exists;
   } catch (error) {
-    if (token !== state.outputCountToken) return;
+    if (token !== state.outputCountToken || state.jobRunning) return;
     state.outputCount = null;
     state.outputExists = false;
   }
@@ -1259,54 +1266,57 @@ function renderScans() {
 async function pollJob() {
   if (state.polling) return;
   state.polling = true;
+  let job = null;
   try {
-    const job = await getJson("/api/job");
-    if (job.running) paintJobProgress(job);
-    if (job.kind === "process") refreshOutputCount();
+    job = await getJson("/api/job", 4000);
+    if (!state.jobRunning) return;
+    paintJobProgress(job);
     if (job.kind !== "scan") {
       el("failures").replaceChildren(
-        ...job.failures.map((failure) => {
+        ...(job.failures || []).map((failure) => {
           const item = document.createElement("li");
           item.textContent = `${failure.name}: ${failure.message}`;
           return item;
         })
       );
     }
-    if (job.running) {
+    if (job.running && job.kind === "scan") {
+      const eta = state.aborting || job.stopping ? "Afbreken na dit frame." : etaText(job.current || 0, job.total || 0, state.jobStartedAt);
+      el("scanSummary").textContent = job.total
+        ? `Scannen… ${job.current} / ${job.total}. ${eta}`
+        : "Map scannen…";
+    }
+    if (!job.running) {
+      endJob();
+      if (job.kind === "process") refreshOutputCount();
       if (job.kind === "scan") {
-        const eta = state.aborting || job.stopping ? "Afbreken na dit frame." : etaText(job.current || 0, job.total || 0, state.jobStartedAt);
-        el("scanSummary").textContent = job.total
-          ? `Scannen… ${job.current} / ${job.total}. ${eta}`
-          : "Map scannen…";
+        finishScan(job);
+        return;
       }
-      state.polling = false;
-      setTimeout(pollJob, 300);
-      return;
-    }
-    endJob();
-    if (job.kind === "process") refreshOutputCount();
-    if (job.kind === "scan") {
-      finishScan(job);
-      return;
-    }
-    const summary = job.geluid_dir
-      ? `${job.succeeded} frames uitgesneden, ${job.failed} overgeslagen. Geluid in ${job.geluid_dir}.`
-      : `${job.succeeded} frames uitgesneden, ${job.failed} overgeslagen.`;
-    el("progressText").textContent = job.report_path ? `${summary} Rapport: ${job.report_path}` : summary;
-    if (job.error) {
-      setStatus(job.error, true);
-      el("progressText").textContent = job.error;
-    } else if (job.cancelled) {
-      setStatus(`Gestopt. ${job.succeeded} frames weggeschreven, ${job.failed} overgeslagen.`);
-    } else {
-      setStatus(summary);
+      const summary = job.geluid_dir
+        ? `${job.succeeded} frames uitgesneden, ${job.failed} overgeslagen. Geluid in ${job.geluid_dir}.`
+        : `${job.succeeded} frames uitgesneden, ${job.failed} overgeslagen.`;
+      el("progressText").textContent = job.report_path ? `${summary} Rapport: ${job.report_path}` : summary;
+      if (job.error) {
+        setStatus(job.error, true);
+        el("progressText").textContent = job.error;
+      } else if (job.cancelled) {
+        setStatus(`Gestopt. ${job.succeeded} frames weggeschreven, ${job.failed} overgeslagen.`);
+      } else {
+        setStatus(summary);
+      }
     }
   } catch (error) {
-    setStatus(error.message, true);
-    endJob();
+    // Een trage of afgebroken statusvraag stopt de teller niet. Het werk
+    // loopt op de achtergrond door; de volgende vraag haalt de stand op.
+    if (!state.jobRunning) return;
+    if (error.name !== "TimeoutError" && error.name !== "AbortError" && error.name !== "TypeError") {
+      setStatus(error.message, true);
+    }
   } finally {
     state.polling = false;
   }
+  if (state.jobRunning) setTimeout(pollJob, 300);
 }
 
 function finishScan(job) {
@@ -1442,8 +1452,9 @@ function setStatus(message, isError) {
   status.classList.toggle("error", Boolean(isError));
 }
 
-async function getJson(url) {
-  const response = await fetch(url);
+async function getJson(url, timeoutMs) {
+  const options = timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {};
+  const response = await fetch(url, options);
   const payload = await response.json();
   if (!response.ok) throw new Error(payload.error || "Verzoek mislukt.");
   return payload;
