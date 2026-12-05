@@ -13,7 +13,14 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Op Windows: `py -m venv .venv` en daarna `.venv\Scripts\activate`.
+Op Windows pakt de testrelease uit en start je `starten.bat`. Die zoekt Python 3.10 of nieuwer via `py -3`, installeert de bibliotheken en opent de bediening.
+
+```powershell
+cd "D:\pad\naar\framesnede"
+.\starten.bat
+```
+
+Ontbreekt Python, installeer die dan vanaf [python.org](https://www.python.org/downloads/) en zet **Add python.exe to PATH** aan. Daarna een nieuw PowerShell-venster openen en `starten.bat` opnieuw draaien.
 
 ## Bediening
 
