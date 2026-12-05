@@ -224,8 +224,17 @@ def _hits_in_band(
             continue
         aspect = max(w, h) / max(1, min(w, h))
         # Een echt gat is soms bijna vierkant zolang de rand nog niet strak is.
-        if aspect > 2.7:
-            continue
+        # Loopt het gat vast aan het heldere beeld, dan wordt de vlek breder
+        # dan een perforatie. 1,9 ligt boven een normaal gat (ongeveer 1,4).
+        if aspect > 1.9:
+            core = _outer_bright_core(band_gray, x, y, w, h, side)
+            if core is None:
+                continue
+            x, y, w, h = core
+            area = int(mask_u8[y : y + h, x : x + w].sum())
+            aspect = max(w, h) / max(1, min(w, h))
+            if area < min_area or aspect > 2.7:
+                continue
         fill = area / float(w * h)
         if fill < 0.62:
             continue
@@ -301,6 +310,145 @@ def _band_rect(width: int, height: int, side: str, fraction: float) -> tuple[int
         thick = min(height, thick)
         return 0, height - thick, width, thick
     raise ValueError(side)
+
+
+def _outer_bright_core(
+    band_gray: np.ndarray,
+    x: int,
+    y: int,
+    w: int,
+    h: int,
+    side: str,
+) -> tuple[int, int, int, int] | None:
+    """Het heldere gat aan de buitenkant, los van het filmbeeld waar het aan vastzit."""
+
+    if w < 8 or h < 8:
+        return None
+    roi = band_gray[y : y + h, x : x + w]
+    across = side in ("left", "right")
+    # Een hoog percentiel, geen gemiddelde: het gat vult niet de hele vlek
+    # als het beeld erboven en eronder ook meedoet.
+    profile = np.percentile(roi, 80, axis=0 if across else 1)
+    if side in ("right", "bottom"):
+        profile = profile[::-1]
+    peak = float(profile.max())
+    if peak < 150.0:
+        return None
+    level = max(peak * 0.62, 160.0)
+    span = _first_hot_run(profile >= level)
+    if span is None:
+        return None
+    start, end = span
+    length = end - start + 1
+    if across:
+        if side == "left":
+            nx, nw = x + start, length
+        else:
+            nx, nw = x + w - (end + 1), length
+        ny, nh = y, h
+        along = np.percentile(band_gray[ny : ny + nh, nx : nx + nw], 80, axis=1)
+    else:
+        if side == "top":
+            ny, nh = y + start, length
+        else:
+            ny, nh = y + h - (end + 1), length
+        nx, nw = x, w
+        along = np.percentile(band_gray[ny : ny + nh, nx : nx + nw], 80, axis=0)
+    trimmed = _longest_hot_run(along >= level)
+    if trimmed is None:
+        return None
+    a, b = trimmed
+    if across:
+        ny, nh = ny + a, b - a + 1
+    else:
+        nx, nw = nx + a, b - a + 1
+    if nw < 8 or nh < 8:
+        return None
+    # De hoge drempel snijdt de zachte rand van het gat af. Zonder die rand
+    # valt de donkere-randtest in het gat zelf.
+    return _include_outer_shoulder(band_gray, nx, ny, nw, nh, side)
+
+
+def _include_outer_shoulder(
+    band_gray: np.ndarray,
+    x: int,
+    y: int,
+    w: int,
+    h: int,
+    side: str,
+) -> tuple[int, int, int, int]:
+    """Schuif de buitenkant op tot de helderheid echt daalt."""
+
+    height, width = band_gray.shape[:2]
+    steps = max(8, min(w, h) // 5)
+    level = 120.0
+    for _ in range(steps):
+        if side == "left" and x > 0:
+            sample = band_gray[y : y + h, x - 1]
+            edge = x - 1
+        elif side == "right" and x + w < width:
+            sample = band_gray[y : y + h, x + w]
+            edge = x + w
+        elif side == "top" and y > 0:
+            sample = band_gray[y - 1, x : x + w]
+            edge = y - 1
+        elif side == "bottom" and y + h < height:
+            sample = band_gray[y + h, x : x + w]
+            edge = y + h
+        else:
+            break
+        if float(sample.mean()) < level:
+            break
+        if side == "left":
+            x, w = edge, w + 1
+        elif side == "right":
+            w += 1
+        elif side == "top":
+            y, h = edge, h + 1
+        else:
+            h += 1
+    return x, y, w, h
+
+
+def _first_hot_run(hot: np.ndarray) -> tuple[int, int] | None:
+    start = None
+    end = None
+    gap = 0
+    for index, on in enumerate(hot):
+        if on:
+            if start is None:
+                start = index
+            gap = 0
+            end = index
+        elif start is not None:
+            gap += 1
+            if gap > 3:
+                break
+    if start is None or end is None or end - start < 8:
+        return None
+    return start, end
+
+
+def _longest_hot_run(hot: np.ndarray) -> tuple[int, int] | None:
+    best: tuple[int, int] | None = None
+    best_length = 0
+    index = 0
+    total = len(hot)
+    while index < total:
+        if not hot[index]:
+            index += 1
+            continue
+        end = index
+        while end + 1 < total and hot[end + 1]:
+            end += 1
+        length = end - index + 1
+        if length > best_length:
+            best_length = length
+            best = (index, end)
+        index = end + 1
+    if best is None or best_length < 8:
+        return None
+    return best
 
 
 def _edge_distances(

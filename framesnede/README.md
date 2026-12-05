@@ -37,7 +37,7 @@ De app opent in de browser en draait alleen op deze computer.
 5. Bij film met perforatie aan één kant: vink *Geluidstrack mee uitsnijden* aan en zet de twee oranje lijnen om de optische strook. Die strook zit tegenover de perforatie.
 6. Kies een andere doelmap en verwerk de hele map.
 
-De bronbestanden blijven staan. In de doelmap komt per frame een uitgesneden beeld met dezelfde bestandsnaam, plus `framesnede-rapport.json`. Staat de geluidstrack aan, dan komt in de submap `geluid` per frame één strook, met dezelfde bestandsnaam en dezelfde hoogte als het beeld. Een frame zonder bruikbare perforatie, of met een andere afmeting dan het referentieframe, wordt overgeslagen en staat in dat rapport. Beeld en geluid van dat frame worden dan allebei niet weggeschreven.
+De bronbestanden blijven staan. In de doelmap komt per frame een uitgesneden beeld met dezelfde bestandsnaam, plus `framesnede-rapport.json`. Staat de geluidstrack aan, dan komt in de submap `geluid` per frame één strook, met dezelfde bestandsnaam en dezelfde hoogte als het beeld. Een frame zonder bruikbare perforatie, of met een andere afmeting dan het referentieframe, wordt overgeslagen en staat in dat rapport. Beeld en geluid van dat frame worden dan allebei niet weggeschreven. Een gat dat aan het heldere filmbeeld vastzit, blijft bruikbaar: alleen het heldere gat zelf is het anker.
 
 PNG en TIFF behouden de pixeldiepte van de bron. JPEG wordt bij het opslaan opnieuw gecomprimeerd.
 

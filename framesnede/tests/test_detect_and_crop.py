@@ -50,6 +50,21 @@ def test_two_holes_put_the_frame_between_them():
     assert box.left > upper.x + upper.w
 
 
+def test_a_hole_joined_to_the_bright_picture_is_still_found():
+    image = np.full((768, 1024, 3), 16, dtype=np.uint8)
+    # Helder genoeg om aan het gat vast te plakken, te zwak om zelf een gat te zijn.
+    image[430:590, 160:470] = (112, 118, 104)
+    image[470:554, 48:168] = 248
+    image[500:530, 168:200] = 112
+    found = find_perforations(image, side="left")
+    assert found, "het gat moet loskomen van het heldere beeld"
+    hole = found[0]
+    assert abs(hole.x - 48) <= 6
+    assert abs(hole.y - 470) <= 8
+    assert 100 <= hole.w <= 140
+    assert 70 <= hole.h <= 100
+
+
 def test_a_square_hole_on_the_frame_line_is_still_found():
     image = np.full((720, 960, 3), 14, dtype=np.uint8)
     image[400:680, 150:820] = (36, 78, 48)
