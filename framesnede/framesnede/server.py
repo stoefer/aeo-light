@@ -23,7 +23,7 @@ from .crop import (
     separate_picture_from_soundtrack,
     suggest_soundtrack_box,
 )
-from .detect import DEFAULT_BAND, DEFAULT_SENSITIVITY, SIDES, find_perforations
+from .detect import DEFAULT_BAND, DEFAULT_SENSITIVITY, SIDES, find_perforations, pad_values
 from .images import IMAGE_EXTENSIONS, entry_kind, list_frames, load_frame, to_rgb8
 from .picker import pick_folder, windows_drives
 from .synthetic import write_demo
@@ -563,6 +563,12 @@ def _save_project(payload: dict) -> dict:
         "offsets": offsets.to_dict(),
         "sound": bool(payload.get("sound")),
         "sound_attached": bool(payload.get("sound_attached")),
+        "perf_pad": {
+            "left": pad_values(payload.get("perf_pad"))[0],
+            "top": pad_values(payload.get("perf_pad"))[1],
+            "right": pad_values(payload.get("perf_pad"))[2],
+            "bottom": pad_values(payload.get("perf_pad"))[3],
+        },
         "reference_size": reference,
         "completed": completed,
         "done": done,
@@ -616,6 +622,7 @@ def _start_job(payload: dict) -> dict:
     reference = None
     if size:
         reference = (int(size["width"]), int(size["height"]))
+    perf_pad = pad_values(payload.get("perf_pad"))
     skip: set[str] = set()
     if payload.get("resume"):
         project_name = str(payload.get("project") or "").strip()
@@ -641,6 +648,12 @@ def _start_job(payload: dict) -> dict:
         "offsets": offsets.to_dict(),
         "sound": bool(payload.get("sound")),
         "sound_attached": bool(payload.get("sound_attached")),
+        "perf_pad": {
+            "left": pad_values(payload.get("perf_pad"))[0],
+            "top": pad_values(payload.get("perf_pad"))[1],
+            "right": pad_values(payload.get("perf_pad"))[2],
+            "bottom": pad_values(payload.get("perf_pad"))[3],
+        },
         "reference_size": (
             {"width": reference[0], "height": reference[1]} if reference else None
         ),
@@ -688,6 +701,7 @@ def _start_job(payload: dict) -> dict:
                 on_result=on_result,
                 should_cancel=STATE.cancel.is_set,
                 skip_names=skip,
+                perf_pad=perf_pad,
             )
             with STATE.lock:
                 pause_payload = STATE.pause_request
@@ -752,6 +766,7 @@ def _start_scan(payload: dict) -> dict:
     reference = None
     if size:
         reference = (int(size["width"]), int(size["height"]))
+    perf_pad = pad_values(payload.get("perf_pad"))
     STATE.cancel.clear()
     with STATE.lock:
         STATE.job = _idle_job()
@@ -790,6 +805,7 @@ def _start_scan(payload: dict) -> dict:
                 on_progress=on_progress,
                 on_result=on_result,
                 should_cancel=STATE.cancel.is_set,
+                perf_pad=perf_pad,
             )
             with STATE.lock:
                 STATE.job["running"] = False

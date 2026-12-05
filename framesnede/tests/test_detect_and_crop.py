@@ -20,7 +20,7 @@ from framesnede.crop import (
     separate_picture_from_soundtrack,
     suggest_soundtrack_box,
 )
-from framesnede.detect import dark_limits, find_perforation, find_perforations
+from framesnede.detect import Perforation, adjust_perforation, dark_limits, find_perforation, find_perforations
 from framesnede.images import list_frames
 from framesnede.synthetic import DEMO_SHIFTS, make_scan, perforation_from_truth
 
@@ -575,6 +575,36 @@ def test_horizontal_soundtrack_is_as_wide_as_the_picture(tmp_path: Path):
     assert np.array_equal(first, second)
     picture = np.asarray(Image.open(target / "f1.png"))
     assert first.shape[1] == picture.shape[1]
+
+
+def test_perforation_window_can_be_shifted():
+    raw = Perforation(10, 20, 30, 40, "left", 0.9, 40, 20, "inner-top")
+    adjusted = adjust_perforation(raw, {"left": 2, "top": 3, "right": 4, "bottom": 5}, 1000, 1000)
+    assert (adjusted.x, adjusted.y, adjusted.w, adjusted.h) == (8, 17, 36, 48)
+    assert (adjusted.anchor_x, adjusted.anchor_y) == (44, 17)
+    assert adjust_perforation(raw, None, 1000, 1000) is raw
+
+
+def test_manual_window_moves_the_crop_with_the_anchor(tmp_path: Path):
+    source = tmp_path / "in"
+    plain_dir = tmp_path / "plain"
+    moved_dir = tmp_path / "moved"
+    source.mkdir()
+    image, truth = make_scan()
+    Image.fromarray(image, mode="RGB").save(source / "a.png")
+    found = find_perforation(image)
+    offsets = offsets_from_box(found, CropBox(*truth["picture"]))
+    plain = process_folder(source, plain_dir, offsets, side="left")
+    moved = process_folder(
+        source,
+        moved_dir,
+        offsets,
+        side="left",
+        perf_pad={"left": 0, "top": 0, "right": 20, "bottom": 0},
+    )
+    assert plain.failed == 0 and moved.failed == 0
+    assert moved.frames[0].crop["left"] == plain.frames[0].crop["left"] + 20
+    assert moved.frames[0].crop["top"] == plain.frames[0].crop["top"]
 
 
 def test_resume_leaves_finished_files_untouched(tmp_path: Path):

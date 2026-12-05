@@ -87,8 +87,45 @@
           <input id="sensitivity" type="range" min="0" max="100" value="50">
         </label>
         <p class="hint">50 is de beginwaarde. Hoger laat een lichtere rand nog als zwart tellen. Lager eist een donkerdere rand.</p>
-        <div class="button-row">
+        <p class="hint">Sleep een rand van het groene venster, of typ hoeveel pixels die rand naar buiten schuift. 0 volgt de meting. Hetzelfde venster geldt voor elk volgend frame.</p>
+        <div class="offsets">
+          <div class="offset" data-line="perf-left">
+            <label for="perfLeft">Venster links</label>
+            <div class="spin">
+              <button type="button" data-nudge="perf-left" data-step="-1" aria-label="Linkse vensterrand een pixel naar binnen">−</button>
+              <input id="perfLeft" type="text" inputmode="numeric" spellcheck="false" autocomplete="off" value="0">
+              <button type="button" data-nudge="perf-left" data-step="1" aria-label="Linkse vensterrand een pixel naar buiten">+</button>
+            </div>
+          </div>
+          <div class="offset" data-line="perf-right">
+            <label for="perfRight">Venster rechts</label>
+            <div class="spin">
+              <button type="button" data-nudge="perf-right" data-step="-1" aria-label="Rechtse vensterrand een pixel naar binnen">−</button>
+              <input id="perfRight" type="text" inputmode="numeric" spellcheck="false" autocomplete="off" value="0">
+              <button type="button" data-nudge="perf-right" data-step="1" aria-label="Rechtse vensterrand een pixel naar buiten">+</button>
+            </div>
+          </div>
+          <div class="offset" data-line="perf-top">
+            <label for="perfTop">Venster boven</label>
+            <div class="spin">
+              <button type="button" data-nudge="perf-top" data-step="-1" aria-label="Bovenste vensterrand een pixel naar binnen">−</button>
+              <input id="perfTop" type="text" inputmode="numeric" spellcheck="false" autocomplete="off" value="0">
+              <button type="button" data-nudge="perf-top" data-step="1" aria-label="Bovenste vensterrand een pixel naar buiten">+</button>
+            </div>
+          </div>
+          <div class="offset" data-line="perf-bottom">
+            <label for="perfBottom">Venster onder</label>
+            <div class="spin">
+              <button type="button" data-nudge="perf-bottom" data-step="-1" aria-label="Onderste vensterrand een pixel naar binnen">−</button>
+              <input id="perfBottom" type="text" inputmode="numeric" spellcheck="false" autocomplete="off" value="0">
+              <button type="button" data-nudge="perf-bottom" data-step="1" aria-label="Onderste vensterrand een pixel naar buiten">+</button>
+            </div>
+          </div>
+        </div>
+        <p id="perfWindowSize" class="crop-size">Nog geen venster</p>
+        <div class="button-row stack">
           <button type="button" id="resetDetection" class="secondary">Standaardwaarden</button>
+          <button type="button" id="resetPerf" class="secondary">Venster op de meting</button>
         </div>
         <button type="button" id="scanErrors" class="secondary" disabled>Toon foute frames</button>
         <button type="button" id="scanCancel" class="danger" hidden>Afbreken</button>

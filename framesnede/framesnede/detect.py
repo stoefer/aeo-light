@@ -825,6 +825,54 @@ def _bright_run(
     return best
 
 
+def pad_values(pad) -> tuple[int, int, int, int]:
+    """Correctie links, boven, rechts, onder. Positief schuift die rand naar buiten."""
+
+    if not pad:
+        return (0, 0, 0, 0)
+    if isinstance(pad, dict):
+        raw = [pad.get("left", 0), pad.get("top", 0), pad.get("right", 0), pad.get("bottom", 0)]
+    else:
+        raw = list(pad)
+    values: list[int] = []
+    for item in raw[:4]:
+        try:
+            values.append(int(item))
+        except (TypeError, ValueError):
+            values.append(0)
+    while len(values) < 4:
+        values.append(0)
+    return tuple(max(-500, min(500, value)) for value in values)
+
+
+def adjust_perforation(
+    perf: Perforation,
+    pad,
+    width: int,
+    height: int,
+) -> Perforation:
+    """Schuif het gemeten gat op met een vaste correctie, in volle pixels."""
+
+    left, top, right, bottom = pad_values(pad)
+    if left == 0 and top == 0 and right == 0 and bottom == 0:
+        return perf
+    x1 = perf.x - left
+    y1 = perf.y - top
+    x2 = perf.x + perf.w + right
+    y2 = perf.y + perf.h + bottom
+    limit_x = max(0, int(width) - 2)
+    limit_y = max(0, int(height) - 2)
+    x1 = min(max(0, x1), limit_x)
+    y1 = min(max(0, y1), limit_y)
+    x2 = min(max(x1 + 1, x2), max(1, int(width)))
+    y2 = min(max(y1 + 1, y2), max(1, int(height)))
+    if x2 - x1 < 4:
+        x2 = min(max(1, int(width)), x1 + 4)
+    if y2 - y1 < 4:
+        y2 = min(max(1, int(height)), y1 + 4)
+    return _perforation(int(x1), int(y1), int(x2 - x1), int(y2 - y1), perf.side, perf.confidence)
+
+
 def _perforation(
     x: int, y: int, w: int, h: int, side: str, confidence: float
 ) -> Perforation:

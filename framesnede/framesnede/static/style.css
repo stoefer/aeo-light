@@ -214,7 +214,6 @@ button.secondary { background: #2e291f; color: var(--ink); }
 button.ghost { background: transparent; color: var(--muted); padding-left: 0; padding-right: 0; }
 button.danger { background: #8a3a2a; color: #fff8f4; }
 #cancel, #scanCancel, #pause, #loadProject { width: 100%; margin-top: 8px; }
-.button-row button { flex: 1; }
 .count-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -250,8 +249,11 @@ button.danger { background: #8a3a2a; color: #fff8f4; }
 .segment button { background: transparent; color: var(--muted); }
 .segment button.active { background: #2e291f; color: var(--ink); }
 
-#openInput, #process, #resetLines, #loadDemo, #relock, #scanErrors, #resetDetection, #cancel, #scanCancel, #pause, #loadProject { width: 100%; }
-.button-row { display: flex; gap: 8px; margin: 8px 0; }
+#openInput, #process, #resetLines, #loadDemo, #relock, #scanErrors, #cancel, #scanCancel, #pause, #loadProject { width: 100%; }
+.button-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.button-row button { flex: 1 1 9.5em; }
+.button-row.stack { flex-direction: column; }
+.button-row.stack button { flex: none; width: 100%; }
 .scan-list {
   width: 100%;
   min-height: 7em;

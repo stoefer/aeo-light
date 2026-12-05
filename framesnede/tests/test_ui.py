@@ -295,3 +295,66 @@ def test_a_project_reloads_and_pause_continues_the_rest(tmp_path: Path, monkeypa
         server.shutdown()
         server.server_close()
         reset_state()
+
+
+def test_the_perforation_window_can_be_typed_and_dragged(tmp_path: Path):
+    from playwright.sync_api import sync_playwright
+
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                executable_path="/usr/bin/google-chrome",
+                headless=True,
+                args=["--no-sandbox", "--disable-dev-shm-usage"],
+            )
+            page = browser.new_page(viewport={"width": 1400, "height": 900})
+            page.goto(base)
+            page.locator("#loadDemo").click()
+            page.get_by_text("Perforatie gevonden").wait_for()
+            before = page.evaluate("() => window.__framesnede.state()")
+            page.locator("#perfRight").fill("20")
+            page.locator("#perfRight").press("Enter")
+            page.wait_for_function(
+                "(width) => window.__framesnede.state().perforation.width === width + 20",
+                arg=before["perforation"]["width"],
+            )
+            typed = page.evaluate("() => window.__framesnede.state()")
+            assert typed["perfPad"]["right"] == 20
+            assert typed["perforation"]["anchor_x"] == before["perforation"]["anchor_x"] + 20
+            assert typed["offsets"]["left"] == before["offsets"]["left"]
+            assert typed["offsets"]["top"] == before["offsets"]["top"]
+            edge = page.evaluate(
+                """() => {
+                  const img = document.getElementById("frame");
+                  const box = img.getBoundingClientRect();
+                  const state = window.__framesnede.state();
+                  const perf = state.perforation;
+                  const scaleX = box.width / state.width;
+                  const scaleY = box.height / state.height;
+                  return {
+                    x: box.left + (perf.x + perf.width) * scaleX,
+                    y: box.top + (perf.y + perf.height / 2) * scaleY,
+                  };
+                }"""
+            )
+            page.mouse.move(edge["x"], edge["y"])
+            page.mouse.down()
+            page.mouse.move(edge["x"] + 36, edge["y"], steps=4)
+            page.mouse.up()
+            dragged = page.evaluate("() => window.__framesnede.state().perforation.width")
+            assert dragged > typed["perforation"]["width"]
+            page.locator("#resetPerf").click()
+            page.wait_for_function(
+                "(width) => window.__framesnede.state().perforation.width === width",
+                arg=before["perforation"]["width"],
+            )
+            browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()

@@ -10,7 +10,7 @@ from typing import Callable
 from .crop import ANCHOR_TEXT, SIDE_NL, CropOffsets, resolve_crop, resolve_soundtrack
 
 _OPPOSITE_SIDE = {"left": "right", "right": "left", "top": "bottom", "bottom": "top"}
-from .detect import DEFAULT_SENSITIVITY, find_perforations
+from .detect import DEFAULT_SENSITIVITY, adjust_perforation, find_perforations, pad_values
 from .images import list_frames, load_frame, save_frame, to_rgb8
 
 ProgressFn = Callable[[int, int, str], None]
@@ -101,6 +101,7 @@ def process_folder(
     on_result: ResultFn | None = None,
     should_cancel: CancelFn | None = None,
     skip_names: set[str] | None = None,
+    perf_pad: tuple[int, int, int, int] | dict | None = None,
 ) -> BatchResult:
     if side == "auto":
         raise ValueError("Zet de kant vast voordat de map verwerkt wordt.")
@@ -142,6 +143,7 @@ def process_folder(
             sensitivity=sensitivity,
             reference_size=reference_size,
             geluid_dir=geluid_dir,
+            perf_pad=perf_pad,
         )
         results.append(outcome)
         if on_result:
@@ -155,6 +157,12 @@ def process_folder(
         "anchor": ANCHOR_TEXT.get(side, ""),
         "band_fraction": band_fraction,
         "sensitivity": sensitivity,
+        "perf_pad": {
+            "left": pad_values(perf_pad)[0],
+            "top": pad_values(perf_pad)[1],
+            "right": pad_values(perf_pad)[2],
+            "bottom": pad_values(perf_pad)[3],
+        },
         "offsets": locked.to_dict(),
         "soundtrack": locked.has_soundtrack,
         "geluid_dir": str(geluid_dir) if geluid_dir is not None else None,
@@ -197,6 +205,7 @@ def scan_folder(
     on_progress: ProgressFn | None = None,
     on_result: ResultFn | None = None,
     should_cancel: CancelFn | None = None,
+    perf_pad: tuple[int, int, int, int] | dict | None = None,
 ) -> ScanResult:
     """Zelfde oordeel als de verwerking, zonder beelden weg te schrijven."""
 
@@ -232,6 +241,7 @@ def scan_folder(
             reference_size=reference_size,
             geluid_dir=geluid_dir,
             save=False,
+            perf_pad=perf_pad,
         )
         if outcome.ok:
             succeeded += 1
@@ -261,6 +271,7 @@ def _process_one(
     reference_size: tuple[int, int] | None = None,
     geluid_dir: Path | None = None,
     save: bool = True,
+    perf_pad: tuple[int, int, int, int] | dict | None = None,
 ) -> FrameResult:
     try:
         image = load_frame(source)
@@ -301,6 +312,7 @@ def _process_one(
             False,
             "Geen lichte perforatie in de donkere rand gevonden.",
         )
+    holes = [adjust_perforation(hole, perf_pad, width, height) for hole in holes]
 
     # Het best scorende gat staat vooraan. Een afgesneden gat aan de rand
     # mag het kader niet buiten beeld duwen als een volgend gat wel past.

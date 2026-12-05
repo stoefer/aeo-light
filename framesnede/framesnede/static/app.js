@@ -36,6 +36,7 @@ const state = {
   pausing: false,
   anchorMode: "hole",
   fallback: false,
+  perfPad: { left: 0, top: 0, right: 0, bottom: 0 },
 };
 
 const el = (id) => document.getElementById(id);
@@ -65,9 +66,20 @@ function init() {
     state.sideChoice = "auto";
     state.lockedSide = null;
     el("side").value = "auto";
+    state.perfPad = { left: 0, top: 0, right: 0, bottom: 0 };
     loadFrame(state.index);
   });
   el("resetLines").addEventListener("click", resetLines);
+  el("resetPerf").addEventListener("click", () => setPerfPad({ left: 0, top: 0, right: 0, bottom: 0 }));
+  for (const input of [el("perfLeft"), el("perfRight"), el("perfTop"), el("perfBottom")]) {
+    input.addEventListener("change", commitPerfPad);
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        commitPerfPad();
+      }
+    });
+  }
   for (const input of [
     el("offLeft"),
     el("offRight"),
@@ -86,7 +98,10 @@ function init() {
   }
   for (const button of document.querySelectorAll("[data-nudge]")) {
     button.addEventListener("click", () => {
-      nudge(button.dataset.nudge, Number(button.dataset.step));
+      const line = button.dataset.nudge;
+      const step = Number(button.dataset.step);
+      if (String(line).startsWith("perf-")) nudgePerf(line.slice(5), step);
+      else nudge(line, step);
     });
   }
   for (const row of document.querySelectorAll(".offset")) {
@@ -157,6 +172,7 @@ function init() {
       lockedSide: state.lockedSide,
       sideChoice: state.sideChoice,
       perforation: state.info && state.info.perforation,
+      perfPad: { ...state.perfPad },
       width: state.info && state.info.width,
       height: state.info && state.info.height,
       mode: state.mode,
@@ -236,10 +252,12 @@ function applyOpened(opened) {
     el("soundAttached").checked = state.soundAttached;
     state.pendingOffsets = restore.offsets ? { ...restore.offsets } : null;
     state.pendingReference = restore.reference_size || null;
+    state.perfPad = clampPad(restore.perf_pad);
     scheduleOutputCount();
   } else {
     state.completed = new Set();
     state.projectName = folderTitle(opened.path);
+    state.perfPad = { left: 0, top: 0, right: 0, bottom: 0 };
     el("projectName").value = state.projectName;
   }
   world.hidden = true;
@@ -268,6 +286,8 @@ async function loadFrame(index) {
     if (request !== state.token) return;
     state.index = index;
     state.info = info;
+    info.rawPerforation = info.perforation ? { ...info.perforation } : null;
+    info.perforation = adjustedPerforation(info.rawPerforation, state.perfPad, info.width, info.height);
     if (info.perforation && state.sideChoice === "auto" && !state.lockedSide) {
       state.lockedSide = info.perforation.side;
     }
@@ -312,6 +332,7 @@ function requestSide() {
 function onSideChange() {
   state.sideChoice = el("side").value;
   state.lockedSide = state.sideChoice === "auto" ? null : state.sideChoice;
+  state.perfPad = { left: 0, top: 0, right: 0, bottom: 0 };
   state.offsets = null;
   state.anchorMode = "hole";
   state.fallback = false;
@@ -620,6 +641,7 @@ function paintChrome() {
     el("perfSummary").textContent =
       `${info.message} ${perf.width}×${perf.height} px, zekerheid ${Math.round(perf.confidence * 100)}%.${locked}`;
     el("anchorText").textContent = info.anchor_text || "";
+    if (padActive()) el("perfSummary").textContent += " Venster bijgesteld.";
   }
   const sizeWarning =
     info &&
@@ -689,6 +711,7 @@ function syncFields() {
       ? `Geluidstrack ${soundSpan} px breed, even hoog als het beeld.`
       : `Geluidstrack ${soundSpan} px hoog, even breed als het beeld.`
     : "";
+  syncPerfFields();
 }
 
 function markSelected() {
@@ -846,9 +869,25 @@ function draw() {
     );
   }
   if (perf && state.anchorMode !== "corner") {
+    const holeX = perf.x * scaleX;
+    const holeY = perf.y * scaleY;
+    const holeW = perf.width * scaleX;
+    const holeH = perf.height * scaleY;
     parts.push(
-      `<rect x="${perf.x * scaleX}" y="${perf.y * scaleY}" width="${perf.width * scaleX}" height="${perf.height * scaleY}" fill="none" stroke="#8dcea0" stroke-width="${1.6 * unit}" stroke-dasharray="${6 * unit} ${4 * unit}"/>`
+      `<rect x="${holeX}" y="${holeY}" width="${holeW}" height="${holeH}" fill="none" stroke="#8dcea0" stroke-width="${1.6 * unit}" stroke-dasharray="${6 * unit} ${4 * unit}"/>`
     );
+    const handle = 4.5 * unit;
+    const handles = [
+      [holeX, holeY + holeH / 2],
+      [holeX + holeW, holeY + holeH / 2],
+      [holeX + holeW / 2, holeY],
+      [holeX + holeW / 2, holeY + holeH],
+    ];
+    for (const [hx, hy] of handles) {
+      parts.push(
+        `<rect x="${hx - handle}" y="${hy - handle}" width="${handle * 2}" height="${handle * 2}" fill="#8dcea0" stroke="#120f0a" stroke-width="${unit}"/>`
+      );
+    }
     const ax = perf.anchor_x * scaleX;
     const ay = perf.anchor_y * scaleY;
     parts.push(
@@ -920,7 +959,23 @@ function fmt(value) {
 function onPointerDown(event) {
   if (!state.info) return;
   stage.focus();
-  const line = event.button === 0 && !event.altKey ? hitLine(event) : null;
+  const target = event.button === 0 && !event.altKey ? hitTarget(event) : null;
+  if (target && target.kind === "perf") {
+    state.selected = target.edge === "move" ? state.selected : `perf-${target.edge}`;
+    state.drag = {
+      kind: "perf",
+      edge: target.edge,
+      x: event.clientX,
+      y: event.clientY,
+      pad: { ...state.perfPad },
+    };
+    stage.classList.add("dragging");
+    stage.setPointerCapture(event.pointerId);
+    markSelected();
+    draw();
+    return;
+  }
+  const line = target && target.kind === "line" ? target.line : null;
   if (line) {
     state.selected = line;
     state.drag = { kind: "line", line };
@@ -939,8 +994,15 @@ function onPointerDown(event) {
 
 function onPointerMove(event) {
   if (!state.drag) {
-    const line = hitLine(event);
-    stage.style.cursor = line ? (lineIsVertical(line) ? "ew-resize" : "ns-resize") : "grab";
+    const target = hitTarget(event);
+    if (!target) stage.style.cursor = "grab";
+    else if (target.kind === "line") stage.style.cursor = lineIsVertical(target.line) ? "ew-resize" : "ns-resize";
+    else if (target.edge === "move") stage.style.cursor = "move";
+    else stage.style.cursor = target.edge === "left" || target.edge === "right" ? "ew-resize" : "ns-resize";
+    return;
+  }
+  if (state.drag.kind === "perf") {
+    movePerf(event);
     return;
   }
   if (state.drag.kind === "pan") {
@@ -993,6 +1055,80 @@ function zoomOneToOne() {
   state.view.panX = 0;
   state.view.panY = 0;
   layout();
+}
+
+function hitTarget(event) {
+  if (!state.info || !state.offsets) return null;
+  const point = screenToPreview(event.clientX, event.clientY);
+  if (!point) return null;
+  const rect = frame.getBoundingClientRect();
+  const thresh = 10 / (rect.width / state.info.preview_width);
+  const line = closestLine(point, thresh);
+  const perf = hitPerf(point, thresh);
+  if (perf && perf.edge !== "move" && (!line || perf.dist <= line.dist)) {
+    return { kind: "perf", edge: perf.edge, dist: perf.dist };
+  }
+  if (line) return { kind: "line", line: line.name, dist: line.dist };
+  if (perf && perf.edge === "move") return { kind: "perf", edge: "move", dist: perf.dist };
+  return null;
+}
+
+function closestLine(point, thresh) {
+  const crop = cropOnPreview();
+  if (!crop) return null;
+  const lines = [
+    ["left", Math.abs(point.x - crop.left)],
+    ["right", Math.abs(point.x - crop.right)],
+    ["top", Math.abs(point.y - crop.top)],
+    ["bottom", Math.abs(point.y - crop.bottom)],
+  ];
+  const sound = state.sound ? soundOnPreview() : null;
+  if (sound) {
+    if (soundIsVertical()) {
+      lines.push(["sound_left", Math.abs(point.x - sound.left)]);
+      lines.push(["sound_right", Math.abs(point.x - sound.right)]);
+    } else {
+      lines.push(["sound_left", Math.abs(point.y - sound.top)]);
+      lines.push(["sound_right", Math.abs(point.y - sound.bottom)]);
+    }
+  }
+  lines.sort((a, b) => a[1] - b[1]);
+  return lines[0][1] <= thresh ? { name: lines[0][0], dist: lines[0][1] } : null;
+}
+
+function hitPerf(point, thresh) {
+  const box = perfOnPreview();
+  if (!box) return null;
+  const withinX = point.x >= box.left - thresh && point.x <= box.right + thresh;
+  const withinY = point.y >= box.top - thresh && point.y <= box.bottom + thresh;
+  const edges = [];
+  if (withinY) {
+    edges.push(["left", Math.abs(point.x - box.left)]);
+    edges.push(["right", Math.abs(point.x - box.right)]);
+  }
+  if (withinX) {
+    edges.push(["top", Math.abs(point.y - box.top)]);
+    edges.push(["bottom", Math.abs(point.y - box.bottom)]);
+  }
+  edges.sort((a, b) => a[1] - b[1]);
+  if (edges.length && edges[0][1] <= thresh) return { edge: edges[0][0], dist: edges[0][1] };
+  const inside = point.x >= box.left && point.x <= box.right && point.y >= box.top && point.y <= box.bottom;
+  if (inside) return { edge: "move", dist: thresh };
+  return null;
+}
+
+function perfOnPreview() {
+  const info = state.info;
+  const perf = info && info.perforation;
+  if (!info || !perf || state.anchorMode === "corner") return null;
+  const scaleX = info.preview_width / info.width;
+  const scaleY = info.preview_height / info.height;
+  return {
+    left: perf.x * scaleX,
+    right: (perf.x + perf.width) * scaleX,
+    top: perf.y * scaleY,
+    bottom: (perf.y + perf.height) * scaleY,
+  };
 }
 
 function hitLine(event) {
@@ -1056,7 +1192,190 @@ function moveLine(line, event) {
   draw();
 }
 
+function clampPad(pad) {
+  const source = pad || {};
+  const number = (value) => {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) return 0;
+    return clamp(Math.round(parsed), -500, 500);
+  };
+  return {
+    left: number(source.left),
+    top: number(source.top),
+    right: number(source.right),
+    bottom: number(source.bottom),
+  };
+}
+
+function padActive() {
+  const pad = state.perfPad;
+  return Boolean(pad && (pad.left || pad.top || pad.right || pad.bottom));
+}
+
+function adjustedPerforation(raw, pad, width, height) {
+  if (!raw) return null;
+  const shift = clampPad(pad);
+  let x1 = raw.x - shift.left;
+  let y1 = raw.y - shift.top;
+  let x2 = raw.x + raw.width + shift.right;
+  let y2 = raw.y + raw.height + shift.bottom;
+  const limitX = Math.max(0, width - 2);
+  const limitY = Math.max(0, height - 2);
+  x1 = clamp(x1, 0, limitX);
+  y1 = clamp(y1, 0, limitY);
+  x2 = clamp(x2, x1 + 1, Math.max(1, width));
+  y2 = clamp(y2, y1 + 1, Math.max(1, height));
+  if (x2 - x1 < 4) x2 = Math.min(Math.max(1, width), x1 + 4);
+  if (y2 - y1 < 4) y2 = Math.min(Math.max(1, height), y1 + 4);
+  const side = raw.side;
+  let anchorX = x1;
+  let anchorY = y1;
+  let anchor = "inner-left";
+  if (side === "left") {
+    anchorX = x2;
+    anchorY = y1;
+    anchor = "inner-top";
+  } else if (side === "right") {
+    anchorX = x1;
+    anchorY = y1;
+    anchor = "inner-top";
+  } else if (side === "top") {
+    anchorX = x1;
+    anchorY = y2;
+    anchor = "inner-left";
+  }
+  return {
+    x: Math.round(x1),
+    y: Math.round(y1),
+    width: Math.round(x2 - x1),
+    height: Math.round(y2 - y1),
+    side,
+    confidence: raw.confidence,
+    anchor_x: Math.round(anchorX),
+    anchor_y: Math.round(anchorY),
+    anchor,
+  };
+}
+
+function setPerfPad(pad) {
+  const next = clampPad(pad);
+  const raw = state.info && state.info.rawPerforation;
+  if (raw) {
+    if (raw.width + next.left + next.right < 8) {
+      const overflow = 8 - (raw.width + next.left + next.right);
+      if (Math.abs(next.right) >= Math.abs(next.left)) next.right += overflow;
+      else next.left += overflow;
+    }
+    if (raw.height + next.top + next.bottom < 8) {
+      const overflow = 8 - (raw.height + next.top + next.bottom);
+      if (Math.abs(next.bottom) >= Math.abs(next.top)) next.bottom += overflow;
+      else next.top += overflow;
+    }
+  }
+  state.perfPad = next;
+  if (state.info && state.info.rawPerforation) {
+    state.info.perforation = adjustedPerforation(
+      state.info.rawPerforation,
+      state.perfPad,
+      state.info.width,
+      state.info.height
+    );
+  }
+  syncPerfFields();
+  if (state.info) {
+    paintChrome();
+    draw();
+  }
+}
+
+function nudgePerf(side, step) {
+  if (!state.info || !state.info.rawPerforation) return;
+  state.selected = `perf-${side}`;
+  setPerfPad({ ...state.perfPad, [side]: state.perfPad[side] + step });
+  stage.focus();
+}
+
+function commitPerfPad() {
+  const left = readPad(el("perfLeft").value);
+  const right = readPad(el("perfRight").value);
+  const top = readPad(el("perfTop").value);
+  const bottom = readPad(el("perfBottom").value);
+  if (left == null || right == null || top == null || bottom == null) {
+    setStatus("Vul de venstercorrectie in als hele pixels.", true);
+    syncPerfFields();
+    return;
+  }
+  setPerfPad({ left, right, top, bottom });
+  setStatus("");
+}
+
+function readPad(value) {
+  const text = String(value).trim();
+  if (!/^-?\d+$/.test(text)) return null;
+  return clamp(Number(text), -500, 500);
+}
+
+function syncPerfFields() {
+  const pad = state.perfPad;
+  const raw = state.info && state.info.rawPerforation;
+  for (const [id, key] of [
+    ["perfLeft", "left"],
+    ["perfRight", "right"],
+    ["perfTop", "top"],
+    ["perfBottom", "bottom"],
+  ]) {
+    const input = el(id);
+    input.disabled = !raw;
+    if (document.activeElement === input) continue;
+    input.value = String(pad[key]);
+  }
+  const perf = state.info && state.info.perforation;
+  el("perfWindowSize").textContent = perf
+    ? `Venster ${perf.width} × ${perf.height} px.`
+    : "Nog geen venster";
+  el("resetPerf").disabled = !raw;
+}
+
+function movePerf(event) {
+  const info = state.info;
+  const raw = info && info.rawPerforation;
+  const point = screenToPreview(event.clientX, event.clientY);
+  if (!raw || !point || !state.drag) return;
+  const fullX = Math.round(point.x * info.width / info.preview_width);
+  const fullY = Math.round(point.y * info.height / info.preview_height);
+  const pad = { ...state.drag.pad };
+  if (state.drag.edge === "move") {
+    const origin = screenToPreview(state.drag.x, state.drag.y);
+    if (!origin) return;
+    const dx = fullX - Math.round(origin.x * info.width / info.preview_width);
+    const dy = fullY - Math.round(origin.y * info.height / info.preview_height);
+    pad.left = state.drag.pad.left - dx;
+    pad.right = state.drag.pad.right + dx;
+    pad.top = state.drag.pad.top - dy;
+    pad.bottom = state.drag.pad.bottom + dy;
+  } else if (state.drag.edge === "left") pad.left = raw.x - fullX;
+  else if (state.drag.edge === "right") pad.right = fullX - (raw.x + raw.width);
+  else if (state.drag.edge === "top") pad.top = raw.y - fullY;
+  else if (state.drag.edge === "bottom") pad.bottom = fullY - (raw.y + raw.height);
+  setPerfPad(pad);
+}
+
 function onKeyDown(event) {
+  if (state.selected && String(state.selected).startsWith("perf-")) {
+    const side = state.selected.slice(5);
+    const step = event.shiftKey ? 10 : 1;
+    if ((side === "left" || side === "right") && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      const outward = side === "left" ? event.key === "ArrowLeft" : event.key === "ArrowRight";
+      nudgePerf(side, outward ? step : -step);
+      event.preventDefault();
+    }
+    if ((side === "top" || side === "bottom") && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+      const outward = side === "top" ? event.key === "ArrowUp" : event.key === "ArrowDown";
+      nudgePerf(side, outward ? step : -step);
+      event.preventDefault();
+    }
+    return;
+  }
   if (!state.offsets || !state.selected) return;
   const stepPx = event.shiftKey ? 10 : 1;
   const line = state.selected;
@@ -1116,6 +1435,7 @@ async function startProcess() {
       project: resume ? state.projectName || el("projectName").value.trim() : "",
       sound: state.sound,
       sound_attached: state.soundAttached,
+      perf_pad: { ...state.perfPad },
     });
     pollJob();
   } catch (error) {
@@ -1153,6 +1473,7 @@ async function startScan() {
       sensitivity: state.sensitivity,
       offsets,
       reference_size: state.referenceSize,
+      perf_pad: { ...state.perfPad },
     });
     pollJob();
   } catch (error) {
@@ -1412,6 +1733,7 @@ function projectPayload() {
     offsets: settings.offsets,
     sound: state.sound,
     sound_attached: state.soundAttached,
+    perf_pad: { ...state.perfPad },
     reference_size: state.referenceSize,
   };
 }
