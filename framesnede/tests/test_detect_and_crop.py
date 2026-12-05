@@ -12,6 +12,7 @@ from framesnede.batch import process_folder, scan_folder
 from framesnede.crop import (
     CropBox,
     CropOffsets,
+    contain_in_perforations,
     nominal_picture_box,
     offsets_from_box,
     resolve_crop,
@@ -48,6 +49,39 @@ def test_two_holes_put_the_frame_between_them():
     assert box.bottom <= lower.y + 4
     assert box.height > 200
     assert box.left > upper.x + upper.w
+
+
+def test_perforations_on_both_sides_keep_the_black_edge_out_of_the_frame():
+    image = np.full((768, 1024, 3), 12, dtype=np.uint8)
+    image[170:540, 170:800] = (90, 120, 70)
+    image[70:152, 40:160] = 246
+    image[548:630, 40:160] = 246
+    image[72:154, 830:950] = 246
+    image[550:632, 830:950] = 246
+    left = find_perforations(image, side="left")
+    right = find_perforations(image, side="right")
+    assert len(left) >= 2
+    assert len(right) >= 2
+    box = nominal_picture_box(left[0], left, right)
+    far = min(hole.anchor_x for hole in right)
+    assert box.left >= left[0].anchor_x - 2
+    assert box.right <= far + 2
+    assert box.left < 200
+    assert box.right > 780
+
+    overlapping = CropBox(300, 180, 900, 530)
+    fitted = contain_in_perforations(overlapping, left[0], right)
+    assert fitted.right <= far
+    assert fitted.width == overlapping.width
+    assert fitted.left < overlapping.left
+
+    offsets = offsets_from_box(left[0], overlapping)
+    resolved, problem = resolve_crop(
+        left[0], offsets, image.shape[1], image.shape[0], right
+    )
+    assert problem is None
+    assert resolved.right <= far
+    assert resolved.left >= 0
 
 
 def test_a_hole_joined_to_the_bright_picture_is_still_found():

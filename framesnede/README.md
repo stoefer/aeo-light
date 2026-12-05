@@ -50,7 +50,7 @@ Het anker is één hoek van de perforatie:
 - perforatie links of rechts: de binnenrand en de bovenrand
 - perforatie boven of onder: de linkerrand en de binnenrand
 
-De vier lijnen zijn afstanden tot die hoek. Het kader verschuift dus met de perforatie mee en houdt dezelfde maat.
+De vier lijnen zijn afstanden tot die hoek. Het kader verschuift dus met de perforatie mee en houdt dezelfde maat. Zitten er perforaties aan beide kanten, dan blijft het beeld tussen die twee binnenranden: de zwarte rand en de overkantse perforatie komen niet in de uitsnede.
 
 Het standaard filmkader is alleen een beginpunt, afgeleid van de gebruikelijke 16mm-maten. De lijnen die je zelf zet, zijn de maat die voor de hele map geldt.
 

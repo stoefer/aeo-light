@@ -136,9 +136,98 @@ def offsets_from_box(perf: Perforation, box: CropBox) -> CropOffsets:
     )
 
 
+_OPPOSITE = {"left": "right", "right": "left", "top": "bottom", "bottom": "top"}
+
+
+def _aligned_opposite(
+    perf: Perforation, opposite: Sequence[Perforation]
+) -> Perforation | None:
+    """Het gat aan de overkant dat op dezelfde beeldlijn ligt."""
+
+    wanted = _OPPOSITE[perf.side]
+    candidates = [hole for hole in opposite if hole.side == wanted]
+    if not candidates:
+        return None
+    vertical = perf.side in ("left", "right")
+    center = perf.y + perf.h / 2.0 if vertical else perf.x + perf.w / 2.0
+    along = perf.h if vertical else perf.w
+
+    def distance(hole: Perforation) -> float:
+        other = hole.y + hole.h / 2.0 if vertical else hole.x + hole.w / 2.0
+        return abs(other - center)
+
+    best = min(candidates, key=distance)
+    if distance(best) > max(along, best.h if vertical else best.w) * 1.5:
+        return None
+    return best
+
+
+def _gate_limits(
+    perf: Perforation, opposite: Sequence[Perforation]
+) -> tuple[int, int] | None:
+    """Binnenranden van de twee perforatierijen, van ankerkant naar overkant."""
+
+    other = _aligned_opposite(perf, opposite)
+    if other is None:
+        return None
+    if perf.side == "left":
+        start, end = perf.anchor_x, other.anchor_x
+    elif perf.side == "right":
+        start, end = other.anchor_x, perf.anchor_x
+    elif perf.side == "top":
+        start, end = perf.anchor_y, other.anchor_y
+    else:
+        start, end = other.anchor_y, perf.anchor_y
+    if end - start < 8:
+        return None
+    return start, end
+
+
+def _fit_interval(start: int, end: int, low: int, high: int) -> tuple[int, int]:
+    """Schuif het kader tussen de perforaties. Wat erover steekt, valt weg."""
+
+    length = end - start
+    room = high - low
+    if room < 8 or length < 8:
+        return start, end
+    if start >= low and end <= high:
+        return start, end
+    if end > high:
+        end = high
+        start = end - length
+    if start < low:
+        start = low
+        end = min(high, start + length)
+    if end > high:
+        end = high
+    return start, end
+
+
+def contain_in_perforations(
+    box: CropBox, perf: Perforation, opposite: Sequence[Perforation]
+) -> CropBox:
+    """Houd het beeld tussen de perforaties als er aan beide kanten gaten zijn.
+
+    De maat blijft gelijk zolang het kader tussen de binnenranden past. Alleen
+    een kader dat de overkant inloopt, schuift terug of verliest dat overlappende
+    stuk. Zo komt de zwarte rand niet in de plaats van het filmbeeld.
+    """
+
+    limits = _gate_limits(perf, opposite)
+    if limits is None:
+        return box
+    low, high = limits
+    if perf.side in ("left", "right"):
+        left, right = _fit_interval(box.left, box.right, low, high)
+        return CropBox(left, box.top, right, box.bottom)
+    top, bottom = _fit_interval(box.top, box.bottom, low, high)
+    return CropBox(box.left, top, box.right, bottom)
+
+
 def nominal_picture_box(
     perf: Perforation,
     holes: Sequence[Perforation] | None = None,
+    opposite: Sequence[Perforation] | None = None,
 ) -> CropBox:
     """Eerste voorstel voor één filmbeeld.
 
@@ -148,9 +237,14 @@ def nominal_picture_box(
     """
 
     between = _picture_between_holes(perf, holes or ())
-    if between is not None:
-        return between
-    return _centered_picture_box(perf)
+    box = between if between is not None else _centered_picture_box(perf)
+    limits = _gate_limits(perf, opposite or ())
+    if limits is None:
+        return box
+    low, high = limits
+    if perf.side in ("left", "right"):
+        return CropBox(low, box.top, high, box.bottom)
+    return CropBox(box.left, low, box.right, high)
 
 
 def _centered_picture_box(perf: Perforation) -> CropBox:
@@ -248,6 +342,7 @@ def resolve_crop(
     offsets: CropOffsets,
     width: int,
     height: int,
+    opposite: Sequence[Perforation] | None = None,
 ) -> tuple[CropBox, str | None]:
     """Zet de gezekerde afstanden om naar een kader op dit frame.
 
@@ -260,6 +355,10 @@ def resolve_crop(
     top = perf.anchor_y + locked.top
     right = perf.anchor_x + locked.right
     bottom = perf.anchor_y + locked.bottom
+    fitted = contain_in_perforations(
+        CropBox(left, top, right, bottom), perf, opposite or ()
+    )
+    left, top, right, bottom = fitted.left, fitted.top, fitted.right, fitted.bottom
     raw_w = right - left
     raw_h = bottom - top
     if raw_w < 8 or raw_h < 8:

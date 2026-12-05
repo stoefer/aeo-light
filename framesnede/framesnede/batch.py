@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Callable
 
 from .crop import ANCHOR_TEXT, SIDE_NL, CropOffsets, resolve_crop, resolve_soundtrack
+
+_OPPOSITE_SIDE = {"left": "right", "right": "left", "top": "bottom", "bottom": "top"}
 from .detect import DEFAULT_SENSITIVITY, find_perforations
 from .images import list_frames, load_frame, save_frame, to_rgb8
 
@@ -267,16 +269,23 @@ def _process_one(
             f"({reference_size[0]}×{reference_size[1]}).",
         )
     try:
+        rgb = to_rgb8(image)
         holes = [
             hole
             for hole in find_perforations(
-                to_rgb8(image),
+                rgb,
                 side=side,
                 band_fraction=band_fraction,
                 sensitivity=sensitivity,
             )
             if hole.side == side
         ]
+        opposite = find_perforations(
+            rgb,
+            side=_OPPOSITE_SIDE[side],
+            band_fraction=band_fraction,
+            sensitivity=sensitivity,
+        )
     except Exception as error:
         return FrameResult(source.name, False, f"Detectie mislukt: {error}")
     if not holes:
@@ -289,10 +298,10 @@ def _process_one(
     # Het best scorende gat staat vooraan. Een afgesneden gat aan de rand
     # mag het kader niet buiten beeld duwen als een volgend gat wel past.
     perforation = holes[0]
-    box, problem = resolve_crop(perforation, offsets, width, height)
+    box, problem = resolve_crop(perforation, offsets, width, height, opposite)
     sound_box = None
     for hole in holes:
-        candidate, candidate_problem = resolve_crop(hole, offsets, width, height)
+        candidate, candidate_problem = resolve_crop(hole, offsets, width, height, opposite)
         candidate_sound = None
         sound_problem = None
         if candidate_problem is None and geluid_dir is not None:

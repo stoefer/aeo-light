@@ -356,7 +356,13 @@ def _inspect(
         anchor_text = None
         found = None
     else:
-        picture = nominal_picture_box(perforation, holes)
+        opposite_side = {"left": "right", "right": "left", "top": "bottom", "bottom": "top"}[
+            perforation.side
+        ]
+        opposite = find_perforations(
+            rgb, side=opposite_side, band_fraction=band, sensitivity=sensitivity
+        )
+        picture = nominal_picture_box(perforation, holes, opposite)
         soundtrack_box = suggest_soundtrack_box(rgb, perforation)
         if perforation.side in ("left", "right"):
             soundtrack_box = CropBox(
