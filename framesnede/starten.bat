@@ -23,10 +23,9 @@ if errorlevel 1 (
 )
 
 echo.
-echo De bediening opent op http://127.0.0.1:8765
+echo De bediening opent in de browser. Het adres staat hieronder.
 echo Sluiten: dit venster sluiten of Ctrl+C.
 echo.
-start "" cmd /c "timeout /t 2 /nobreak >nul & start http://127.0.0.1:8765"
 %PY% -m framesnede
 exit /b %errorlevel%
 

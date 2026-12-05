@@ -22,14 +22,27 @@ def natural_key(name: str) -> list[tuple]:
     return key
 
 
+def entry_kind(path: Path) -> str:
+    """Map, beeld, of overslaan als Windows de toegang weigert."""
+
+    try:
+        if path.name.startswith("."):
+            return "skip"
+        if path.is_dir():
+            return "dir"
+        if path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS:
+            return "image"
+    except OSError:
+        return "skip"
+    return "skip"
+
+
 def list_frames(folder: Path) -> list[Path]:
-    frames = [
-        path
-        for path in folder.iterdir()
-        if path.is_file()
-        and not path.name.startswith(".")
-        and path.suffix.lower() in IMAGE_EXTENSIONS
-    ]
+    try:
+        entries = list(folder.iterdir())
+    except OSError as error:
+        raise ValueError("Geen toegang tot die map.") from error
+    frames = [path for path in entries if entry_kind(path) == "image"]
     frames.sort(key=lambda path: natural_key(path.name))
     return frames
 

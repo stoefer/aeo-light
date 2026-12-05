@@ -16,6 +16,7 @@ const state = {
   view: { zoom: 1, panX: 0, panY: 0, scale: 1 },
   browse: { purpose: "input", path: "", images: 0 },
   polling: false,
+  picking: false,
 };
 
 const el = (id) => document.getElementById(id);
@@ -29,8 +30,8 @@ function init() {
   el("inputPath").addEventListener("keydown", (event) => {
     if (event.key === "Enter") openFolder(el("inputPath").value);
   });
-  el("browseInput").addEventListener("click", () => openModal("input"));
-  el("browseOutput").addEventListener("click", () => openModal("output"));
+  el("browseInput").addEventListener("click", () => chooseFolder("input"));
+  el("browseOutput").addEventListener("click", () => chooseFolder("output"));
   el("loadDemo").addEventListener("click", loadDemo);
   el("emptyDemo").addEventListener("click", loadDemo);
   el("prev").addEventListener("click", () => step(-1));
@@ -903,6 +904,36 @@ async function pollJob() {
   }
 }
 
+async function chooseFolder(purpose) {
+  if (state.picking) return;
+  state.picking = true;
+  const field = purpose === "input" ? el("inputPath") : el("outputPath");
+  try {
+    const picked = await post("/api/pick-folder", {
+      purpose,
+      initial: field.value.trim(),
+    });
+    if (!picked.available) {
+      await openModal(purpose);
+      return;
+    }
+    if (picked.cancelled) return;
+    field.value = picked.path;
+    if (purpose === "output") return;
+    if (picked.images) {
+      await openFolder(picked.path);
+      return;
+    }
+    setStatus("Die map bevat geen beelden. Kies een onderliggende map.", true);
+    await openModal(purpose);
+  } catch (error) {
+    setStatus(error.message, true);
+    await openModal(purpose);
+  } finally {
+    state.picking = false;
+  }
+}
+
 async function openModal(purpose) {
   state.browse.purpose = purpose;
   el("modalTitle").textContent = purpose === "input" ? "Bronmap" : "Doelmap";
@@ -915,25 +946,37 @@ function closeModal() {
   el("modal").hidden = true;
 }
 
+function childPath(parent, name) {
+  const base = String(parent || "").replace(/[\\/]+$/, "");
+  const sep = String(parent).includes("\\") ? "\\" : "/";
+  return `${base}${sep}${name}`;
+}
+
 async function browse(path) {
   try {
-    const data = await getJson(`/api/browse?path=${encodeURIComponent(path || "")}`);
+    const query = String(path || "").replaceAll("\\", "/");
+    const data = await getJson(`/api/browse?path=${encodeURIComponent(query)}`);
     state.browse.path = data.path;
     state.browse.images = data.images;
     el("jumpPath").value = data.path;
-    el("browseMeta").textContent = data.images
-      ? `${data.images} beelden in deze map.`
-      : "Geen beelden in deze map.";
+    el("browseMeta").textContent = data.notice
+      ? data.notice
+      : data.images
+        ? `${data.images} beelden in deze map.`
+        : "Geen beelden in deze map.";
     const list = el("dirList");
     list.replaceChildren();
+    for (const drive of data.drives || []) {
+      list.append(dirButton(drive, drive));
+    }
     if (data.parent) {
       list.append(dirButton("↑ Omhoog", data.parent));
     }
     for (const name of data.directories) {
-      const child = data.path.endsWith("/") ? data.path + name : `${data.path}/${name}`;
-      list.append(dirButton(name, child));
+      list.append(dirButton(name, childPath(data.path, name)));
     }
   } catch (error) {
+    el("browseMeta").textContent = error.message;
     setStatus(error.message, true);
   }
 }

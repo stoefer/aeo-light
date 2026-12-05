@@ -5,13 +5,14 @@ from __future__ import annotations
 import json
 import threading
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
-from framesnede.server import reset_state, serve
+from framesnede.server import _browse, reset_state, serve
 from framesnede.synthetic import DEMO_SHIFTS, make_scan
 
 
@@ -88,6 +89,51 @@ def test_folder_is_cut_from_the_locked_perforation(tmp_path: Path):
 
         saved = [np.asarray(Image.open(target / f"frame_{i:04d}.png")) for i in range(1, len(DEMO_SHIFTS) + 1)]
         assert all(np.array_equal(image, saved[0]) for image in saved[1:])
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()
+
+
+def test_browse_skips_a_folder_windows_will_not_open(tmp_path: Path, monkeypatch):
+    (tmp_path / "scans").mkdir()
+    (tmp_path / "locked").mkdir()
+    (tmp_path / "frame.JPG").write_bytes(b"")
+    real_is_dir = Path.is_dir
+    real_is_file = Path.is_file
+
+    def is_dir(self):
+        if self.name == "locked":
+            raise PermissionError("denied")
+        return real_is_dir(self)
+
+    def is_file(self):
+        if self.name == "locked":
+            raise PermissionError("denied")
+        return real_is_file(self)
+
+    monkeypatch.setattr(Path, "is_dir", is_dir)
+    monkeypatch.setattr(Path, "is_file", is_file)
+    listed = _browse(str(tmp_path))
+    assert "scans" in listed["directories"]
+    assert "locked" not in listed["directories"]
+    assert listed["images"] == 1
+    assert listed["drives"] == []
+
+
+def test_pick_folder_stays_in_the_browser_outside_windows(tmp_path: Path):
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        picked = _request(base, "/api/pick-folder", {"purpose": "input", "initial": str(tmp_path)})
+        assert picked == {"available": False}
+        listed = _request(base, "/api/browse?path=" + urllib.parse.quote(str(tmp_path)))
+        assert listed["drives"] == []
+        assert listed["images"] == 0
+        assert Path(listed["path"]) == tmp_path.resolve()
     finally:
         server.shutdown()
         server.server_close()

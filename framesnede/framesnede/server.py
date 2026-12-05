@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -20,7 +21,8 @@ from .crop import (
     suggest_soundtrack_box,
 )
 from .detect import SIDES, find_perforation
-from .images import IMAGE_EXTENSIONS, list_frames, load_frame, to_rgb8
+from .images import entry_kind, list_frames, load_frame, to_rgb8
+from .picker import pick_folder, windows_drives
 from .synthetic import write_demo
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -125,6 +127,8 @@ class Handler(BaseHTTPRequestHandler):
             payload = self._read_json()
             if parsed.path == "/api/open":
                 self._send_json(200, _open_folder(payload.get("path", "")))
+            elif parsed.path == "/api/pick-folder":
+                self._send_json(200, _pick_folder(payload))
             elif parsed.path == "/api/demo":
                 folder = Path.home() / ".cache" / "framesnede" / "voorbeeld"
                 write_demo(folder)
@@ -189,17 +193,28 @@ def _browse(raw: str) -> dict:
     truncated = False
     try:
         entries = sorted(path.iterdir(), key=lambda item: item.name.lower())
-    except PermissionError as error:
-        raise ValueError("Geen toegang tot die map.") from error
+    except OSError as error:
+        drives = windows_drives()
+        if not drives:
+            raise ValueError("Geen toegang tot die map.") from error
+        parent = None if path.parent == path else str(path.parent)
+        return {
+            "path": str(path),
+            "parent": parent,
+            "directories": [],
+            "images": 0,
+            "truncated": False,
+            "drives": drives,
+            "notice": "Geen toegang tot die map. Kies een schijf.",
+        }
     for entry in entries:
-        if entry.name.startswith("."):
-            continue
-        if entry.is_dir():
+        kind = entry_kind(entry)
+        if kind == "dir":
             if len(directories) < 400:
                 directories.append(entry.name)
             else:
                 truncated = True
-        elif entry.is_file() and entry.suffix.lower() in IMAGE_EXTENSIONS:
+        elif kind == "image":
             images += 1
     parent = None if path.parent == path else str(path.parent)
     return {
@@ -208,6 +223,39 @@ def _browse(raw: str) -> dict:
         "directories": directories,
         "images": images,
         "truncated": truncated,
+        "drives": windows_drives(),
+    }
+
+
+def _count_images(path: Path) -> int:
+    try:
+        entries = list(path.iterdir())
+    except OSError:
+        return 0
+    return sum(1 for entry in entries if entry_kind(entry) == "image")
+
+
+def _pick_folder(payload: dict) -> dict:
+    if os.name != "nt":
+        return {"available": False}
+    purpose = str(payload.get("purpose") or "input")
+    title = "Doelmap kiezen" if purpose == "output" else "Bronmap kiezen"
+    initial = str(payload.get("initial") or "").strip()
+    try:
+        chosen = pick_folder(title, initial or None)
+    except Exception:
+        traceback.print_exc()
+        return {"available": False}
+    if not chosen:
+        return {"available": True, "cancelled": True}
+    path = Path(chosen)
+    if not path.is_dir():
+        raise NotADirectoryError("Dat is geen map.")
+    return {
+        "available": True,
+        "cancelled": False,
+        "path": str(path.resolve()),
+        "images": _count_images(path),
     }
 
 
