@@ -65,6 +65,23 @@ def test_lines_stay_locked_while_browsing_and_the_folder_is_cut(tmp_path: Path):
             )
             page.screenshot(path="/tmp/framesnede-crop.png")
 
+            page.locator("#soundEnabled").check()
+            page.locator("#overlay line[data-line='sound_left']").wait_for(state="attached")
+            with_sound = page.evaluate("() => window.__framesnede.state()")
+            assert with_sound["sound"] is True
+            assert with_sound["offsets"]["sound_right"] > with_sound["offsets"]["sound_left"]
+            page.get_by_role("button", name="Volgende").click()
+            page.wait_for_function("() => window.__framesnede.state().index === 2")
+            later = page.evaluate("() => window.__framesnede.state()")
+            assert later["offsets"]["sound_left"] == with_sound["offsets"]["sound_left"]
+            assert later["offsets"]["sound_right"] == with_sound["offsets"]["sound_right"]
+            page.locator("#viewSound").click()
+            page.wait_for_function(
+                "() => window.__framesnede.state().mode === 'sound' "
+                "&& document.getElementById('world').style.clipPath.includes('inset')"
+            )
+            page.screenshot(path="/tmp/framesnede-sound.png")
+
             page.locator("#outputPath").fill(str(output))
             page.get_by_role("button", name="Verwerk de map").click()
             page.locator("#status").get_by_text("frames uitgesneden").wait_for(timeout=20000)
@@ -78,6 +95,15 @@ def test_lines_stay_locked_while_browsing_and_the_folder_is_cut(tmp_path: Path):
         # Stof op de scan zit stil; het kader zelf houdt dezelfde maat.
         assert {image.shape for image in saved} == {saved[0].shape}
         assert saved[0].shape[1] == (first["offsets"]["right"] - (first["offsets"]["left"] + 15))
+        sounds = [
+            np.asarray(Image.open(output / "geluid" / f"frame_{index:04d}.png"))
+            for index in range(1, len(DEMO_SHIFTS) + 1)
+        ]
+        assert {image.shape for image in sounds} == {sounds[0].shape}
+        assert sounds[0].shape[0] == saved[0].shape[0]
+        assert sounds[0].shape[1] == (
+            with_sound["offsets"]["sound_right"] - with_sound["offsets"]["sound_left"]
+        )
     finally:
         server.shutdown()
         server.server_close()

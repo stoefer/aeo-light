@@ -36,6 +36,8 @@ def main(argv: list[str] | None = None) -> int:
     batch.add_argument("--top", type=int, required=True)
     batch.add_argument("--bottom", type=int, required=True)
     batch.add_argument("--band", type=float, default=0.36)
+    batch.add_argument("--sound-left", type=int, default=None)
+    batch.add_argument("--sound-right", type=int, default=None)
 
     parser.set_defaults(command="serve", port=8765, no_browser=False)
     args = parser.parse_args(argv)
@@ -49,16 +51,27 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "batch":
         from .batch import process_folder
 
+        if (args.sound_left is None) != (args.sound_right is None):
+            print("Geef --sound-left en --sound-right samen, of geen van beide.", file=sys.stderr)
+            return 2
         result = process_folder(
             args.input,
             args.output,
-            CropOffsets(args.left, args.right, args.top, args.bottom),
+            CropOffsets(
+                args.left,
+                args.right,
+                args.top,
+                args.bottom,
+                args.sound_left,
+                args.sound_right,
+            ),
             side=args.side,
             band_fraction=args.band,
         )
+        sound = f" Geluid: {result.geluid_dir}." if result.geluid_dir else ""
         print(
             f"{result.succeeded} uitgesneden, {result.failed} overgeslagen. "
-            f"Rapport: {result.report_path}"
+            f"Rapport: {result.report_path}.{sound}"
         )
         return 0 if result.failed == 0 and not result.cancelled else 1
 

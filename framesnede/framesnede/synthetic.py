@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from .crop import CropBox, nominal_picture_box, offsets_from_box
+from .crop import CropBox, nominal_picture_box, nominal_soundtrack_box, offsets_from_box
 from .detect import Perforation, _perforation
 
 DEMO_SHIFTS = ((0, 0), (18, -12), (-9, 14), (7, 22), (-16, -6), (11, 4))
@@ -30,6 +30,7 @@ def make_scan(
     specks: bool = False,
     edge_mark: bool = False,
     decoy: bool = False,
+    soundtrack: bool = False,
     seed: int = 1,
 ) -> tuple[np.ndarray, dict]:
     across, along = 150, 104
@@ -74,6 +75,33 @@ def make_scan(
         image[picture.top + 40 : picture.top + 150, picture.left + 20 : picture.left + 160] = 235
     if hole is not None:
         _paint_hole(image, x, y, perf_w, perf_h, hole, rounded)
+    sound = None
+    sound_offsets = None
+    if soundtrack:
+        base_sound = nominal_soundtrack_box(base, width, height)
+        if side in ("left", "right"):
+            sound_offsets = (
+                base_sound.left - base.anchor_x,
+                base_sound.right - base.anchor_x,
+            )
+            sound_left = perf.anchor_x + sound_offsets[0]
+            sound_right = perf.anchor_x + sound_offsets[1]
+            _require_inside(width, height, sound_left, 0, sound_right - sound_left, height, "geluid")
+            _paint_track(image, sound_left, sound_right, vertical=True, origin=perf.anchor_y)
+            # Korte randcode, geen volle geluidsstrook.
+            mark_x = max(0, sound_left - 40)
+            image[24:78, mark_x : mark_x + 16] = (220, 96, 24)
+            sound = (sound_left, sound_right)
+        else:
+            sound_offsets = (
+                base_sound.top - base.anchor_y,
+                base_sound.bottom - base.anchor_y,
+            )
+            sound_top = perf.anchor_y + sound_offsets[0]
+            sound_bottom = perf.anchor_y + sound_offsets[1]
+            _require_inside(width, height, 0, sound_top, width, sound_bottom - sound_top, "geluid")
+            _paint_track(image, sound_top, sound_bottom, vertical=False, origin=perf.anchor_x)
+            sound = (sound_top, sound_bottom)
     if edge_mark and hole is not None and y > 40:
         mark_h = max(18, perf_h // 4)
         mark_w = max(12, perf_w // 6)
@@ -97,6 +125,8 @@ def make_scan(
         "picture": (picture.left, picture.top, picture.right, picture.bottom),
         "side": side,
         "anchor": (perf.anchor_x, perf.anchor_y),
+        "sound": sound,
+        "sound_offsets": sound_offsets,
     }
     return image, truth
 
@@ -112,6 +142,27 @@ def write_demo(dest: Path) -> list[Path]:
         Image.fromarray(image, mode="RGB").save(path)
         written.append(path)
     return written
+
+
+def _paint_track(
+    image: np.ndarray, start: int, end: int, *, vertical: bool, origin: int
+) -> None:
+    """Gele variabele-oppervlakte-strook, vast aan de ankerpositie."""
+
+    if vertical:
+        image[:, start:end] = (196, 150, 28)
+        phase = np.arange(image.shape[0]) - origin
+        span = 6 + ((end - start) * 0.35 * (0.5 + 0.5 * np.sin(phase / 7.0))).astype(np.int32)
+        columns = np.arange(start, end)
+        dark = columns[None, :] < start + span[:, None]
+        image[:, start:end][dark] = (48, 28, 10)
+        return
+    image[start:end, :] = (196, 150, 28)
+    phase = np.arange(image.shape[1]) - origin
+    span = 6 + ((end - start) * 0.35 * (0.5 + 0.5 * np.sin(phase / 7.0))).astype(np.int32)
+    rows = np.arange(start, end)
+    dark = rows[:, None] < start + span[None, :]
+    image[start:end, :][dark] = (48, 28, 10)
 
 
 def _paint_picture(image: np.ndarray, box) -> None:

@@ -8,6 +8,7 @@ const state = {
   lockedSide: null,
   band: 0.36,
   mode: "scan",
+  sound: false,
   referenceSize: null,
   selected: "left",
   token: 0,
@@ -44,7 +45,14 @@ function init() {
     loadFrame(state.index);
   });
   el("resetLines").addEventListener("click", resetLines);
-  for (const input of [el("offLeft"), el("offRight"), el("offTop"), el("offBottom")]) {
+  for (const input of [
+    el("offLeft"),
+    el("offRight"),
+    el("offTop"),
+    el("offBottom"),
+    el("offSoundLeft"),
+    el("offSoundRight"),
+  ]) {
     input.addEventListener("change", commitFields);
   }
   for (const button of document.querySelectorAll("[data-nudge]")) {
@@ -63,6 +71,8 @@ function init() {
   }
   el("viewScan").addEventListener("click", () => setMode("scan"));
   el("viewCrop").addEventListener("click", () => setMode("crop"));
+  el("viewSound").addEventListener("click", () => setMode("sound"));
+  el("soundEnabled").addEventListener("change", toggleSound);
   el("zoomOut").addEventListener("click", () => zoomBy(1 / 1.2));
   el("zoomIn").addEventListener("click", () => zoomBy(1.2));
   el("zoomFit").addEventListener("click", () => {
@@ -107,6 +117,7 @@ function init() {
       width: state.info && state.info.width,
       height: state.info && state.info.height,
       mode: state.mode,
+      sound: state.sound,
       inputDir: state.inputDir,
     }),
   };
@@ -142,6 +153,8 @@ function applyOpened(opened) {
   state.sideChoice = "auto";
   state.referenceSize = null;
   state.mode = "scan";
+  state.sound = false;
+  el("soundEnabled").checked = false;
   state.view = { zoom: 1, panX: 0, panY: 0, scale: 1 };
   el("side").value = "auto";
   el("inputPath").value = opened.path;
@@ -149,6 +162,7 @@ function applyOpened(opened) {
   el("empty").hidden = false;
   el("viewScan").classList.add("active");
   el("viewCrop").classList.remove("active");
+  el("viewSound").classList.remove("active");
   el("scrub").max = String(Math.max(0, opened.count - 1));
   el("scrub").value = "0";
   closeModal();
@@ -174,6 +188,7 @@ async function loadFrame(index) {
     }
     if (info.perforation && info.suggestion && !state.offsets) {
       state.offsets = offsetsFromBox(info.suggestion, info.perforation);
+      if (state.sound) applySoundSuggestion();
       state.referenceSize = { width: info.width, height: info.height };
     }
     el("scrub").value = String(index);
@@ -237,13 +252,46 @@ function resetLines() {
     return;
   }
   state.offsets = offsetsFromBox(info.suggestion, info.perforation);
+  if (state.sound) applySoundSuggestion();
   if (!state.referenceSize) {
     state.referenceSize = { width: info.width, height: info.height };
   }
   setStatus("");
   paintChrome();
-  if (state.mode === "crop") layout();
-  else draw();
+  layout();
+}
+
+function toggleSound() {
+  state.sound = el("soundEnabled").checked;
+  if (state.sound) {
+    applySoundSuggestion();
+  } else if (state.mode === "sound") {
+    state.mode = "scan";
+  }
+  setStatus("");
+  paintChrome();
+  layout();
+}
+
+function applySoundSuggestion() {
+  const info = state.info;
+  if (!state.offsets || !info || !info.perforation || !info.soundtrack) return;
+  if (state.offsets.sound_left != null && state.offsets.sound_right != null) return;
+  const added = soundOffsetsFromBox(info.soundtrack, info.perforation);
+  state.offsets = { ...state.offsets, ...added };
+}
+
+function soundOffsetsFromBox(box, perforation) {
+  const vertical = perforation.side === "left" || perforation.side === "right";
+  return {
+    sound_left: vertical ? box.left - perforation.anchor_x : box.top - perforation.anchor_y,
+    sound_right: vertical ? box.right - perforation.anchor_x : box.bottom - perforation.anchor_y,
+  };
+}
+
+function soundIsVertical() {
+  const side = (state.info && state.info.perforation && state.info.perforation.side) || state.lockedSide;
+  return side !== "top" && side !== "bottom";
 }
 
 function offsetsFromBox(box, perforation) {
@@ -262,7 +310,17 @@ function commitFields() {
     top: Math.round(Number(el("offTop").value)),
     bottom: Math.round(Number(el("offBottom").value)),
   };
-  if (Object.values(next).some((value) => !Number.isFinite(value))) {
+  if (state.offsets && state.offsets.sound_left != null) {
+    next.sound_left = state.offsets.sound_left;
+    next.sound_right = state.offsets.sound_right;
+  }
+  if (state.sound) {
+    next.sound_left = Math.round(Number(el("offSoundLeft").value));
+    next.sound_right = Math.round(Number(el("offSoundRight").value));
+  }
+  const values = [next.left, next.right, next.top, next.bottom];
+  if (state.sound) values.push(next.sound_left, next.sound_right);
+  if (values.some((value) => !Number.isFinite(value))) {
     paintChrome();
     return;
   }
@@ -271,11 +329,15 @@ function commitFields() {
     paintChrome();
     return;
   }
+  if (state.sound && next.sound_right - next.sound_left < 4) {
+    setStatus("De geluidstrack is te smal.", true);
+    paintChrome();
+    return;
+  }
   state.offsets = next;
   setStatus("");
   paintChrome();
-  if (state.mode === "crop") layout();
-  else draw();
+  layout();
 }
 
 function nudge(line, stepPx) {
@@ -283,6 +345,7 @@ function nudge(line, stepPx) {
   state.selected = line;
   const next = { ...state.offsets, [line]: state.offsets[line] + stepPx };
   if (next.right - next.left < 8 || next.bottom - next.top < 8) return;
+  if (next.sound_left != null && next.sound_right - next.sound_left < 4) return;
   state.offsets = next;
   paintChrome();
   draw();
@@ -290,13 +353,15 @@ function nudge(line, stepPx) {
 }
 
 function setMode(mode) {
-  if (mode === "crop" && !state.offsets) return;
+  if ((mode === "crop" || mode === "sound") && !state.offsets) return;
+  if (mode === "sound" && !state.sound) return;
   state.mode = mode;
   state.view.zoom = 1;
   state.view.panX = 0;
   state.view.panY = 0;
   el("viewScan").classList.toggle("active", mode === "scan");
   el("viewCrop").classList.toggle("active", mode === "crop");
+  el("viewSound").classList.toggle("active", mode === "sound");
   layout();
 }
 
@@ -331,6 +396,8 @@ function paintChrome() {
   }
   syncFields();
   markSelected();
+  el("viewSound").hidden = !state.sound;
+  el("soundPanel").hidden = !state.sound;
   const ready = Boolean(state.offsets && state.inputDir);
   el("process").disabled = !ready;
   el("resetLines").disabled = !(info && info.perforation && info.suggestion);
@@ -349,9 +416,30 @@ function syncFields() {
     input.value = offsets ? String(offsets[key]) : "";
     input.disabled = !offsets;
   }
+  const soundFields = [
+    ["offSoundLeft", "sound_left"],
+    ["offSoundRight", "sound_right"],
+  ];
+  for (const [id, key] of soundFields) {
+    const input = el(id);
+    if (document.activeElement === input) continue;
+    input.value = offsets && offsets[key] != null ? String(offsets[key]) : "";
+    input.disabled = !offsets || !state.sound;
+  }
+  const labels = soundIsVertical()
+    ? ["Geluid, linkse lijn", "Geluid, rechtse lijn"]
+    : ["Geluid, bovenste lijn", "Geluid, onderste lijn"];
+  el("soundLeftLabel").textContent = labels[0];
+  el("soundRightLabel").textContent = labels[1];
   el("cropSize").textContent = offsets
     ? `Uitsnede ${offsets.right - offsets.left} × ${offsets.bottom - offsets.top} px. Die maat blijft gelijk.`
     : "Nog geen kader";
+  const soundSpan = offsets && offsets.sound_right != null ? offsets.sound_right - offsets.sound_left : 0;
+  el("soundSize").textContent = state.sound && offsets && offsets.sound_right != null
+    ? soundIsVertical()
+      ? `Geluidstrack ${soundSpan} px breed, even hoog als het beeld.`
+      : `Geluidstrack ${soundSpan} px hoog, even breed als het beeld.`
+    : "";
 }
 
 function markSelected() {
@@ -371,14 +459,14 @@ function layout() {
   world.style.width = `${state.info.preview_width}px`;
   world.style.height = `${state.info.preview_height}px`;
   world.style.transform = `translate(${geo.left}px, ${geo.top}px) scale(${geo.scale})`;
-  if (state.mode === "crop" && state.offsets && state.info.perforation) {
-    const crop = cropOnPreview();
+  const focus = focusedRect();
+  if (focus && state.mode !== "scan") {
     const previewWidth = state.info.preview_width;
     const previewHeight = state.info.preview_height;
-    const top = Math.max(0, crop.y);
-    const left = Math.max(0, crop.x);
-    const right = Math.max(0, previewWidth - (crop.x + crop.width));
-    const bottom = Math.max(0, previewHeight - (crop.y + crop.height));
+    const top = Math.max(0, focus.y);
+    const left = Math.max(0, focus.x);
+    const right = Math.max(0, previewWidth - (focus.x + focus.width));
+    const bottom = Math.max(0, previewHeight - (focus.y + focus.height));
     world.style.clipPath = `inset(${top}px ${right}px ${bottom}px ${left}px)`;
   } else {
     world.style.clipPath = "none";
@@ -395,12 +483,12 @@ function geometry() {
   let focusY = previewHeight / 2;
   let focusW = previewWidth;
   let focusH = previewHeight;
-  if (state.mode === "crop" && state.offsets && state.info.perforation) {
-    const crop = cropOnPreview();
-    focusW = Math.max(8, crop.width);
-    focusH = Math.max(8, crop.height);
-    focusX = crop.x + crop.width / 2;
-    focusY = crop.y + crop.height / 2;
+  const focus = focusedRect();
+  if (focus && state.mode !== "scan") {
+    focusW = Math.max(8, focus.width);
+    focusH = Math.max(8, focus.height);
+    focusX = focus.x + focus.width / 2;
+    focusY = focus.y + focus.height / 2;
   }
   const fit = Math.min(bounds.width / focusW, bounds.height / focusH);
   const scale = fit * state.view.zoom;
@@ -408,6 +496,49 @@ function geometry() {
     scale,
     left: bounds.width / 2 - focusX * scale + state.view.panX,
     top: bounds.height / 2 - focusY * scale + state.view.panY,
+  };
+}
+
+function focusedRect() {
+  if (state.mode === "sound") return soundOnPreview();
+  if (state.mode === "crop") return cropOnPreview();
+  return null;
+}
+
+function soundOnPreview() {
+  const info = state.info;
+  if (!info || !info.perforation || !state.offsets || state.offsets.sound_left == null) return null;
+  const perf = info.perforation;
+  const picture = cropOnPreview();
+  const scaleX = info.preview_width / info.width;
+  const scaleY = info.preview_height / info.height;
+  const start = Math.min(state.offsets.sound_left, state.offsets.sound_right);
+  const end = Math.max(state.offsets.sound_left, state.offsets.sound_right);
+  if (soundIsVertical()) {
+    const left = (perf.anchor_x + start) * scaleX;
+    const right = (perf.anchor_x + end) * scaleX;
+    return {
+      x: left,
+      y: picture.y,
+      width: right - left,
+      height: picture.height,
+      left,
+      right,
+      top: picture.top,
+      bottom: picture.bottom,
+    };
+  }
+  const top = (perf.anchor_y + start) * scaleY;
+  const bottom = (perf.anchor_y + end) * scaleY;
+  return {
+    x: picture.x,
+    y: top,
+    width: picture.width,
+    height: bottom - top,
+    left: picture.left,
+    right: picture.right,
+    top,
+    bottom,
   };
 }
 
@@ -434,6 +565,7 @@ function draw() {
   const unit = 1 / scale;
   overlay.setAttribute("viewBox", `0 0 ${pw} ${ph}`);
   const crop = cropOnPreview();
+  const sound = state.sound ? soundOnPreview() : null;
   const perf = info.perforation;
   const scaleX = pw / info.width;
   const scaleY = ph / info.height;
@@ -443,11 +575,15 @@ function draw() {
     const holeY = perf.y * scaleY;
     const holeW = perf.width * scaleX;
     const holeH = perf.height * scaleY;
+    const soundHole = sound
+      ? `<rect x="${sound.left}" y="${sound.top}" width="${sound.width}" height="${sound.height}" fill="black"/>`
+      : "";
     parts.push(
       `<defs><mask id="dimMask" maskUnits="userSpaceOnUse" x="0" y="0" width="${pw}" height="${ph}">` +
         `<rect width="${pw}" height="${ph}" fill="white"/>` +
         `<rect x="${crop.left}" y="${crop.top}" width="${crop.width}" height="${crop.height}" fill="black"/>` +
         `<rect x="${holeX}" y="${holeY}" width="${holeW}" height="${holeH}" fill="black"/>` +
+        soundHole +
       `</mask></defs>`,
       `<rect width="${pw}" height="${ph}" fill="rgba(0,0,0,0.55)" mask="url(#dimMask)"/>`
     );
@@ -479,6 +615,30 @@ function draw() {
       parts.push(`<line data-line="${name}" x1="0" y1="${pos}" x2="${pw}" y2="${pos}" stroke="${color}" stroke-width="${width}"/>`);
     }
     if (selected) parts.push(label(text, axis, pos, crop, unit));
+  }
+  if (sound) {
+    const soundLines = soundIsVertical()
+      ? [
+          ["sound_left", "v", sound.left, fmt(state.offsets.sound_left)],
+          ["sound_right", "v", sound.right, fmt(state.offsets.sound_right)],
+        ]
+      : [
+          ["sound_left", "h", sound.top, fmt(state.offsets.sound_left)],
+          ["sound_right", "h", sound.bottom, fmt(state.offsets.sound_right)],
+        ];
+    for (const [name, axis, pos, text] of soundLines) {
+      const selected = name === state.selected;
+      const width = (selected ? 2.6 : 1.5) * unit;
+      const dash = `${5 * unit} ${4 * unit}`;
+      if (axis === "v") {
+        parts.push(`<line x1="${pos}" y1="0" x2="${pos}" y2="${ph}" stroke="#120f0a" stroke-width="${width + 2 * unit}"/>`);
+        parts.push(`<line data-line="${name}" x1="${pos}" y1="0" x2="${pos}" y2="${ph}" stroke="#ff8a3d" stroke-width="${width}" stroke-dasharray="${dash}"/>`);
+      } else {
+        parts.push(`<line x1="0" y1="${pos}" x2="${pw}" y2="${pos}" stroke="#120f0a" stroke-width="${width + 2 * unit}"/>`);
+        parts.push(`<line data-line="${name}" x1="0" y1="${pos}" x2="${pw}" y2="${pos}" stroke="#ff8a3d" stroke-width="${width}" stroke-dasharray="${dash}"/>`);
+      }
+      if (selected) parts.push(label(text, axis, pos, sound, unit));
+    }
   }
   overlay.innerHTML = parts.join("");
 }
@@ -521,9 +681,7 @@ function onPointerDown(event) {
 function onPointerMove(event) {
   if (!state.drag) {
     const line = hitLine(event);
-    stage.style.cursor = line
-      ? line === "left" || line === "right" ? "ew-resize" : "ns-resize"
-      : "grab";
+    stage.style.cursor = line ? (lineIsVertical(line) ? "ew-resize" : "ns-resize") : "grab";
     return;
   }
   if (state.drag.kind === "pan") {
@@ -538,7 +696,7 @@ function onPointerMove(event) {
 function onPointerUp() {
   state.drag = null;
   stage.classList.remove("dragging");
-  if (state.mode === "crop") layout();
+  if (state.mode !== "scan") layout();
 }
 
 function onWheel(event) {
@@ -568,7 +726,7 @@ function zoomBy(factor) {
 function zoomOneToOne() {
   if (!state.info) return;
   const bounds = stage.getBoundingClientRect();
-  const focus = state.mode === "crop" && state.offsets ? cropOnPreview() : null;
+  const focus = state.mode !== "scan" && state.offsets ? focusedRect() : null;
   const focusW = focus ? Math.max(8, focus.width) : state.info.preview_width;
   const focusH = focus ? Math.max(8, focus.height) : state.info.preview_height;
   const fitNow = Math.min(bounds.width / focusW, bounds.height / focusH);
@@ -591,6 +749,16 @@ function hitLine(event) {
     ["top", Math.abs(point.y - crop.top)],
     ["bottom", Math.abs(point.y - crop.bottom)],
   ];
+  const sound = state.sound ? soundOnPreview() : null;
+  if (sound) {
+    if (soundIsVertical()) {
+      lines.push(["sound_left", Math.abs(point.x - sound.left)]);
+      lines.push(["sound_right", Math.abs(point.x - sound.right)]);
+    } else {
+      lines.push(["sound_left", Math.abs(point.y - sound.top)]);
+      lines.push(["sound_right", Math.abs(point.y - sound.bottom)]);
+    }
+  }
   lines.sort((a, b) => a[1] - b[1]);
   return lines[0][1] <= thresh ? lines[0][0] : null;
 }
@@ -616,6 +784,13 @@ function moveLine(line, event) {
   if (line === "right") next.right = Math.max(fullX, perf.anchor_x + next.left + 8) - perf.anchor_x;
   if (line === "top") next.top = Math.min(fullY, perf.anchor_y + next.bottom - 8) - perf.anchor_y;
   if (line === "bottom") next.bottom = Math.max(fullY, perf.anchor_y + next.top + 8) - perf.anchor_y;
+  if (line === "sound_left" || line === "sound_right") {
+    const vertical = soundIsVertical();
+    const pos = vertical ? fullX : fullY;
+    const anchor = vertical ? perf.anchor_x : perf.anchor_y;
+    if (line === "sound_left") next.sound_left = Math.min(pos, anchor + next.sound_right - 4) - anchor;
+    if (line === "sound_right") next.sound_right = Math.max(pos, anchor + next.sound_left + 4) - anchor;
+  }
   state.offsets = next;
   syncFields();
   draw();
@@ -625,14 +800,22 @@ function onKeyDown(event) {
   if (!state.offsets || !state.selected) return;
   const stepPx = event.shiftKey ? 10 : 1;
   const line = state.selected;
-  if ((line === "left" || line === "right") && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+  const horizontalKeys = event.key === "ArrowLeft" || event.key === "ArrowRight";
+  const verticalKeys = event.key === "ArrowUp" || event.key === "ArrowDown";
+  if (lineIsVertical(line) && horizontalKeys) {
     nudge(line, event.key === "ArrowLeft" ? -stepPx : stepPx);
     event.preventDefault();
   }
-  if ((line === "top" || line === "bottom") && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+  if (!lineIsVertical(line) && verticalKeys) {
     nudge(line, event.key === "ArrowUp" ? -stepPx : stepPx);
     event.preventDefault();
   }
+}
+
+function lineIsVertical(line) {
+  if (line === "left" || line === "right") return true;
+  if (line === "top" || line === "bottom") return false;
+  return soundIsVertical();
 }
 
 async function startProcess() {
@@ -657,11 +840,16 @@ async function startProcess() {
   el("process").disabled = true;
   setStatus("Bezig met uitsnijden…");
   try {
+    const offsets = { ...state.offsets };
+    if (!state.sound) {
+      delete offsets.sound_left;
+      delete offsets.sound_right;
+    }
     await post("/api/process", {
       output_dir: outputDir,
       side,
       band: state.band,
-      offsets: state.offsets,
+      offsets,
       reference_size: state.referenceSize,
     });
     pollJob();
@@ -695,7 +883,9 @@ async function pollJob() {
     }
     el("cancel").hidden = true;
     el("process").disabled = false;
-    const summary = `${job.succeeded} frames uitgesneden, ${job.failed} overgeslagen.`;
+    const summary = job.geluid_dir
+      ? `${job.succeeded} frames uitgesneden, ${job.failed} overgeslagen. Geluid in ${job.geluid_dir}.`
+      : `${job.succeeded} frames uitgesneden, ${job.failed} overgeslagen.`;
     el("progressText").textContent = job.report_path ? `${summary} Rapport: ${job.report_path}` : summary;
     if (job.error) {
       setStatus(job.error, true);

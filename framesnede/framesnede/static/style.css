@@ -9,6 +9,7 @@
   --gold-ink: #241c0a;
   --blue: #9fd0ff;
   --green: #8dcea0;
+  --amber: #ff8a3d;
   --danger: #e38b78;
   --input: #0e0d0b;
   font-family: "Liberation Sans", "Nimbus Sans", sans-serif;
@@ -225,6 +226,16 @@ button.ghost { background: transparent; color: var(--muted); padding-left: 0; pa
 .offset label { font-size: 13px; }
 .offset[data-line="left"] label, .offset[data-line="right"] label { color: var(--gold); }
 .offset[data-line="top"] label, .offset[data-line="bottom"] label { color: var(--blue); }
+.offset[data-line="sound_left"] label, .offset[data-line="sound_right"] label { color: var(--amber); }
+.check {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin-top: 14px;
+  font-size: 14px;
+}
+.check input { margin-top: 3px; accent-color: var(--amber); }
+#soundPanel { margin-top: 8px; }
 .offset.selected { border-color: #6d6248; background: #241f18; }
 .spin { display: flex; align-items: center; gap: 4px; }
 .spin button {

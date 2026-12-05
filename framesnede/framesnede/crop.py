@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import numpy as np
+
 from .detect import Perforation
 
 # Benadering van standaard 16mm, alleen om het eerste kader neer te zetten.
@@ -22,6 +24,10 @@ _GAP_ACROSS_MM = 0.820
 FRAME_ALONG_PER_PERF = _FRAME_ALONG_MM / _PERF_ALONG_MM
 FRAME_ACROSS_PER_PERF = _FRAME_ACROSS_MM / _PERF_ACROSS_MM
 GAP_PER_PERF = _GAP_ACROSS_MM / _PERF_ACROSS_MM
+
+# Breedte van een optische 16mm-geluidstrack, als beginpunt naast de perforatie.
+TRACK_WIDTH_PER_PERF = 1.35
+TRACK_MARGIN_PER_PERF = 0.16
 
 SIDE_NL = {
     "left": "links",
@@ -50,14 +56,23 @@ class CropOffsets:
     right: int
     top: int
     bottom: int
+    # Afstanden van de ankerhoek naar de twee geluidslijnen.
+    # Links of rechts: horizontale positie. Boven of onder: verticale positie.
+    # Beide None betekent: geen geluidstrack uitsnijden.
+    sound_left: int | None = None
+    sound_right: int | None = None
 
     def to_dict(self) -> dict:
-        return {
+        data = {
             "left": self.left,
             "right": self.right,
             "top": self.top,
             "bottom": self.bottom,
         }
+        if self.sound_left is not None or self.sound_right is not None:
+            data["sound_left"] = self.sound_left
+            data["sound_right"] = self.sound_right
+        return data
 
     @classmethod
     def from_dict(cls, data: dict) -> "CropOffsets":
@@ -66,12 +81,21 @@ class CropOffsets:
             right=int(data["right"]),
             top=int(data["top"]),
             bottom=int(data["bottom"]),
+            sound_left=_optional_int(data, "sound_left"),
+            sound_right=_optional_int(data, "sound_right"),
         )
 
     def normalized(self) -> "CropOffsets":
         left, right = sorted((self.left, self.right))
         top, bottom = sorted((self.top, self.bottom))
-        return CropOffsets(left, right, top, bottom)
+        sound_left, sound_right = self.sound_left, self.sound_right
+        if sound_left is not None and sound_right is not None:
+            sound_left, sound_right = sorted((sound_left, sound_right))
+        return CropOffsets(left, right, top, bottom, sound_left, sound_right)
+
+    @property
+    def has_soundtrack(self) -> bool:
+        return self.sound_left is not None or self.sound_right is not None
 
 
 @dataclass(frozen=True)
@@ -190,3 +214,261 @@ def resolve_crop(
     if clamped.width < 8 or clamped.height < 8:
         return clamped, "De uitsnede valt buiten het beeld."
     return clamped, None
+
+
+def soundtrack_is_vertical(side: str) -> bool:
+    """Een perforatie aan de zijkant hoort bij een verticale geluidsstrook."""
+
+    return side in ("left", "right")
+
+
+def nominal_soundtrack_box(perf: Perforation, width: int, height: int) -> CropBox:
+    """Smalle strook aan de rand tegenover de perforatie.
+
+    Dit is alleen een beginpunt. De lijnen die de gebruiker zet, blijven vast.
+    """
+
+    picture = nominal_picture_box(perf)
+    if soundtrack_is_vertical(perf.side):
+        across = max(1, perf.w)
+        track = max(8, int(round(across * TRACK_WIDTH_PER_PERF)))
+        margin = max(2, int(round(across * TRACK_MARGIN_PER_PERF)))
+        if perf.side == "left":
+            right = width - margin
+            left = right - track
+        else:
+            left = margin
+            right = left + track
+        left, right = _fit_span(left, right, width)
+        return CropBox(left, picture.top, right, picture.bottom)
+    across = max(1, perf.h)
+    track = max(8, int(round(across * TRACK_WIDTH_PER_PERF)))
+    margin = max(2, int(round(across * TRACK_MARGIN_PER_PERF)))
+    if perf.side == "top":
+        bottom = height - margin
+        top = bottom - track
+    else:
+        top = margin
+        bottom = top + track
+    top, bottom = _fit_span(top, bottom, height)
+    return CropBox(picture.left, top, picture.right, bottom)
+
+
+def suggest_soundtrack_box(rgb: np.ndarray, perf: Perforation) -> CropBox:
+    """Zoek de gele of oranje optische strook, anders het geometrische beginpunt."""
+
+    height, width = rgb.shape[:2]
+    nominal = nominal_soundtrack_box(perf, width, height)
+    measured = _measure_warm_track(rgb, perf)
+    if measured is None:
+        return nominal
+    if soundtrack_is_vertical(perf.side):
+        left, right = _fit_span(measured[0], measured[1], width)
+        return CropBox(left, nominal.top, right, nominal.bottom)
+    top, bottom = _fit_span(measured[0], measured[1], height)
+    return CropBox(nominal.left, top, nominal.right, bottom)
+
+
+def separate_picture_from_soundtrack(
+    picture: CropBox, track: CropBox, perf: Perforation
+) -> CropBox:
+    """Houd het beginvoorstel van het beeld uit de geluidstrack.
+
+    De lijnen die de gebruiker daarna zet, blijven de maat.
+    """
+
+    across = perf.w if soundtrack_is_vertical(perf.side) else perf.h
+    gap = max(4, int(round(across * GAP_PER_PERF * 0.35)))
+    if soundtrack_is_vertical(perf.side):
+        if perf.side == "left" and picture.right > track.left - gap and track.left - gap > picture.left + 8:
+            return CropBox(picture.left, picture.top, track.left - gap, picture.bottom)
+        if perf.side == "right" and picture.left < track.right + gap and track.right + gap < picture.right - 8:
+            return CropBox(track.right + gap, picture.top, picture.right, picture.bottom)
+        return picture
+    if perf.side == "top" and picture.bottom > track.top - gap and track.top - gap > picture.top + 8:
+        return CropBox(picture.left, picture.top, picture.right, track.top - gap)
+    if perf.side == "bottom" and picture.top < track.bottom + gap and track.bottom + gap < picture.bottom - 8:
+        return CropBox(picture.left, track.bottom + gap, picture.right, picture.bottom)
+    return picture
+
+
+def sound_offsets_from_box(perf: Perforation, box: CropBox) -> tuple[int, int]:
+    """De twee geluidsafstanden, in de richting dwars op de film."""
+
+    if soundtrack_is_vertical(perf.side):
+        return int(box.left - perf.anchor_x), int(box.right - perf.anchor_x)
+    return int(box.top - perf.anchor_y), int(box.bottom - perf.anchor_y)
+
+
+def resolve_soundtrack(
+    perf: Perforation,
+    offsets: CropOffsets,
+    picture: CropBox,
+    width: int,
+    height: int,
+) -> tuple[CropBox | None, str | None]:
+    """Geluidstrook met dezelfde hoogte of breedte als het filmbeeld.
+
+    De strook schuift mee met de perforatie. Bovenaan en onderaan (of links en
+    rechts) valt ze samen met het beeld, zodat de stroken later op elkaar aansluiten.
+    """
+
+    if offsets.sound_left is None and offsets.sound_right is None:
+        return None, None
+    if offsets.sound_left is None or offsets.sound_right is None:
+        return CropBox(0, 0, 0, 0), "Zet beide lijnen van de geluidstrack."
+    start, end = sorted((offsets.sound_left, offsets.sound_right))
+    if soundtrack_is_vertical(perf.side):
+        left = perf.anchor_x + start
+        right = perf.anchor_x + end
+        top = picture.top
+        bottom = picture.bottom
+    else:
+        left = picture.left
+        right = picture.right
+        top = perf.anchor_y + start
+        bottom = perf.anchor_y + end
+    raw_w = right - left
+    raw_h = bottom - top
+    if raw_w < 4 or raw_h < 4:
+        return CropBox(0, 0, 0, 0), "De geluidstrack is te smal."
+    clamped = CropBox(
+        left=max(0, left),
+        top=max(0, top),
+        right=min(width, right),
+        bottom=min(height, bottom),
+    )
+    slack_x = max(2, int(round(raw_w * 0.01)))
+    slack_y = max(2, int(round(raw_h * 0.01)))
+    if clamped.width < raw_w - slack_x or clamped.height < raw_h - slack_y:
+        return clamped, "De geluidstrack valt deels buiten het beeld."
+    if clamped.width < 4 or clamped.height < 4:
+        return clamped, "De geluidstrack valt buiten het beeld."
+    return clamped, None
+
+
+def _optional_int(data: dict, key: str) -> int | None:
+    if key not in data or data[key] is None or data[key] == "":
+        return None
+    return int(data[key])
+
+
+def _fit_span(start: int, end: int, limit: int) -> tuple[int, int]:
+    start = max(0, min(start, max(0, limit - 4)))
+    end = max(start + 4, min(end, limit))
+    if end > limit:
+        end = limit
+        start = max(0, end - 4)
+    return start, end
+
+
+def _measure_warm_track(rgb: np.ndarray, perf: Perforation) -> tuple[int, int] | None:
+    """Gele of oranje optische strook aan de kant tegenover de perforatie.
+
+    Een variabele-oppervlakte-track heeft een donker dal tussen twee gele randen.
+    Dat dal wordt overbrugd. Randcodes zijn maar een paar rijen hoog en vallen
+    af. Het filmbeeld zelf valt af omdat er aan de binnenkant geen zwarte
+    tussenrand zit.
+    """
+
+    red = rgb[:, :, 0].astype(np.int16)
+    green = rgb[:, :, 1].astype(np.int16)
+    blue = rgb[:, :, 2].astype(np.int16)
+    warm = (red > 48) & (red > blue + 22) & (green > blue + 6) & (blue < 90)
+    vertical = soundtrack_is_vertical(perf.side)
+    across = perf.w if vertical else perf.h
+    length = warm.shape[1] if vertical else warm.shape[0]
+    fraction = warm.mean(axis=0) if vertical else warm.mean(axis=1)
+    red_mean = red.mean(axis=0) if vertical else red.mean(axis=1)
+    blue_mean = blue.mean(axis=0) if vertical else blue.mean(axis=1)
+    min_width = max(6, int(round(across * 0.22)))
+    gap = max(8, int(round(across * 0.55)))
+    reach = max(int(round(across * 3.2)), int(round(length * 0.22)))
+    if perf.side in ("left", "top"):
+        zone_start = max(0, length - reach)
+        zone_end = length
+        inner_is_low = True
+    else:
+        zone_start = 0
+        zone_end = min(length, reach)
+        inner_is_low = False
+
+    chosen: tuple[int, int] | None = None
+    chosen_score = -1.0
+    for start, end in _warm_runs(fraction, min_width, gap):
+        center = (start + end) / 2.0
+        if center < zone_start or center >= zone_end:
+            continue
+        if end - start > int(round(across * 2.8)):
+            continue
+        if inner_is_low:
+            rebate = fraction[max(0, start - gap) : start]
+        else:
+            rebate = fraction[end : min(length, end + gap)]
+        if rebate.size < 6 or float(np.median(rebate)) > 0.12:
+            continue
+        score = float(fraction[start:end].sum())
+        if score > chosen_score:
+            chosen = (start, end)
+            chosen_score = score
+    if chosen is None:
+        return None
+    start, end = _grow_dye_shoulders(chosen, red_mean, blue_mean)
+    pad = max(2, int(round((end - start) * 0.06)))
+    return max(0, start - pad), min(length, end + pad)
+
+
+def _warm_runs(fraction: np.ndarray, min_width: int, gap: int) -> list[tuple[int, int]]:
+    if fraction.size == 0 or float(fraction.max()) < 0.35:
+        return []
+    active = fraction > 0.28
+    runs: list[tuple[int, int]] = []
+    index = 0
+    count = int(active.size)
+    while index < count:
+        if not active[index]:
+            index += 1
+            continue
+        start = index
+        last = index
+        index += 1
+        while index < count:
+            if active[index]:
+                last = index
+                index += 1
+                continue
+            probe = index
+            while probe < count and not active[probe] and probe - last <= gap:
+                probe += 1
+            if probe < count and active[probe] and probe - last <= gap:
+                index = probe
+                continue
+            break
+        end = last + 1
+        core = fraction[start:end]
+        warm = np.flatnonzero(core > 0.18)
+        if warm.size and int(warm[-1]) - int(warm[0]) + 1 >= min_width:
+            runs.append((start + int(warm[0]), start + int(warm[-1]) + 1))
+        if index <= last:
+            index = last + 1
+    return runs
+
+
+def _grow_dye_shoulders(
+    span: tuple[int, int], red_mean: np.ndarray, blue_mean: np.ndarray
+) -> tuple[int, int]:
+    """Neem de donkere rand van de kleurstof mee, niet de zwarte filmrand."""
+
+    start, end = span
+    limit = int(red_mean.shape[0])
+
+    def dye(index: int) -> bool:
+        red = float(red_mean[index])
+        blue = float(blue_mean[index])
+        return blue < 55 and 14 <= red <= 190 and red > blue + 10
+
+    while start > 0 and dye(start - 1):
+        start -= 1
+    while end < limit and dye(end):
+        end += 1
+    return start, end

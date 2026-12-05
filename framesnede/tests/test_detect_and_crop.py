@@ -10,9 +10,13 @@ from PIL import Image
 
 from framesnede.batch import process_folder
 from framesnede.crop import (
+    CropBox,
+    CropOffsets,
     nominal_picture_box,
     offsets_from_box,
     resolve_crop,
+    separate_picture_from_soundtrack,
+    suggest_soundtrack_box,
 )
 from framesnede.detect import find_perforation
 from framesnede.images import list_frames
@@ -268,3 +272,119 @@ def test_anchor_moves_exactly_with_the_hole():
     assert moved_found.anchor_y - base_found.anchor_y == -11
     assert moved_truth["anchor"] == (moved_found.anchor_x, moved_found.anchor_y)
     assert perforation_from_truth(truth).anchor == "inner-top"
+
+
+def test_yellow_track_is_not_taken_for_a_perforation():
+    image, truth = make_scan(soundtrack=True)
+    found = find_perforation(image, side="auto")
+    assert found is not None
+    assert found.side == "left"
+    assert abs(found.x - truth["perf"][0]) <= 2
+    assert find_perforation(image, side="right") is None
+
+
+def test_picture_suggestion_stops_before_the_soundtrack():
+    image, _ = make_scan(soundtrack=True)
+    found = find_perforation(image)
+    track = suggest_soundtrack_box(image, found)
+    wide = CropBox(track.left - 400, 20, track.left + 40, 500)
+    picture = separate_picture_from_soundtrack(wide, track, found)
+    assert picture.left == wide.left
+    assert picture.right <= track.left - 4
+    untouched = separate_picture_from_soundtrack(nominal_picture_box(found), track, found)
+    assert untouched.right <= track.left
+
+
+def test_soundtrack_suggestion_follows_the_yellow_band():
+    image, truth = make_scan(soundtrack=True)
+    found = find_perforation(image)
+    box = suggest_soundtrack_box(image, found)
+    start, end = truth["sound"]
+    assert box.left <= start + 4
+    assert box.right >= end - 4
+    assert box.left >= start - 40
+    assert box.right <= end + 40
+    # Korte oranje randcode links van de strook hoort er niet in.
+    assert box.left > start - 30
+
+
+def test_soundtrack_stays_locked_when_the_film_shifts(tmp_path: Path):
+    source = tmp_path / "in"
+    target = tmp_path / "out"
+    source.mkdir()
+    offsets = None
+    for index, shift in enumerate(DEMO_SHIFTS, start=1):
+        image, truth = make_scan(shift=shift, soundtrack=True, seed=index)
+        Image.fromarray(image, mode="RGB").save(source / f"frame_{index:04d}.png")
+        if offsets is None:
+            found = find_perforation(image)
+            picture = offsets_from_box(found, CropBox(*truth["picture"]))
+            left, right = truth["sound_offsets"]
+            offsets = CropOffsets(
+                picture.left,
+                picture.right,
+                picture.top,
+                picture.bottom,
+                left,
+                right,
+            )
+    assert offsets is not None
+    result = process_folder(source, target, offsets, side="left")
+    assert result.failed == 0, [frame.message for frame in result.frames if not frame.ok]
+    assert result.geluid_dir == str(target / "geluid")
+    pictures = []
+    sounds = []
+    for index in range(1, len(DEMO_SHIFTS) + 1):
+        pictures.append(np.asarray(Image.open(target / f"frame_{index:04d}.png")))
+        sounds.append(np.asarray(Image.open(target / "geluid" / f"frame_{index:04d}.png")))
+    assert all(np.array_equal(image, pictures[0]) for image in pictures)
+    assert all(np.array_equal(image, sounds[0]) for image in sounds)
+    assert sounds[0].shape[0] == pictures[0].shape[0]
+    assert sounds[0].shape[1] == offsets.sound_right - offsets.sound_left
+    report = json.loads((target / "framesnede-rapport.json").read_text(encoding="utf-8"))
+    assert report["soundtrack"] is True
+    assert report["frames"][0]["soundtrack"]["width"] == sounds[0].shape[1]
+
+
+def test_without_soundtrack_there_is_no_sound_folder(tmp_path: Path):
+    source = tmp_path / "in"
+    target = tmp_path / "out"
+    source.mkdir()
+    image, truth = make_scan(soundtrack=True)
+    Image.fromarray(image, mode="RGB").save(source / "a.png")
+    found = find_perforation(image)
+    offsets = offsets_from_box(found, CropBox(*truth["picture"]))
+    result = process_folder(source, target, offsets, side="left")
+    assert result.succeeded == 1
+    assert result.geluid_dir is None
+    assert not (target / "geluid").exists()
+
+
+def test_horizontal_soundtrack_is_as_wide_as_the_picture(tmp_path: Path):
+    source = tmp_path / "in"
+    target = tmp_path / "out"
+    source.mkdir()
+    offsets = None
+    for index, shift in enumerate(((0, 0), (12, -8)), start=1):
+        image, truth = make_scan(
+            width=960,
+            height=1400,
+            side="top",
+            shift=shift,
+            soundtrack=True,
+        )
+        Image.fromarray(image, mode="RGB").save(source / f"f{index}.png")
+        if offsets is None:
+            found = find_perforation(image, side="top")
+            picture = offsets_from_box(found, CropBox(*truth["picture"]))
+            start, end = truth["sound_offsets"]
+            offsets = CropOffsets(
+                picture.left, picture.right, picture.top, picture.bottom, start, end
+            )
+    result = process_folder(source, target, offsets, side="top")
+    assert result.failed == 0, [frame.message for frame in result.frames if not frame.ok]
+    first = np.asarray(Image.open(target / "geluid" / "f1.png"))
+    second = np.asarray(Image.open(target / "geluid" / "f2.png"))
+    assert np.array_equal(first, second)
+    picture = np.asarray(Image.open(target / "f1.png"))
+    assert first.shape[1] == picture.shape[1]

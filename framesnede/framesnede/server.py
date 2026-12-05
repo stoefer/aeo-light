@@ -16,6 +16,8 @@ from .crop import (
     CropOffsets,
     clamp_box,
     nominal_picture_box,
+    separate_picture_from_soundtrack,
+    suggest_soundtrack_box,
 )
 from .detect import SIDES, find_perforation
 from .images import IMAGE_EXTENSIONS, list_frames, load_frame, to_rgb8
@@ -38,6 +40,7 @@ def _idle_job() -> dict:
         "error": None,
         "report_path": None,
         "output_dir": None,
+        "geluid_dir": None,
         "failures": [],
     }
 
@@ -265,15 +268,22 @@ def _inspect(path: Path, side: str, band: float, token: int, index: int) -> dict
     image = load_frame(path)
     width, height = image.size
     preview_bytes, preview_width, preview_height = _jpeg_preview(image)
-    perforation = find_perforation(to_rgb8(image), side=side, band_fraction=band)
+    rgb = to_rgb8(image)
+    perforation = find_perforation(rgb, side=side, band_fraction=band)
     suggestion = None
+    soundtrack = None
     if perforation is None:
         message = "Geen lichte perforatie in een donkere rand gevonden."
         anchor_text = None
         found = None
     else:
-        box = clamp_box(nominal_picture_box(perforation), width, height)
+        soundtrack_box = suggest_soundtrack_box(rgb, perforation)
+        box = separate_picture_from_soundtrack(
+            nominal_picture_box(perforation), soundtrack_box, perforation
+        )
+        box = clamp_box(box, width, height)
         suggestion = box.to_dict()
+        soundtrack = soundtrack_box.to_dict()
         found = perforation.to_dict()
         message = f"Perforatie gevonden, {SIDE_NL[perforation.side]}."
         anchor_text = ANCHOR_TEXT[perforation.side]
@@ -288,6 +298,7 @@ def _inspect(path: Path, side: str, band: float, token: int, index: int) -> dict
         "preview_url": f"/api/preview/{index}.jpg?s={token}&side={side}&band={band}",
         "perforation": found,
         "suggestion": suggestion,
+        "soundtrack": soundtrack,
         "anchor_text": anchor_text,
         "message": message,
         "preview_bytes": preview_bytes,
@@ -333,11 +344,15 @@ def _start_job(payload: dict) -> dict:
     side = payload.get("side")
     if side not in SIDES:
         raise ValueError("Zet eerst de kant van de perforatie vast.")
-    offsets = CropOffsets.from_dict(payload.get("offsets") or {})
-    if offsets.normalized().right - offsets.normalized().left < 8:
+    offsets = CropOffsets.from_dict(payload.get("offsets") or {}).normalized()
+    if offsets.right - offsets.left < 8:
         raise ValueError("De uitsnede is te smal.")
-    if offsets.normalized().bottom - offsets.normalized().top < 8:
+    if offsets.bottom - offsets.top < 8:
         raise ValueError("De uitsnede is te laag.")
+    if offsets.has_soundtrack and (offsets.sound_left is None or offsets.sound_right is None):
+        raise ValueError("Zet beide lijnen van de geluidstrack.")
+    if offsets.has_soundtrack and offsets.sound_right - offsets.sound_left < 4:
+        raise ValueError("De geluidstrack is te smal.")
     band = float(payload.get("band", 0.36))
     size = payload.get("reference_size") or {}
     reference = None
@@ -390,6 +405,7 @@ def _start_job(payload: dict) -> dict:
                 STATE.job["total"] = outcome.total
                 STATE.job["report_path"] = outcome.report_path
                 STATE.job["output_dir"] = outcome.output_dir
+                STATE.job["geluid_dir"] = outcome.geluid_dir
         except Exception as error:
             with STATE.lock:
                 STATE.job["running"] = False

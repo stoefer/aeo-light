@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from .crop import ANCHOR_TEXT, SIDE_NL, CropOffsets, resolve_crop
+from .crop import ANCHOR_TEXT, SIDE_NL, CropOffsets, resolve_crop, resolve_soundtrack
 from .detect import find_perforation
 from .images import list_frames, load_frame, save_frame, to_rgb8
 
@@ -23,15 +23,19 @@ class FrameResult:
     message: str
     perforation: dict | None = None
     crop: dict | None = None
+    soundtrack: dict | None = None
 
     def to_dict(self) -> dict:
-        return {
+        data = {
             "name": self.name,
             "ok": self.ok,
             "message": self.message,
             "perforation": self.perforation,
             "crop": self.crop,
         }
+        if self.soundtrack is not None:
+            data["soundtrack"] = self.soundtrack
+        return data
 
 
 @dataclass
@@ -42,6 +46,7 @@ class BatchResult:
     cancelled: bool
     output_dir: str
     report_path: str
+    geluid_dir: str | None = None
     frames: list[FrameResult] = field(default_factory=list)
 
     def to_dict(self) -> dict:
@@ -80,7 +85,12 @@ def process_folder(
     frames = list_frames(input_dir)
     if not frames:
         raise ValueError("De bronmap bevat geen beelden.")
+    if offsets.has_soundtrack and (offsets.sound_left is None or offsets.sound_right is None):
+        raise ValueError("Zet beide lijnen van de geluidstrack.")
     output_dir.mkdir(parents=True, exist_ok=True)
+    geluid_dir = output_dir / "geluid" if offsets.has_soundtrack else None
+    if geluid_dir is not None:
+        geluid_dir.mkdir(parents=True, exist_ok=True)
 
     locked = offsets.normalized()
     results: list[FrameResult] = []
@@ -98,6 +108,7 @@ def process_folder(
             side=side,
             band_fraction=band_fraction,
             reference_size=reference_size,
+            geluid_dir=geluid_dir,
         )
         results.append(outcome)
         if on_result:
@@ -111,6 +122,8 @@ def process_folder(
         "anchor": ANCHOR_TEXT.get(side, ""),
         "band_fraction": band_fraction,
         "offsets": locked.to_dict(),
+        "soundtrack": locked.has_soundtrack,
+        "geluid_dir": str(geluid_dir) if geluid_dir is not None else None,
         "reference_size": (
             {"width": reference_size[0], "height": reference_size[1]}
             if reference_size
@@ -132,6 +145,7 @@ def process_folder(
         cancelled=cancelled,
         output_dir=str(output_dir),
         report_path=str(report_path),
+        geluid_dir=str(geluid_dir) if geluid_dir is not None else None,
         frames=results,
     )
 
@@ -144,6 +158,7 @@ def _process_one(
     side: str,
     band_fraction: float,
     reference_size: tuple[int, int] | None,
+    geluid_dir: Path | None,
 ) -> FrameResult:
     try:
         image = load_frame(source)
@@ -185,15 +200,37 @@ def _process_one(
             perforation=perforation.to_dict(),
             crop=box.to_dict(),
         )
+    sound_box = None
+    if geluid_dir is not None:
+        sound_box, sound_problem = resolve_soundtrack(perforation, offsets, box, width, height)
+        if sound_problem:
+            return FrameResult(
+                source.name,
+                False,
+                sound_problem,
+                perforation=perforation.to_dict(),
+                crop=box.to_dict(),
+                soundtrack=None if sound_box is None else sound_box.to_dict(),
+            )
     cropped = image.crop((box.left, box.top, box.right, box.bottom))
+    sound = None
+    if sound_box is not None:
+        sound = image.crop((sound_box.left, sound_box.top, sound_box.right, sound_box.bottom))
     try:
+        if sound is not None and geluid_dir is not None:
+            save_frame(sound, geluid_dir / source.name)
         save_frame(cropped, dest)
     except Exception as error:
+        if geluid_dir is not None:
+            leftover = geluid_dir / source.name
+            if leftover.exists() and not dest.exists():
+                leftover.unlink()
         return FrameResult(source.name, False, f"Opslaan mislukt: {error}")
     return FrameResult(
         source.name,
         True,
-        "Uitgesneden.",
+        "Uitgesneden, met geluidstrack." if sound is not None else "Uitgesneden.",
         perforation=perforation.to_dict(),
         crop=box.to_dict(),
+        soundtrack=None if sound_box is None else sound_box.to_dict(),
     )

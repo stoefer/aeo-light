@@ -27,9 +27,10 @@ De app opent in de browser en draait alleen op deze computer.
 2. Controleer het groene kader rond de perforatie.
 3. Sleep de vier lijnen tot het filmbeeld goed zit. De getallen ernaast zijn de afstand tot de ankerhoek van de perforatie.
 4. Blader een paar frames verder. De lijnen moeten met de perforatie mee bewegen en hetzelfde beelddeel raken.
-5. Kies een andere doelmap en verwerk de hele map.
+5. Bij film met perforatie aan één kant: vink *Geluidstrack mee uitsnijden* aan en zet de twee oranje lijnen om de optische strook. Die strook zit tegenover de perforatie.
+6. Kies een andere doelmap en verwerk de hele map.
 
-De bronbestanden blijven staan. In de doelmap komt per frame een uitgesneden beeld met dezelfde bestandsnaam, plus `framesnede-rapport.json`. Een frame zonder bruikbare perforatie, of met een andere afmeting dan het referentieframe, wordt overgeslagen en staat in dat rapport.
+De bronbestanden blijven staan. In de doelmap komt per frame een uitgesneden beeld met dezelfde bestandsnaam, plus `framesnede-rapport.json`. Staat de geluidstrack aan, dan komt in de submap `geluid` per frame één strook, met dezelfde bestandsnaam en dezelfde hoogte als het beeld. Een frame zonder bruikbare perforatie, of met een andere afmeting dan het referentieframe, wordt overgeslagen en staat in dat rapport. Beeld en geluid van dat frame worden dan allebei niet weggeschreven.
 
 PNG en TIFF behouden de pixeldiepte van de bron. JPEG wordt bij het opslaan opnieuw gecomprimeerd.
 
@@ -43,6 +44,14 @@ Het anker is één hoek van de perforatie:
 De vier lijnen zijn afstanden tot die hoek. Het kader verschuift dus met de perforatie mee en houdt dezelfde maat.
 
 Het standaard filmkader is alleen een beginpunt, afgeleid van de gebruikelijke 16mm-maten. De lijnen die je zelf zet, zijn de maat die voor de hele map geldt.
+
+## Geluidstrack
+
+Film met één perforatierij heeft aan de andere kant een optische geluidstrack. FrameSnede snijdt die mee uit, vast aan dezelfde ankerhoek als het beeld.
+
+De twee oranje lijnen bepalen de breedte. Boven en onder vallen samen met het beeld, zodat elke strook bij één frame hoort. Zet je de stroken in volgorde onder elkaar (perforatie links of rechts) of naast elkaar (perforatie boven of onder), dan sluiten ze aan. Die map `geluid` kun je daarna in AEO-Light openen om de geluidsfilm samen te stellen. FrameSnede roept AEO-Light niet aan.
+
+Een gele of oranje strook over de volle hoogte wordt als beginpunt voorgesteld. Randletters, zoals de oranje filmcodes, zijn te kort en worden niet als geluidstrack genomen. De lijnen die je zelf zet, blijven de maat.
 
 ## Opdrachtregel
 
@@ -59,7 +68,8 @@ python -m framesnede batch \
   --input scans \
   --output uitsnede \
   --side left \
-  --left 51 --right 892 --top -289 --bottom 324
+  --left 51 --right 892 --top -289 --bottom 324 \
+  --sound-left 980 --sound-right 1180
 ```
 
-`left` is links, `right` rechts, `top` boven, `bottom` onder.
+`left` is links, `right` rechts, `top` boven, `bottom` onder. `--sound-left` en `--sound-right` zijn de twee geluidslijnen, in dezelfde richting als de ankerhoek: horizontaal bij een perforatie links of rechts, verticaal bij een perforatie boven of onder. Laat ze allebei weg als je geen geluidstrack wilt.
