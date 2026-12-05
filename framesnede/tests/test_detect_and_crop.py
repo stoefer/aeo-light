@@ -65,6 +65,19 @@ def test_a_hole_joined_to_the_bright_picture_is_still_found():
     assert 70 <= hole.h <= 100
 
 
+def test_an_orange_edge_letter_beside_the_hole_is_ignored():
+    image = np.full((768, 1024, 3), 18, dtype=np.uint8)
+    image[470:554, 48:164] = 246
+    # De letter bedekt een deel van de rand boven het gat, niet de hele strook.
+    image[448:466, 50:108] = (210, 130, 28)
+    found = find_perforations(image, side="left")
+    assert found, "een randletter mag het gat niet verbergen"
+    hole = found[0]
+    assert abs(hole.x - 48) <= 6
+    assert abs(hole.y - 470) <= 8
+    assert 100 <= hole.w <= 140
+
+
 def test_a_square_hole_on_the_frame_line_is_still_found():
     image = np.full((720, 960, 3), 14, dtype=np.uint8)
     image[400:680, 150:820] = (36, 78, 48)

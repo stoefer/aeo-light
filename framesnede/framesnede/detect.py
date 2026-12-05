@@ -469,37 +469,38 @@ def _border_is_dark(
     """De drie zijden in de zwarte rand moeten donker zijn.
 
     De zijde naar het filmbeeld toe wordt niet geëist: daar mag het kader
-    dicht tegen de perforatie zitten.
+    dicht tegen de perforatie zitten. Een oranje randletter mag een deel van
+    de rand bedekken; de donkere rest telt nog mee.
     """
 
     height, width = gray.shape[:2]
     pad = max(3, int(round(0.16 * min(w, h))))
 
-    def mean_of(x0: int, y0: int, x1: int, y1: int) -> float | None:
+    def dark_level(x0: int, y0: int, x1: int, y1: int) -> float | None:
         x0, x1 = max(0, x0), min(width, x1)
         y0, y1 = max(0, y0), min(height, y1)
         if x1 - x0 < 1 or y1 - y0 < 1:
             return None
-        return float(gray[y0:y1, x0:x1].mean())
+        return float(np.percentile(gray[y0:y1, x0:x1], 30))
 
     # Alleen de helft aan de buitenkant. De binnenhelft raakt het filmbeeld
     # zodra het gat op de beeldlijn zit, en dat beeld is niet de zwarte rand.
     if side == "left":
-        above = mean_of(x, y - pad, x + w // 2, y)
-        below = mean_of(x, y + h, x + w // 2, y + h + pad)
-        outer = mean_of(x - pad, y, x, y + h)
+        above = dark_level(x, y - pad, x + w // 2, y)
+        below = dark_level(x, y + h, x + w // 2, y + h + pad)
+        outer = dark_level(x - pad, y, x, y + h)
     elif side == "right":
-        above = mean_of(x + w // 2, y - pad, x + w, y)
-        below = mean_of(x + w // 2, y + h, x + w, y + h + pad)
-        outer = mean_of(x + w, y, x + w + pad, y + h)
+        above = dark_level(x + w // 2, y - pad, x + w, y)
+        below = dark_level(x + w // 2, y + h, x + w, y + h + pad)
+        outer = dark_level(x + w, y, x + w + pad, y + h)
     elif side == "top":
-        left = mean_of(x - pad, y, x, y + h // 2)
-        right = mean_of(x + w, y, x + w + pad, y + h // 2)
-        outer = mean_of(x, y - pad, x + w, y)
+        left = dark_level(x - pad, y, x, y + h // 2)
+        right = dark_level(x + w, y, x + w + pad, y + h // 2)
+        outer = dark_level(x, y - pad, x + w, y)
     else:
-        left = mean_of(x - pad, y + h // 2, x, y + h)
-        right = mean_of(x + w, y + h // 2, x + w + pad, y + h)
-        outer = mean_of(x, y + h, x + w, y + h + pad)
+        left = dark_level(x - pad, y + h // 2, x, y + h)
+        right = dark_level(x + w, y + h // 2, x + w + pad, y + h)
+        outer = dark_level(x, y + h, x + w, y + h + pad)
     if side in ("left", "right"):
         samples = (above, below, outer)
     else:
