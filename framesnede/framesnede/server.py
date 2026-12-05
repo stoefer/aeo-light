@@ -40,6 +40,7 @@ def _idle_job() -> dict:
         "succeeded": 0,
         "failed": 0,
         "cancelled": False,
+        "stopping": False,
         "error": None,
         "report_path": None,
         "output_dir": None,
@@ -106,6 +107,9 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/browse":
                 raw = query.get("path", [str(Path.home())])[0]
                 self._send_json(200, _browse(raw))
+            elif path == "/api/count":
+                raw = query.get("path", [""])[0]
+                self._send_json(200, _count(raw))
             elif path == "/api/frame":
                 index = int(query.get("index", ["0"])[0])
                 side = query.get("side", ["auto"])[0]
@@ -145,6 +149,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(200, _start_scan(payload))
             elif parsed.path == "/api/cancel":
                 STATE.cancel.set()
+                with STATE.lock:
+                    if STATE.job["running"]:
+                        STATE.job["stopping"] = True
                 self._send_json(200, {"ok": True})
             else:
                 self._send_json(404, {"error": "Niet gevonden."})
@@ -233,6 +240,16 @@ def _browse(raw: str) -> dict:
         "truncated": truncated,
         "drives": windows_drives(),
     }
+
+
+def _count(raw: str) -> dict:
+    text = str(raw).strip()
+    if not text:
+        return {"exists": False, "images": 0}
+    path = Path(text).expanduser()
+    if not path.exists() or not path.is_dir():
+        return {"exists": False, "images": 0}
+    return {"exists": True, "images": _count_images(path)}
 
 
 def _count_images(path: Path) -> int:

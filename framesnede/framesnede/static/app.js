@@ -20,6 +20,12 @@ const state = {
   browse: { purpose: "input", path: "", images: 0 },
   polling: false,
   picking: false,
+  jobRunning: false,
+  jobStartedAt: 0,
+  aborting: false,
+  outputCount: null,
+  outputExists: false,
+  outputCountToken: 0,
   anchorMode: "hole",
   fallback: false,
 };
@@ -98,7 +104,9 @@ function init() {
   });
   el("zoomOne").addEventListener("click", zoomOneToOne);
   el("process").addEventListener("click", startProcess);
-  el("cancel").addEventListener("click", () => post("/api/cancel", {}));
+  el("cancel").addEventListener("click", abortJob);
+  el("scanCancel").addEventListener("click", abortJob);
+  el("outputPath").addEventListener("input", scheduleOutputCount);
   el("closeModal").addEventListener("click", closeModal);
   el("useDir").addEventListener("click", useDirectory);
   el("jumpForm").addEventListener("submit", (event) => {
@@ -137,6 +145,7 @@ function init() {
       sensitivity: state.sensitivity,
       band: state.band,
     }),
+    etaText,
   };
 }
 
@@ -184,6 +193,7 @@ function applyOpened(opened) {
   el("viewSound").classList.remove("active");
   el("scrub").max = String(Math.max(0, opened.count - 1));
   el("scrub").value = "0";
+  paintCounts();
   closeModal();
   setStatus("");
   loadFrame(0);
@@ -497,8 +507,11 @@ function paintChrome() {
   el("viewSound").hidden = !state.sound;
   el("soundPanel").hidden = !state.sound;
   const ready = Boolean(state.offsets && state.inputDir);
-  el("process").disabled = !ready;
-  el("scanErrors").disabled = !ready;
+  if (!state.jobRunning) {
+    el("process").disabled = !ready;
+    el("scanErrors").disabled = !ready;
+  }
+  paintCounts();
   el("resetLines").disabled = !(info && info.perforation && info.suggestion);
 }
 
@@ -945,10 +958,7 @@ async function startProcess() {
     return;
   }
   el("failures").replaceChildren();
-  el("progressWrap").hidden = false;
-  el("cancel").hidden = false;
-  el("process").disabled = true;
-  el("scanErrors").disabled = true;
+  beginJob("process");
   setStatus("Bezig met uitsnijden…");
   try {
     const offsets = { ...state.offsets };
@@ -967,9 +977,7 @@ async function startProcess() {
     pollJob();
   } catch (error) {
     setStatus(error.message, true);
-    el("process").disabled = false;
-    el("scanErrors").disabled = false;
-    el("cancel").hidden = true;
+    endJob();
   }
 }
 
@@ -994,10 +1002,7 @@ async function startScan() {
   state.lastScan = null;
   renderScans();
   el("scanSummary").textContent = "Map scannen…";
-  el("progressWrap").hidden = false;
-  el("cancel").hidden = false;
-  el("process").disabled = true;
-  el("scanErrors").disabled = true;
+  beginJob("scan");
   try {
     await post("/api/scan", {
       side,
@@ -1009,10 +1014,132 @@ async function startScan() {
     pollJob();
   } catch (error) {
     setStatus(error.message, true);
-    el("process").disabled = false;
-    el("scanErrors").disabled = false;
-    el("cancel").hidden = true;
+    endJob();
   }
+}
+
+function beginJob(kind) {
+  state.jobRunning = true;
+  state.jobStartedAt = performance.now();
+  state.aborting = false;
+  el("process").disabled = true;
+  el("scanErrors").disabled = true;
+  const scan = kind === "scan";
+  el("scanCancel").hidden = !scan;
+  el("scanProgressWrap").hidden = !scan;
+  el("scanProgressBar").style.width = "0";
+  el("scanProgressText").textContent = "";
+  el("cancel").hidden = scan;
+  el("cancel").disabled = false;
+  el("scanCancel").disabled = false;
+  el("cancel").textContent = "Afbreken";
+  el("scanCancel").textContent = "Afbreken";
+  el("progressWrap").hidden = scan;
+  if (!scan) el("progressBar").style.width = "0";
+}
+
+function endJob() {
+  state.jobRunning = false;
+  state.aborting = false;
+  el("cancel").hidden = true;
+  el("scanCancel").hidden = true;
+  el("cancel").disabled = false;
+  el("scanCancel").disabled = false;
+  el("cancel").textContent = "Afbreken";
+  el("scanCancel").textContent = "Afbreken";
+  el("scanProgressWrap").hidden = true;
+  el("scanProgressText").textContent = "";
+  paintChrome();
+}
+
+async function abortJob() {
+  state.aborting = true;
+  el("cancel").disabled = true;
+  el("scanCancel").disabled = true;
+  el("cancel").textContent = "Afbreken…";
+  el("scanCancel").textContent = "Afbreken…";
+  try {
+    await post("/api/cancel", {});
+  } catch (error) {
+    setStatus(error.message, true);
+  }
+}
+
+function frameWord(count) {
+  return count === 1 ? "1 frame" : `${count} frames`;
+}
+
+function formatDuration(ms) {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  if (seconds < 60) return `${seconds} s`;
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  if (minutes < 60) return rest ? `${minutes} min ${rest} s` : `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const minuteRest = minutes % 60;
+  return minuteRest ? `${hours} u ${minuteRest} min` : `${hours} u`;
+}
+
+function etaText(current, total, startedAt) {
+  const done = Math.max(0, current - 1);
+  if (!total || done < 1 || !startedAt) return "resterende tijd berekenen…";
+  const remaining = ((performance.now() - startedAt) / done) * (total - done);
+  if (remaining < 1000) return "nog minder dan een seconde";
+  return `nog ${formatDuration(remaining)}`;
+}
+
+function paintJobProgress(job) {
+  const total = job.total || 0;
+  const current = job.current || 0;
+  const percent = total ? Math.min(100, Math.round((current / total) * 100)) : 0;
+  const scan = job.kind === "scan";
+  const bar = scan ? el("scanProgressBar") : el("progressBar");
+  const text = scan ? el("scanProgressText") : el("progressText");
+  bar.style.width = `${percent}%`;
+  bar.parentElement.setAttribute("aria-valuenow", String(percent));
+  const eta = state.aborting || job.stopping ? "afbreken na dit frame" : etaText(current, total, state.jobStartedAt);
+  const name = job.name ? ` · ${job.name}` : "";
+  text.textContent = total ? `${current} / ${total} · ${percent}% · ${eta}${name}` : eta;
+}
+
+function scheduleOutputCount() {
+  clearTimeout(scheduleOutputCount.timer);
+  scheduleOutputCount.timer = setTimeout(refreshOutputCount, 300);
+}
+
+async function refreshOutputCount() {
+  const path = el("outputPath").value.trim();
+  const token = ++state.outputCountToken;
+  if (!path) {
+    state.outputCount = null;
+    state.outputExists = false;
+    paintCounts();
+    return;
+  }
+  try {
+    const result = await getJson(`/api/count?path=${encodeURIComponent(path)}`);
+    if (token !== state.outputCountToken) return;
+    state.outputCount = result.images;
+    state.outputExists = result.exists;
+  } catch (error) {
+    if (token !== state.outputCountToken) return;
+    state.outputCount = null;
+    state.outputExists = false;
+  }
+  paintCounts();
+}
+
+function paintCounts() {
+  const opened = Boolean(state.inputDir);
+  el("inputCount").textContent = opened
+    ? `${frameWord(state.frames.length)} in deze map`
+    : "Geen map geopend.";
+  const input = opened ? `Bronmap: ${frameWord(state.frames.length)}` : "Bronmap: geen map geopend";
+  const path = el("outputPath").value.trim();
+  let output = "Doelmap: niet gekozen";
+  if (path && state.outputExists) output = `Doelmap: ${frameWord(state.outputCount || 0)}`;
+  else if (path) output = "Doelmap: nog geen map";
+  el("folderCounts").textContent = `${input} · ${output}`;
 }
 
 function scanLines(scan) {
@@ -1052,10 +1179,8 @@ async function pollJob() {
   state.polling = true;
   try {
     const job = await getJson("/api/job");
-    const total = job.total || 0;
-    const current = job.current || 0;
-    el("progressBar").style.width = total ? `${Math.round((current / total) * 100)}%` : "0";
-    el("progressText").textContent = job.name ? `${current} / ${total} · ${job.name}` : "";
+    if (job.running) paintJobProgress(job);
+    if (job.kind === "process") refreshOutputCount();
     if (job.kind !== "scan") {
       el("failures").replaceChildren(
         ...job.failures.map((failure) => {
@@ -1067,17 +1192,17 @@ async function pollJob() {
     }
     if (job.running) {
       if (job.kind === "scan") {
+        const eta = state.aborting || job.stopping ? "Afbreken na dit frame." : etaText(job.current || 0, job.total || 0, state.jobStartedAt);
         el("scanSummary").textContent = job.total
-          ? `Scannen… ${job.current} / ${job.total}`
+          ? `Scannen… ${job.current} / ${job.total}. ${eta}`
           : "Map scannen…";
       }
       state.polling = false;
       setTimeout(pollJob, 300);
       return;
     }
-    el("cancel").hidden = true;
-    el("process").disabled = false;
-    el("scanErrors").disabled = false;
+    endJob();
+    if (job.kind === "process") refreshOutputCount();
     if (job.kind === "scan") {
       finishScan(job);
       return;
@@ -1096,8 +1221,7 @@ async function pollJob() {
     }
   } catch (error) {
     setStatus(error.message, true);
-    el("process").disabled = false;
-    el("scanErrors").disabled = false;
+    endJob();
   } finally {
     state.polling = false;
   }
@@ -1121,7 +1245,7 @@ function finishScan(job) {
   const stopped = job.cancelled ? "Gestopt. " : "";
   el("scanSummary").textContent =
     `${stopped}Gevoeligheid ${sensitivity}, zoekzone ${zone}%: ${job.failed} van ${job.total} fout.`;
-  el("progressText").textContent = el("scanSummary").textContent;
+  el("scanProgressText").textContent = "";
   renderScans();
   setStatus(el("scanSummary").textContent);
 }
@@ -1141,7 +1265,10 @@ async function chooseFolder(purpose) {
     }
     if (picked.cancelled) return;
     field.value = picked.path;
-    if (purpose === "output") return;
+    if (purpose === "output") {
+      refreshOutputCount();
+      return;
+    }
     if (picked.images) {
       await openFolder(picked.path);
       return;
@@ -1224,6 +1351,7 @@ function useDirectory() {
   }
   el("outputPath").value = path;
   closeModal();
+  refreshOutputCount();
 }
 
 function setStatus(message, isError) {

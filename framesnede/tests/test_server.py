@@ -138,3 +138,90 @@ def test_pick_folder_stays_in_the_browser_outside_windows(tmp_path: Path):
         server.shutdown()
         server.server_close()
         reset_state()
+
+
+def test_count_reports_images_in_a_folder(tmp_path: Path):
+    folder = tmp_path / "scans"
+    folder.mkdir()
+    Image.fromarray(make_scan()[0], mode="RGB").save(folder / "a.png")
+    Image.fromarray(make_scan()[0], mode="RGB").save(folder / "b.JPG")
+    (folder / "notes.txt").write_text("geen beeld")
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        counted = _request(base, "/api/count?path=" + urllib.parse.quote(str(folder)))
+        assert counted == {"exists": True, "images": 2}
+        missing = _request(base, "/api/count?path=" + urllib.parse.quote(str(tmp_path / "nee")))
+        assert missing == {"exists": False, "images": 0}
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()
+
+
+def test_cancel_stops_after_the_frame_in_progress(tmp_path: Path, monkeypatch):
+    import framesnede.batch as batch
+
+    source = tmp_path / "scans"
+    source.mkdir()
+    for index, shift in enumerate(DEMO_SHIFTS, start=1):
+        image, _ = make_scan(shift=shift)
+        Image.fromarray(image, mode="RGB").save(source / f"frame_{index:04d}.png")
+    output = tmp_path / "uit"
+    entered = threading.Event()
+    release = threading.Event()
+    real = batch._process_one
+
+    def blocked(*args, **kwargs):
+        entered.set()
+        assert release.wait(5)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(batch, "_process_one", blocked)
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        _request(base, "/api/open", {"path": str(source)})
+        first = _request(base, "/api/frame?index=0&side=left&band=0.36")
+        perf = first["perforation"]
+        box = first["suggestion"]
+        _request(
+            base,
+            "/api/process",
+            {
+                "output_dir": str(output),
+                "side": "left",
+                "band": 0.36,
+                "offsets": {
+                    "left": box["left"] - perf["anchor_x"],
+                    "right": box["right"] - perf["anchor_x"],
+                    "top": box["top"] - perf["anchor_y"],
+                    "bottom": box["bottom"] - perf["anchor_y"],
+                },
+                "reference_size": {"width": first["width"], "height": first["height"]},
+            },
+        )
+        assert entered.wait(10)
+        assert _request(base, "/api/cancel", {})["ok"] is True
+        assert _request(base, "/api/job")["stopping"] is True
+        release.set()
+        deadline = time.time() + 20
+        job = {}
+        while time.time() < deadline:
+            job = _request(base, "/api/job")
+            if not job["running"]:
+                break
+            time.sleep(0.05)
+        assert job["cancelled"] is True
+        assert job["succeeded"] < len(DEMO_SHIFTS)
+    finally:
+        release.set()
+        server.shutdown()
+        server.server_close()
+        reset_state()

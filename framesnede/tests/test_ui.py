@@ -33,6 +33,13 @@ def test_lines_stay_locked_while_browsing_and_the_folder_is_cut(tmp_path: Path):
             )
             page = browser.new_page(viewport={"width": 1440, "height": 900})
             page.goto(base)
+            page.wait_for_function("() => window.__framesnede && window.__framesnede.etaText")
+            assert page.evaluate(
+                "() => window.__framesnede.etaText(1, 40, performance.now())"
+            ) == "resterende tijd berekenen…"
+            assert page.evaluate(
+                "() => window.__framesnede.etaText(11, 100, performance.now() - 10000)"
+            ).startswith("nog 1 min")
             page.locator("#browseInput").click()
             page.locator("#modal").wait_for(state="visible")
             page.locator("#dirList button").first.wait_for()
@@ -41,6 +48,10 @@ def test_lines_stay_locked_while_browsing_and_the_folder_is_cut(tmp_path: Path):
             page.locator("#modal").wait_for(state="hidden")
             page.locator("#loadDemo").click()
             page.get_by_text("Perforatie gevonden").wait_for()
+            page.locator("#inputCount").get_by_text("6 frames in deze map").wait_for()
+            counts = page.locator("#folderCounts").inner_text()
+            assert "Bronmap: 6 frames" in counts
+            assert "Doelmap: niet gekozen" in counts
             page.locator("#overlay line[data-line='left']").wait_for(state="attached")
 
             first = page.evaluate("() => window.__framesnede.state()")
@@ -104,14 +115,20 @@ def test_lines_stay_locked_while_browsing_and_the_folder_is_cut(tmp_path: Path):
                 "&& window.__framesnede.state().band === 0.36"
             )
             page.get_by_role("button", name="Toon foute frames").click()
+            page.locator("#scanCancel").wait_for(state="visible")
             page.locator("#scanSummary").get_by_text("0 van").wait_for(timeout=20000)
             page.locator("#scanList").wait_for(state="visible")
             assert "Geen foute frames." in page.locator("#scanList").input_value()
             page.get_by_role("button", name="Toon foute frames").click()
             page.locator("#scanCompare").get_by_text("zijn nu goed").wait_for(timeout=20000)
             page.locator("#outputPath").fill(str(output))
+            page.locator("#folderCounts").get_by_text("nog geen map").wait_for()
             page.get_by_role("button", name="Verwerk de map").click()
+            page.locator("#cancel").wait_for(state="visible")
+            assert page.locator("#cancel").inner_text() == "Afbreken"
             page.locator("#status").get_by_text("frames uitgesneden").wait_for(timeout=20000)
+            page.locator("#folderCounts").get_by_text("Doelmap: 6 frames").wait_for()
+            page.locator("#cancel").wait_for(state="hidden")
             page.screenshot(path="/tmp/framesnede-done.png")
             browser.close()
 

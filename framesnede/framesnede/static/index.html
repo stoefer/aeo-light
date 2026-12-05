@@ -63,6 +63,7 @@
           <button type="button" id="browseInput">Kies</button>
         </div>
         <button type="button" id="openInput" class="secondary">Open map</button>
+        <p id="inputCount" class="hint">Geen map geopend.</p>
         <button type="button" id="loadDemo" class="ghost">Voorbeeldframes</button>
       </section>
 
@@ -90,6 +91,11 @@
           <button type="button" id="resetDetection" class="secondary">Standaardwaarden</button>
         </div>
         <button type="button" id="scanErrors" class="secondary" disabled>Toon foute frames</button>
+        <button type="button" id="scanCancel" class="danger" hidden>Afbreken</button>
+        <div class="progress" id="scanProgressWrap" hidden role="progressbar" aria-label="Voortgang van de scan" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div id="scanProgressBar"></div>
+        </div>
+        <p id="scanProgressText" class="hint"></p>
         <p id="scanSummary" class="hint"></p>
         <p id="scanCompare" class="hint"></p>
         <textarea id="scanList" class="scan-list" readonly hidden></textarea>
@@ -174,9 +180,10 @@
           <button type="button" id="browseOutput">Kies</button>
         </div>
         <p class="hint">De beelden komen hierin, met dezelfde bestandsnaam. De geluidstroken, als je die aanzet, komen in de submap geluid. De bronmap blijft onaangeroerd.</p>
+        <p id="folderCounts" class="counts">Bronmap: geen map geopend · Doelmap: niet gekozen</p>
         <button type="button" id="process" data-testid="process" disabled>Verwerk de map</button>
-        <button type="button" id="cancel" class="ghost" hidden>Stoppen</button>
-        <div class="progress" id="progressWrap" hidden>
+        <button type="button" id="cancel" class="danger" hidden>Afbreken</button>
+        <div class="progress" id="progressWrap" hidden role="progressbar" aria-label="Voortgang van de verwerking" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
           <div id="progressBar"></div>
         </div>
         <p id="progressText" class="hint"></p>
