@@ -214,7 +214,37 @@ button.secondary { background: #2e291f; color: var(--ink); }
 button.ghost { background: transparent; color: var(--muted); padding-left: 0; padding-right: 0; }
 button.danger { background: #8a3a2a; color: #fff8f4; }
 #cancel, #scanCancel { width: 100%; margin-top: 8px; }
-.counts { font-variant-numeric: tabular-nums; margin: 0 0 8px; }
+.count-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+.count-card {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 2px solid;
+  font-variant-numeric: tabular-nums;
+}
+.count-card span {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.count-card strong { font-size: 14px; font-weight: 700; }
+.count-in {
+  background: #3a221c;
+  border-color: #e38b78;
+  color: #ffd7ce;
+}
+.count-out {
+  background: #173226;
+  border-color: #8dcea0;
+  color: #d9ffe6;
+}
 .segment { display: flex; padding: 2px; border-radius: 9px; background: #0e0d0b; }
 .segment button { background: transparent; color: var(--muted); }
 .segment button.active { background: #2e291f; color: var(--ink); }
@@ -279,7 +309,30 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
   background: #0e0d0b;
   overflow: hidden;
 }
-#progressBar { height: 100%; width: 0; background: var(--gold); }
+#progressBar, #scanProgressBar { height: 100%; width: 0; background: var(--gold); }
+.eta-box {
+  display: grid;
+  gap: 2px;
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 2px solid var(--gold);
+  background: #3a2e10;
+  color: #ffe7a3;
+  text-align: center;
+}
+.eta-box span {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.eta-box strong {
+  font-size: 22px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
 
 #failures { margin: 0; padding-left: 18px; color: var(--danger); font-size: 13px; }
 #failures:empty { display: none; }

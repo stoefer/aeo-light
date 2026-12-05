@@ -1029,6 +1029,10 @@ function beginJob(kind) {
   el("scanProgressWrap").hidden = !scan;
   el("scanProgressBar").style.width = "0";
   el("scanProgressText").textContent = "";
+  el("scanEta").hidden = !scan;
+  el("progressEta").hidden = scan;
+  el("scanEtaValue").textContent = "resterende tijd berekenen…";
+  el("progressEtaValue").textContent = "resterende tijd berekenen…";
   el("cancel").hidden = scan;
   el("cancel").disabled = false;
   el("scanCancel").disabled = false;
@@ -1049,6 +1053,8 @@ function endJob() {
   el("scanCancel").textContent = "Afbreken";
   el("scanProgressWrap").hidden = true;
   el("scanProgressText").textContent = "";
+  el("scanEta").hidden = true;
+  el("progressEta").hidden = true;
   paintChrome();
 }
 
@@ -1099,7 +1105,11 @@ function paintJobProgress(job) {
   bar.parentElement.setAttribute("aria-valuenow", String(percent));
   const eta = state.aborting || job.stopping ? "afbreken na dit frame" : etaText(current, total, state.jobStartedAt);
   const name = job.name ? ` · ${job.name}` : "";
-  text.textContent = total ? `${current} / ${total} · ${percent}% · ${eta}${name}` : eta;
+  text.textContent = total ? `${current} / ${total} · ${percent}%${name}` : "";
+  const etaBox = scan ? el("scanEta") : el("progressEta");
+  const etaValue = scan ? el("scanEtaValue") : el("progressEtaValue");
+  etaBox.hidden = false;
+  etaValue.textContent = eta;
 }
 
 function scheduleOutputCount() {
@@ -1139,7 +1149,8 @@ function paintCounts() {
   let output = "Doelmap: niet gekozen";
   if (path && state.outputExists) output = `Doelmap: ${frameWord(state.outputCount || 0)}`;
   else if (path) output = "Doelmap: nog geen map";
-  el("folderCounts").textContent = `${input} · ${output}`;
+  el("inputFolderCount").textContent = input;
+  el("outputFolderCount").textContent = output;
 }
 
 function scanLines(scan) {

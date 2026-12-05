@@ -99,6 +99,18 @@ def test_a_hole_joined_to_the_bright_picture_is_still_found():
     assert 70 <= hole.h <= 100
 
 
+def test_a_soft_hole_on_a_dark_frame_is_not_rejected():
+    image = np.full((768, 1024, 3), 18, dtype=np.uint8)
+    image[80:470, 180:820] = (28, 36, 48)
+    image[470:554, 48:168] = 248
+    for row, value in enumerate(range(220, 40, -10)):
+        image[554 + row, 48:168] = value
+    found = find_perforations(image, side="left", sensitivity=25)
+    assert found, "de gloed rond het gat mag de donkere rand niet verbergen"
+    assert abs(found[0].x - 48) <= 12
+    assert abs(found[0].y - 470) <= 12
+
+
 def test_a_hole_inside_a_tall_bright_blob_is_still_found():
     image = np.full((768, 1024, 3), 16, dtype=np.uint8)
     image[150:620, 155:420] = (118, 124, 108)

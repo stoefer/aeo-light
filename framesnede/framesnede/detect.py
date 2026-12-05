@@ -523,24 +523,68 @@ def _border_is_dark(
             return None
         return float(np.percentile(gray[y0:y1, x0:x1], 30))
 
+    def rebate(near: float | None, far: float | None) -> float | None:
+        # De zachte gloed van het gat zelf telt niet als rand. Een stukje
+        # verderop ligt de echte filmrand; de donkerste van de twee telt.
+        samples = [sample for sample in (near, far) if sample is not None]
+        if not samples:
+            return None
+        return min(samples)
+
     # Alleen de helft aan de buitenkant. De binnenhelft raakt het filmbeeld
     # zodra het gat op de beeldlijn zit, en dat beeld is niet de zwarte rand.
     if side == "left":
-        above = dark_level(x, y - pad, x + w // 2, y)
-        below = dark_level(x, y + h, x + w // 2, y + h + pad)
-        outer = dark_level(x - pad, y, x, y + h)
+        above = rebate(
+            dark_level(x, y - pad, x + w // 2, y),
+            dark_level(x, y - 2 * pad, x + w // 2, y - pad),
+        )
+        below = rebate(
+            dark_level(x, y + h, x + w // 2, y + h + pad),
+            dark_level(x, y + h + pad, x + w // 2, y + h + 2 * pad),
+        )
+        outer = rebate(
+            dark_level(x - pad, y, x, y + h),
+            dark_level(x - 2 * pad, y, x - pad, y + h),
+        )
     elif side == "right":
-        above = dark_level(x + w // 2, y - pad, x + w, y)
-        below = dark_level(x + w // 2, y + h, x + w, y + h + pad)
-        outer = dark_level(x + w, y, x + w + pad, y + h)
+        above = rebate(
+            dark_level(x + w // 2, y - pad, x + w, y),
+            dark_level(x + w // 2, y - 2 * pad, x + w, y - pad),
+        )
+        below = rebate(
+            dark_level(x + w // 2, y + h, x + w, y + h + pad),
+            dark_level(x + w // 2, y + h + pad, x + w, y + h + 2 * pad),
+        )
+        outer = rebate(
+            dark_level(x + w, y, x + w + pad, y + h),
+            dark_level(x + w + pad, y, x + w + 2 * pad, y + h),
+        )
     elif side == "top":
-        left = dark_level(x - pad, y, x, y + h // 2)
-        right = dark_level(x + w, y, x + w + pad, y + h // 2)
-        outer = dark_level(x, y - pad, x + w, y)
+        left = rebate(
+            dark_level(x - pad, y, x, y + h // 2),
+            dark_level(x - 2 * pad, y, x - pad, y + h // 2),
+        )
+        right = rebate(
+            dark_level(x + w, y, x + w + pad, y + h // 2),
+            dark_level(x + w + pad, y, x + w + 2 * pad, y + h // 2),
+        )
+        outer = rebate(
+            dark_level(x, y - pad, x + w, y),
+            dark_level(x, y - 2 * pad, x + w, y - pad),
+        )
     else:
-        left = dark_level(x - pad, y + h // 2, x, y + h)
-        right = dark_level(x + w, y + h // 2, x + w + pad, y + h)
-        outer = dark_level(x, y + h, x + w, y + h + pad)
+        left = rebate(
+            dark_level(x - pad, y + h // 2, x, y + h),
+            dark_level(x - 2 * pad, y + h // 2, x - pad, y + h),
+        )
+        right = rebate(
+            dark_level(x + w, y + h // 2, x + w + pad, y + h),
+            dark_level(x + w + pad, y + h // 2, x + w + 2 * pad, y + h),
+        )
+        outer = rebate(
+            dark_level(x, y + h, x + w, y + h + pad),
+            dark_level(x, y + h + pad, x + w, y + h + 2 * pad),
+        )
     if side in ("left", "right"):
         samples = (above, below, outer)
     else:
