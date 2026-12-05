@@ -223,7 +223,8 @@ def _hits_in_band(
         if area < min_area or area > max_area or w < 4 or h < 4:
             continue
         aspect = max(w, h) / max(1, min(w, h))
-        if aspect < 1.05 or aspect > 2.7:
+        # Een echt gat is soms bijna vierkant zolang de rand nog niet strak is.
+        if aspect > 2.7:
             continue
         fill = area / float(w * h)
         if fill < 0.62:
@@ -333,18 +334,28 @@ def _border_is_dark(
             return None
         return float(gray[y0:y1, x0:x1].mean())
 
-    above = mean_of(x, y - pad, x + w, y)
-    below = mean_of(x, y + h, x + w, y + h + pad)
-    left = mean_of(x - pad, y, x, y + h)
-    right = mean_of(x + w, y, x + w + pad, y + h)
+    # Alleen de helft aan de buitenkant. De binnenhelft raakt het filmbeeld
+    # zodra het gat op de beeldlijn zit, en dat beeld is niet de zwarte rand.
     if side == "left":
-        samples = (above, below, left)
+        above = mean_of(x, y - pad, x + w // 2, y)
+        below = mean_of(x, y + h, x + w // 2, y + h + pad)
+        outer = mean_of(x - pad, y, x, y + h)
     elif side == "right":
-        samples = (above, below, right)
+        above = mean_of(x + w // 2, y - pad, x + w, y)
+        below = mean_of(x + w // 2, y + h, x + w, y + h + pad)
+        outer = mean_of(x + w, y, x + w + pad, y + h)
     elif side == "top":
-        samples = (left, right, above)
+        left = mean_of(x - pad, y, x, y + h // 2)
+        right = mean_of(x + w, y, x + w + pad, y + h // 2)
+        outer = mean_of(x, y - pad, x + w, y)
     else:
-        samples = (left, right, below)
+        left = mean_of(x - pad, y + h // 2, x, y + h)
+        right = mean_of(x + w, y + h // 2, x + w + pad, y + h)
+        outer = mean_of(x, y + h, x + w, y + h + pad)
+    if side in ("left", "right"):
+        samples = (above, below, outer)
+    else:
+        samples = (left, right, outer)
     present = [sample for sample in samples if sample is not None]
     if len(present) < 2:
         return False

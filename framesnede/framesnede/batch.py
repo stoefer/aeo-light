@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Callable
 
 from .crop import ANCHOR_TEXT, SIDE_NL, CropOffsets, resolve_crop, resolve_soundtrack
-from .detect import find_perforation
+from .detect import find_perforations
 from .images import list_frames, load_frame, save_frame, to_rgb8
 
 ProgressFn = Callable[[int, int, str], None]
@@ -174,24 +174,41 @@ def _process_one(
             f"({reference_size[0]}×{reference_size[1]}).",
         )
     try:
-        perforation = find_perforation(to_rgb8(image), side=side, band_fraction=band_fraction)
+        holes = [
+            hole
+            for hole in find_perforations(to_rgb8(image), side=side, band_fraction=band_fraction)
+            if hole.side == side
+        ]
     except Exception as error:
         return FrameResult(source.name, False, f"Detectie mislukt: {error}")
-    if perforation is None:
+    if not holes:
         return FrameResult(
             source.name,
             False,
             "Geen lichte perforatie in de donkere rand gevonden.",
         )
-    if perforation.side != side:
-        return FrameResult(
-            source.name,
-            False,
-            "De perforatie zit niet aan de vastgezette kant.",
-            perforation=perforation.to_dict(),
-        )
 
+    # Het best scorende gat staat vooraan. Een afgesneden gat aan de rand
+    # mag het kader niet buiten beeld duwen als een volgend gat wel past.
+    perforation = holes[0]
     box, problem = resolve_crop(perforation, offsets, width, height)
+    sound_box = None
+    for hole in holes:
+        candidate, candidate_problem = resolve_crop(hole, offsets, width, height)
+        candidate_sound = None
+        sound_problem = None
+        if candidate_problem is None and geluid_dir is not None:
+            candidate_sound, sound_problem = resolve_soundtrack(hole, offsets, candidate, width, height)
+        if candidate_problem is None and sound_problem is None:
+            perforation = hole
+            box = candidate
+            problem = None
+            sound_box = candidate_sound
+            break
+        if hole is holes[0]:
+            problem = candidate_problem or sound_problem
+            box = candidate
+            sound_box = candidate_sound
     if problem:
         return FrameResult(
             source.name,
@@ -199,19 +216,8 @@ def _process_one(
             problem,
             perforation=perforation.to_dict(),
             crop=box.to_dict(),
+            soundtrack=None if sound_box is None else sound_box.to_dict(),
         )
-    sound_box = None
-    if geluid_dir is not None:
-        sound_box, sound_problem = resolve_soundtrack(perforation, offsets, box, width, height)
-        if sound_problem:
-            return FrameResult(
-                source.name,
-                False,
-                sound_problem,
-                perforation=perforation.to_dict(),
-                crop=box.to_dict(),
-                soundtrack=None if sound_box is None else sound_box.to_dict(),
-            )
     cropped = image.crop((box.left, box.top, box.right, box.bottom))
     sound = None
     if sound_box is not None:

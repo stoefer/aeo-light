@@ -50,6 +50,17 @@ def test_two_holes_put_the_frame_between_them():
     assert box.left > upper.x + upper.w
 
 
+def test_a_square_hole_on_the_frame_line_is_still_found():
+    image = np.full((720, 960, 3), 14, dtype=np.uint8)
+    image[400:680, 150:820] = (36, 78, 48)
+    image[300:420, 36:156] = 242
+    found = find_perforation(image, side="left")
+    assert found is not None
+    assert abs(found.x - 36) <= 4
+    assert abs(found.y - 300) <= 8
+    assert found.w > 80 and found.h > 70
+
+
 def test_suggestion_lands_on_the_picture():
     image, truth = make_scan()
     found = find_perforation(image)
