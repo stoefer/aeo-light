@@ -287,7 +287,8 @@ button.danger { background: #8a3a2a; color: #fff8f4; }
   font-size: 14px;
 }
 .check input { margin-top: 3px; accent-color: var(--amber); }
-#soundPanel { margin-top: 8px; }
+#soundPanel, #soundChoices { margin-top: 8px; }
+#soundChoices .check { margin-top: 8px; padding-left: 22px; }
 .offset.selected { border-color: #6d6248; background: #241f18; }
 .spin { display: flex; align-items: center; gap: 4px; }
 .spin button {

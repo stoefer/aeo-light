@@ -12,6 +12,8 @@ const state = {
   previousScan: null,
   mode: "scan",
   sound: false,
+  soundAttached: false,
+  pictureEdge: null,
   referenceSize: null,
   selected: "left",
   token: 0,
@@ -94,6 +96,12 @@ function init() {
   el("viewCrop").addEventListener("click", () => setMode("crop"));
   el("viewSound").addEventListener("click", () => setMode("sound"));
   el("soundEnabled").addEventListener("change", toggleSound);
+  el("soundSeparate").addEventListener("change", () => {
+    if (el("soundSeparate").checked) setSoundAttached(false);
+  });
+  el("soundAttached").addEventListener("change", () => {
+    if (el("soundAttached").checked) setSoundAttached(true);
+  });
   el("zoomOut").addEventListener("click", () => zoomBy(1 / 1.2));
   el("zoomIn").addEventListener("click", () => zoomBy(1.2));
   el("zoomFit").addEventListener("click", () => {
@@ -141,6 +149,7 @@ function init() {
       height: state.info && state.info.height,
       mode: state.mode,
       sound: state.sound,
+      soundAttached: state.soundAttached,
       inputDir: state.inputDir,
       sensitivity: state.sensitivity,
       band: state.band,
@@ -267,7 +276,7 @@ function adoptFrame(info) {
     state.offsets = offsetsFromBox(info.suggestion, info.perforation);
     state.anchorMode = "hole";
     state.fallback = false;
-    if (state.sound) applySoundSuggestion();
+    applyChosenSound(info);
     state.referenceSize = { width: info.width, height: info.height };
     return;
   }
@@ -342,7 +351,7 @@ function resetLines() {
   state.offsets = offsetsFromBox(info.suggestion, info.perforation);
   state.anchorMode = "hole";
   state.fallback = false;
-  if (state.sound) applySoundSuggestion();
+  applyChosenSound(info);
   if (!state.referenceSize) {
     state.referenceSize = { width: info.width, height: info.height };
   }
@@ -353,10 +362,69 @@ function resetLines() {
 
 function toggleSound() {
   state.sound = el("soundEnabled").checked;
-  if (state.sound) {
+  if (!state.sound) {
+    restorePictureEdge();
+    state.soundAttached = false;
+    state.pictureEdge = null;
+    el("soundSeparate").checked = true;
+    if (state.mode === "sound") state.mode = "scan";
+  } else if (state.soundAttached) {
+    setSoundAttached(true);
+    return;
+  } else {
     applySoundSuggestion();
-  } else if (state.mode === "sound") {
-    state.mode = "scan";
+  }
+  setStatus("");
+  paintChrome();
+  layout();
+}
+
+function farKey(side) {
+  if (side === "right") return "left";
+  if (side === "top") return "bottom";
+  if (side === "bottom") return "top";
+  return "right";
+}
+
+function applyChosenSound(info) {
+  if (!state.sound || !state.offsets || !info || !info.perforation) return;
+  if (state.soundAttached && info.attached) {
+    const key = farKey(info.perforation.side);
+    state.pictureEdge = state.offsets[key];
+    state.offsets[key] = offsetsFromBox(info.attached, info.perforation)[key];
+    delete state.offsets.sound_left;
+    delete state.offsets.sound_right;
+    return;
+  }
+  applySoundSuggestion();
+}
+
+function restorePictureEdge() {
+  if (state.pictureEdge == null || !state.offsets || !state.info || !state.info.perforation) return;
+  state.offsets[farKey(state.info.perforation.side)] = state.pictureEdge;
+  state.pictureEdge = null;
+}
+
+function setSoundAttached(attached) {
+  state.soundAttached = attached;
+  if (attached && state.mode === "sound") state.mode = "scan";
+  if (!state.offsets || !state.info || !state.info.perforation) {
+    paintChrome();
+    layout();
+    return;
+  }
+  if (attached) {
+    const info = state.info;
+    const key = farKey(info.perforation.side);
+    if (state.pictureEdge == null) state.pictureEdge = state.offsets[key];
+    if (info.attached) {
+      state.offsets[key] = offsetsFromBox(info.attached, info.perforation)[key];
+    }
+    delete state.offsets.sound_left;
+    delete state.offsets.sound_right;
+  } else {
+    restorePictureEdge();
+    applySoundSuggestion();
   }
   setStatus("");
   paintChrome();
@@ -416,7 +484,7 @@ function commitFields() {
     next.sound_left = state.offsets.sound_left;
     next.sound_right = state.offsets.sound_right;
   }
-  if (state.sound) {
+  if (state.sound && !state.soundAttached) {
     const soundLeft = readOffset(el("offSoundLeft").value);
     const soundRight = readOffset(el("offSoundRight").value);
     if (soundLeft == null || soundRight == null) {
@@ -433,7 +501,7 @@ function commitFields() {
     paintChrome();
     return;
   }
-  if (state.sound && next.sound_right - next.sound_left < 4) {
+  if (state.sound && !state.soundAttached && next.sound_right - next.sound_left < 4) {
     setStatus("De geluidstrack is te smal.", true);
     paintChrome();
     return;
@@ -460,7 +528,7 @@ function nudge(line, stepPx) {
 
 function setMode(mode) {
   if ((mode === "crop" || mode === "sound") && !state.offsets) return;
-  if (mode === "sound" && !state.sound) return;
+  if (mode === "sound" && (!state.sound || state.soundAttached)) return;
   state.mode = mode;
   state.view.zoom = 1;
   state.view.panX = 0;
@@ -504,8 +572,10 @@ function paintChrome() {
   }
   syncFields();
   markSelected();
-  el("viewSound").hidden = !state.sound;
-  el("soundPanel").hidden = !state.sound;
+  el("viewSound").hidden = !state.sound || state.soundAttached;
+  el("soundChoices").hidden = !state.sound;
+  el("soundPanel").hidden = !state.sound || state.soundAttached;
+  el("soundAttachedHint").hidden = !state.sound || !state.soundAttached;
   const ready = Boolean(state.offsets && state.inputDir);
   if (!state.jobRunning) {
     el("process").disabled = !ready;
@@ -543,8 +613,9 @@ function syncFields() {
     : ["Geluid, bovenste lijn", "Geluid, onderste lijn"];
   el("soundLeftLabel").textContent = labels[0];
   el("soundRightLabel").textContent = labels[1];
+  const withTrack = state.sound && state.soundAttached ? " Het geluidspoor zit in dit kader." : "";
   el("cropSize").textContent = offsets
-    ? `Uitsnede ${offsets.right - offsets.left} × ${offsets.bottom - offsets.top} px. Die maat blijft gelijk.`
+    ? `Uitsnede ${offsets.right - offsets.left} × ${offsets.bottom - offsets.top} px. Die maat blijft gelijk.${withTrack}`
     : "Nog geen kader";
   const soundSpan = offsets && offsets.sound_right != null ? offsets.sound_right - offsets.sound_left : 0;
   el("soundSize").textContent = state.sound && offsets && offsets.sound_right != null
@@ -962,7 +1033,7 @@ async function startProcess() {
   setStatus("Bezig met uitsnijden…");
   try {
     const offsets = { ...state.offsets };
-    if (!state.sound) {
+    if (!state.sound || state.soundAttached) {
       delete offsets.sound_left;
       delete offsets.sound_right;
     }
@@ -984,7 +1055,7 @@ async function startProcess() {
 function jobSettings() {
   const side = state.lockedSide || (state.info && state.info.perforation && state.info.perforation.side);
   const offsets = { ...state.offsets };
-  if (!state.sound) {
+  if (!state.sound || state.soundAttached) {
     delete offsets.sound_left;
     delete offsets.sound_right;
   }

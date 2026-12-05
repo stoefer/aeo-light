@@ -148,8 +148,19 @@
 
         <label class="check">
           <input id="soundEnabled" type="checkbox">
-          Geluidstrack mee uitsnijden (enkele perforatie)
+          Optisch geluidspoor meenemen (enkele perforatie)
         </label>
+        <div id="soundChoices" hidden>
+          <label class="check">
+            <input id="soundSeparate" type="radio" name="soundMode" value="separate" checked>
+            Aparte uitsnede in de map geluid
+          </label>
+          <label class="check">
+            <input id="soundAttached" type="radio" name="soundMode" value="attached">
+            Bij het beeld houden
+          </label>
+          <p id="soundAttachedHint" class="hint" hidden>Het beeldkader loopt door tot over het geluidspoor. Er komt geen aparte strook en geen map geluid.</p>
+        </div>
         <div id="soundPanel" hidden>
           <p class="hint">De twee oranje lijnen snijden de optische strook uit, tegenover de perforatie. Hun afstand tot de ankerhoek blijft gelijk. De strook krijgt dezelfde hoogte als het beeld, zodat de stukken later op elkaar aansluiten. Ze komen in de map geluid, klaar voor AEO-Light.</p>
           <div class="offsets">
@@ -180,7 +191,7 @@
           <input id="outputPath" type="text" spellcheck="false" placeholder="/pad/naar/uitsnede" aria-label="Doelmap">
           <button type="button" id="browseOutput">Kies</button>
         </div>
-        <p class="hint">De beelden komen hierin, met dezelfde bestandsnaam. De geluidstroken, als je die aanzet, komen in de submap geluid. De bronmap blijft onaangeroerd.</p>
+        <p class="hint">De beelden komen hierin, met dezelfde bestandsnaam. Een aparte geluidstrook komt in de submap geluid. Houd je het spoor bij het beeld, dan zit het in het frame zelf. De bronmap blijft onaangeroerd.</p>
         <div id="folderCounts" class="count-row">
           <div class="count-card count-in">
             <span>Input</span>

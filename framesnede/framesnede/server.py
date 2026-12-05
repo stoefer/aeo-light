@@ -16,6 +16,7 @@ from .crop import (
     SIDE_NL,
     CropBox,
     CropOffsets,
+    attach_picture_to_soundtrack,
     clamp_box,
     nominal_picture_box,
     separate_picture_from_soundtrack,
@@ -351,6 +352,7 @@ def _inspect(
     perforation = holes[0] if holes else None
     suggestion = None
     soundtrack = None
+    attached_suggestion = None
     if perforation is None:
         message = "Geen lichte perforatie in een donkere rand gevonden."
         anchor_text = None
@@ -374,8 +376,14 @@ def _inspect(
             )
         box = separate_picture_from_soundtrack(picture, soundtrack_box, perforation)
         box = clamp_box(box, width, height)
+        attached = clamp_box(
+            attach_picture_to_soundtrack(box, soundtrack_box, perforation),
+            width,
+            height,
+        )
         suggestion = box.to_dict()
         soundtrack = soundtrack_box.to_dict()
+        attached_suggestion = attached.to_dict()
         found = perforation.to_dict()
         message = f"Perforatie gevonden, {SIDE_NL[perforation.side]}."
         anchor_text = ANCHOR_TEXT[perforation.side]
@@ -393,6 +401,7 @@ def _inspect(
         ),
         "perforation": found,
         "suggestion": suggestion,
+        "attached": attached_suggestion,
         "soundtrack": soundtrack,
         "anchor_text": anchor_text,
         "message": message,

@@ -196,20 +196,44 @@ def _detect_hits(
     gray = _luminance(rgb)
     minimum = rgb.min(axis=2).astype(np.float32)
     sides = SIDES if side == "auto" else (side,)
-    chosen: list[_Hit] = []
-    best_score = -1.0
+    measured: list[_Hit] = []
     for candidate_side in sides:
-        hits = _hits_in_band(gray, minimum, candidate_side, fraction, sensitivity)
+        for hit in _hits_in_band(gray, minimum, candidate_side, fraction, sensitivity):
+            x, y, w, h = measure_edges(gray, hit.x, hit.y, hit.w, hit.h)
+            # De meting kan een vlek oprekken tot het echte gat. Een gat aan
+            # de zijkant dat zo in de bovenstrook valt, valt dan af.
+            if not _matches_perf_shape(w, h, candidate_side):
+                continue
+            measured.append(_Hit(x, y, w, h, candidate_side, hit.score, hit.confidence))
+    if not measured:
+        return []
+    # Een klein licht vlekje in het beeld mag de echte perforatie niet
+    # verslaan, ook niet als het toevallig dicht bij de scanrand zit.
+    largest = max(hit.w if hit.side in ("left", "right") else hit.h for hit in measured)
+    floor = largest * 0.55
+    measured = [
+        hit
+        for hit in measured
+        if (hit.w if hit.side in ("left", "right") else hit.h) >= floor
+    ]
+    if side != "auto":
+        measured.sort(key=lambda hit: hit.score, reverse=True)
+        return measured
+    # Twee gaten op de juiste steek zijn een perforatierij. Eén licht vlekje
+    # in het beeld, hoe hoog zijn score ook, is dat niet.
+    best_rank = -1.0
+    chosen_side = measured[0].side
+    for candidate_side in SIDES:
+        hits = [hit for hit in measured if hit.side == candidate_side]
         if not hits:
             continue
-        if hits[0].score > best_score:
-            best_score = hits[0].score
-            chosen = hits
-    refined: list[_Hit] = []
-    for hit in chosen:
-        x, y, w, h = measure_edges(gray, hit.x, hit.y, hit.w, hit.h)
-        refined.append(_Hit(x, y, w, h, hit.side, hit.score, hit.confidence))
-    return refined
+        rank = max(hit.score for hit in hits) + _pitch_bonus(hits)
+        if rank > best_rank:
+            best_rank = rank
+            chosen_side = candidate_side
+    chosen = [hit for hit in measured if hit.side == chosen_side]
+    chosen.sort(key=lambda hit: hit.score, reverse=True)
+    return chosen
 
 
 def _hits_in_band(
@@ -260,55 +284,63 @@ def _hits_in_band(
             or across_size > 150
             or area > max_area
         )
+        # De lichte filmrand plakt beide gaten soms aan elkaar tot één hoge
+        # vlek. Elk gat daarin blijft een eigen anker; anders centreert het
+        # kader op het enige overgebleven gat en valt het buiten het beeld.
+        pieces: list[tuple[int, int, int, int, int]] = []
         if joined:
-            core = _outer_bright_core(band_gray, x, y, w, h, side)
-            if core is None:
-                continue
-            x, y, w, h = core
-            area = int(mask_u8[y : y + h, x : x + w].sum())
-            aspect = max(w, h) / max(1, min(w, h))
-            if area < min_area or aspect > 2.7:
-                continue
-            fill = area / float(w * h)
-        if fill < 0.62:
-            continue
-        outer_dist, inner_gap = _edge_distances(x, y, w, h, bw, bh, side)
-        if inner_gap < 2:
-            continue
-        if not _border_is_dark(gray, bx + x, by + y, w, h, side, border_limit):
-            continue
-        peak = float(band_gray[y : y + h, x : x + w].mean())
-        contrast = (peak - background) / 255.0
-        if contrast < 0.28:
-            continue
-        if side in ("left", "right"):
-            center = (by + y + h / 2.0) / height
+            for cx, cy, cw, ch in _outer_bright_cores(band_gray, x, y, w, h, side):
+                piece_area = int(mask_u8[cy : cy + ch, cx : cx + cw].sum())
+                piece_aspect = max(cw, ch) / max(1, min(cw, ch))
+                if piece_area < min_area or piece_aspect > 2.7:
+                    continue
+                pieces.append((cx, cy, cw, ch, piece_area))
         else:
-            center = (bx + x + w / 2.0) / width
-        center_score = 1.0 - min(abs(center - 0.5) * 2.0, 1.0)
-        outer_score = 1.0 - min(outer_dist / max(1, thickness), 1.0)
-        aspect_score = max(0.0, 1.0 - abs(aspect - _TARGET_ASPECT) / 0.95)
-        score = (
-            0.10 * aspect_score
-            + 0.10 * fill
-            + 0.08 * min(area / 2500.0, 1.0)
-            + 0.36 * center_score
-            + 0.36 * outer_score
-        )
-        confidence = float(np.clip(0.6 * contrast + 0.25 * fill + 0.15 * aspect_score, 0, 1))
-        raw.append(
-            {
-                "x": bx + x,
-                "y": by + y,
-                "w": w,
-                "h": h,
-                "area": area,
-                "score": score,
-                "confidence": confidence,
-                "center_score": center_score,
-                "length": length,
-            }
-        )
+            pieces.append((x, y, w, h, area))
+        for px, py, pw, ph, piece_area in pieces:
+            fill = piece_area / float(pw * ph)
+            if fill < 0.62:
+                continue
+            if not _matches_perf_shape(pw, ph, side):
+                continue
+            outer_dist, inner_gap = _edge_distances(px, py, pw, ph, bw, bh, side)
+            if inner_gap < 2:
+                continue
+            if not _border_is_dark(gray, bx + px, by + py, pw, ph, side, border_limit):
+                continue
+            peak = float(band_gray[py : py + ph, px : px + pw].mean())
+            contrast = (peak - background) / 255.0
+            if contrast < 0.28:
+                continue
+            aspect = max(pw, ph) / max(1, min(pw, ph))
+            if side in ("left", "right"):
+                center = (by + py + ph / 2.0) / height
+            else:
+                center = (bx + px + pw / 2.0) / width
+            center_score = 1.0 - min(abs(center - 0.5) * 2.0, 1.0)
+            outer_score = 1.0 - min(outer_dist / max(1, thickness), 1.0)
+            aspect_score = max(0.0, 1.0 - abs(aspect - _TARGET_ASPECT) / 0.95)
+            score = (
+                0.10 * aspect_score
+                + 0.10 * fill
+                + 0.08 * min(piece_area / 2500.0, 1.0)
+                + 0.36 * center_score
+                + 0.36 * outer_score
+            )
+            confidence = float(np.clip(0.6 * contrast + 0.25 * fill + 0.15 * aspect_score, 0, 1))
+            raw.append(
+                {
+                    "x": bx + px,
+                    "y": by + py,
+                    "w": pw,
+                    "h": ph,
+                    "area": piece_area,
+                    "score": score,
+                    "confidence": confidence,
+                    "center_score": center_score,
+                    "length": length,
+                }
+            )
     if not raw:
         return []
     largest = max(item["area"] for item in raw)
@@ -354,10 +386,30 @@ def _outer_bright_core(
     h: int,
     side: str,
 ) -> tuple[int, int, int, int] | None:
-    """Het heldere gat aan de buitenkant, los van het filmbeeld waar het aan vastzit."""
+    """Het grootste heldere gat aan de buitenkant, los van het filmbeeld."""
+
+    cores = _outer_bright_cores(band_gray, x, y, w, h, side)
+    if not cores:
+        return None
+    return max(cores, key=lambda box: box[2] * box[3])
+
+
+def _outer_bright_cores(
+    band_gray: np.ndarray,
+    x: int,
+    y: int,
+    w: int,
+    h: int,
+    side: str,
+) -> list[tuple[int, int, int, int]]:
+    """Alle perforatiegaten in een vlek die aan de filmrand vastzit.
+
+    Eén gat dat aan het beeld kleeft blijft één kern. Twee gaten die via de
+    lichte buitenrand één component vormen, blijven allebei staan.
+    """
 
     if w < 8 or h < 8:
-        return None
+        return []
     roi = band_gray[y : y + h, x : x + w]
     across = side in ("left", "right")
     # Een hoog percentiel, geen gemiddelde. Het gat is soms maar een klein
@@ -367,11 +419,11 @@ def _outer_bright_core(
         profile = profile[::-1]
     peak = float(profile.max())
     if peak < 150.0:
-        return None
+        return []
     level = max(peak * 0.62, 160.0)
     span = _first_hot_run(profile >= level)
     if span is None:
-        return None
+        return []
     start, end = span
     length = end - start + 1
     if across:
@@ -388,19 +440,69 @@ def _outer_bright_core(
             ny, nh = y + h - (end + 1), length
         nx, nw = x, w
         along = np.percentile(band_gray[ny : ny + nh, nx : nx + nw], 80, axis=0)
-    trimmed = _longest_hot_run(along >= level)
-    if trimmed is None:
-        return None
-    a, b = trimmed
-    if across:
-        ny, nh = ny + a, b - a + 1
+    cores: list[tuple[int, int, int, int]] = []
+    for a, b in _hot_runs(along >= level):
+        if across:
+            cy, ch = ny + a, b - a + 1
+            cx, cw = nx, nw
+        else:
+            cx, cw = nx + a, b - a + 1
+            cy, ch = ny, nh
+        if cw < 8 or ch < 8:
+            continue
+        along_len = ch if across else cw
+        across_len = cw if across else ch
+        # Een randletter is kort, de doorlopende filmrand is veel langer dan
+        # een gat. Alleen een stuk met de maat van een perforatie blijft.
+        if along_len < across_len * 0.45 or along_len > across_len * 2.5:
+            continue
+        # De hoge drempel snijdt de zachte rand van het gat af. Zonder die rand
+        # valt de donkere-randtest in het gat zelf.
+        cores.append(_include_outer_shoulder(band_gray, cx, cy, cw, ch, side))
+    return cores
+
+
+# Beeldhoogte gedeeld door de perforatiehoogte, zelfde 16mm-maten als het kader.
+_PITCH_PER_HOLE = 7.490 / 1.270
+
+
+def _pitch_bonus(hits: list[_Hit]) -> float:
+    """Extra gewicht als twee gaten één filmbeeld uit elkaar liggen."""
+
+    if len(hits) < 2:
+        return 0.0
+    vertical = hits[0].side in ("left", "right")
+    ordered = sorted(hits, key=lambda hit: hit.y if vertical else hit.x)
+    for upper, lower in zip(ordered, ordered[1:]):
+        if vertical:
+            along = (upper.h + lower.h) / 2.0
+            pitch = (lower.y + lower.h / 2.0) - (upper.y + upper.h / 2.0)
+        else:
+            along = (upper.w + lower.w) / 2.0
+            pitch = (lower.x + lower.w / 2.0) - (upper.x + upper.w / 2.0)
+        if along <= 0 or pitch <= 0:
+            continue
+        expected = along * _PITCH_PER_HOLE
+        if abs(pitch - expected) / expected <= 0.35:
+            return 0.25
+    return 0.0
+
+
+def _matches_perf_shape(w: int, h: int, side: str) -> bool:
+    """Een 16mm-gat is breder dwars op de film dan erlangs.
+
+    Zo wordt een gat aan de linkerrand niet aangezien voor een perforatie
+    aan de boven- of onderrand, alleen omdat het in die zoekstrook valt.
+    """
+
+    if side in ("left", "right"):
+        across, along = w, h
     else:
-        nx, nw = nx + a, b - a + 1
-    if nw < 8 or nh < 8:
-        return None
-    # De hoge drempel snijdt de zachte rand van het gat af. Zonder die rand
-    # valt de donkere-randtest in het gat zelf.
-    return _include_outer_shoulder(band_gray, nx, ny, nw, nh, side)
+        across, along = h, w
+    if along < 8 or across < 8:
+        return False
+    ratio = across / float(along)
+    return 0.85 <= ratio <= 2.6
 
 
 def _include_outer_shoulder(
@@ -463,9 +565,8 @@ def _first_hot_run(hot: np.ndarray) -> tuple[int, int] | None:
     return start, end
 
 
-def _longest_hot_run(hot: np.ndarray) -> tuple[int, int] | None:
-    best: tuple[int, int] | None = None
-    best_length = 0
+def _hot_runs(hot: np.ndarray, minimum: int = 8) -> list[tuple[int, int]]:
+    runs: list[tuple[int, int]] = []
     index = 0
     total = len(hot)
     while index < total:
@@ -475,14 +576,10 @@ def _longest_hot_run(hot: np.ndarray) -> tuple[int, int] | None:
         end = index
         while end + 1 < total and hot[end + 1]:
             end += 1
-        length = end - index + 1
-        if length > best_length:
-            best_length = length
-            best = (index, end)
+        if end - index + 1 >= minimum:
+            runs.append((index, end))
         index = end + 1
-    if best is None or best_length < 8:
-        return None
-    return best
+    return runs
 
 
 def _edge_distances(
@@ -523,67 +620,152 @@ def _border_is_dark(
             return None
         return float(np.percentile(gray[y0:y1, x0:x1], 30))
 
-    def rebate(near: float | None, far: float | None) -> float | None:
-        # De zachte gloed van het gat zelf telt niet als rand. Een stukje
-        # verderop ligt de echte filmrand; de donkerste van de twee telt.
-        samples = [sample for sample in (near, far) if sample is not None]
-        if not samples:
+    def darkest(boxes: list[tuple[int, int, int, int]]) -> float | None:
+        # Drie vakjes van het gat af. Een randletter of de gloed van het gat
+        # bedekt de eerste, de donkere filmrand ligt vaak een vakje verder.
+        levels = [level for box in boxes if (level := dark_level(*box)) is not None]
+        if not levels:
             return None
-        return min(samples)
+        return min(levels)
 
     # Alleen de helft aan de buitenkant. De binnenhelft raakt het filmbeeld
     # zodra het gat op de beeldlijn zit, en dat beeld is niet de zwarte rand.
+    # Een gat dat tegen de scanrand valt heeft aan die kant geen filmrand.
     if side == "left":
-        above = rebate(
-            dark_level(x, y - pad, x + w // 2, y),
-            dark_level(x, y - 2 * pad, x + w // 2, y - pad),
+        above = (
+            None
+            if y <= pad
+            else darkest(
+                [
+                    (x, y - pad, x + w // 2, y),
+                    (x, y - 2 * pad, x + w // 2, y - pad),
+                    (x, y - 3 * pad, x + w // 2, y - 2 * pad),
+                ]
+            )
         )
-        below = rebate(
-            dark_level(x, y + h, x + w // 2, y + h + pad),
-            dark_level(x, y + h + pad, x + w // 2, y + h + 2 * pad),
+        below = (
+            None
+            if y + h >= height - pad
+            else darkest(
+                [
+                    (x, y + h, x + w // 2, y + h + pad),
+                    (x, y + h + pad, x + w // 2, y + h + 2 * pad),
+                    (x, y + h + 2 * pad, x + w // 2, y + h + 3 * pad),
+                ]
+            )
         )
-        outer = rebate(
-            dark_level(x - pad, y, x, y + h),
-            dark_level(x - 2 * pad, y, x - pad, y + h),
+        outer = (
+            None
+            if x <= pad
+            else darkest(
+                [
+                    (x - pad, y, x, y + h),
+                    (x - 2 * pad, y, x - pad, y + h),
+                    (x - 3 * pad, y, x - 2 * pad, y + h),
+                ]
+            )
         )
     elif side == "right":
-        above = rebate(
-            dark_level(x + w // 2, y - pad, x + w, y),
-            dark_level(x + w // 2, y - 2 * pad, x + w, y - pad),
+        above = (
+            None
+            if y <= pad
+            else darkest(
+                [
+                    (x + w // 2, y - pad, x + w, y),
+                    (x + w // 2, y - 2 * pad, x + w, y - pad),
+                    (x + w // 2, y - 3 * pad, x + w, y - 2 * pad),
+                ]
+            )
         )
-        below = rebate(
-            dark_level(x + w // 2, y + h, x + w, y + h + pad),
-            dark_level(x + w // 2, y + h + pad, x + w, y + h + 2 * pad),
+        below = (
+            None
+            if y + h >= height - pad
+            else darkest(
+                [
+                    (x + w // 2, y + h, x + w, y + h + pad),
+                    (x + w // 2, y + h + pad, x + w, y + h + 2 * pad),
+                    (x + w // 2, y + h + 2 * pad, x + w, y + h + 3 * pad),
+                ]
+            )
         )
-        outer = rebate(
-            dark_level(x + w, y, x + w + pad, y + h),
-            dark_level(x + w + pad, y, x + w + 2 * pad, y + h),
+        outer = (
+            None
+            if x + w >= width - pad
+            else darkest(
+                [
+                    (x + w, y, x + w + pad, y + h),
+                    (x + w + pad, y, x + w + 2 * pad, y + h),
+                    (x + w + 2 * pad, y, x + w + 3 * pad, y + h),
+                ]
+            )
         )
     elif side == "top":
-        left = rebate(
-            dark_level(x - pad, y, x, y + h // 2),
-            dark_level(x - 2 * pad, y, x - pad, y + h // 2),
+        left = (
+            None
+            if x <= pad
+            else darkest(
+                [
+                    (x - pad, y, x, y + h // 2),
+                    (x - 2 * pad, y, x - pad, y + h // 2),
+                    (x - 3 * pad, y, x - 2 * pad, y + h // 2),
+                ]
+            )
         )
-        right = rebate(
-            dark_level(x + w, y, x + w + pad, y + h // 2),
-            dark_level(x + w + pad, y, x + w + 2 * pad, y + h // 2),
+        right = (
+            None
+            if x + w >= width - pad
+            else darkest(
+                [
+                    (x + w, y, x + w + pad, y + h // 2),
+                    (x + w + pad, y, x + w + 2 * pad, y + h // 2),
+                    (x + w + 2 * pad, y, x + w + 3 * pad, y + h // 2),
+                ]
+            )
         )
-        outer = rebate(
-            dark_level(x, y - pad, x + w, y),
-            dark_level(x, y - 2 * pad, x + w, y - pad),
+        outer = (
+            None
+            if y <= pad
+            else darkest(
+                [
+                    (x, y - pad, x + w, y),
+                    (x, y - 2 * pad, x + w, y - pad),
+                    (x, y - 3 * pad, x + w, y - 2 * pad),
+                ]
+            )
         )
     else:
-        left = rebate(
-            dark_level(x - pad, y + h // 2, x, y + h),
-            dark_level(x - 2 * pad, y + h // 2, x - pad, y + h),
+        left = (
+            None
+            if x <= pad
+            else darkest(
+                [
+                    (x - pad, y + h // 2, x, y + h),
+                    (x - 2 * pad, y + h // 2, x - pad, y + h),
+                    (x - 3 * pad, y + h // 2, x - 2 * pad, y + h),
+                ]
+            )
         )
-        right = rebate(
-            dark_level(x + w, y + h // 2, x + w + pad, y + h),
-            dark_level(x + w + pad, y + h // 2, x + w + 2 * pad, y + h),
+        right = (
+            None
+            if x + w >= width - pad
+            else darkest(
+                [
+                    (x + w, y + h // 2, x + w + pad, y + h),
+                    (x + w + pad, y + h // 2, x + w + 2 * pad, y + h),
+                    (x + w + 2 * pad, y + h // 2, x + w + 3 * pad, y + h),
+                ]
+            )
         )
-        outer = rebate(
-            dark_level(x, y + h, x + w, y + h + pad),
-            dark_level(x, y + h + pad, x + w, y + h + 2 * pad),
+        outer = (
+            None
+            if y + h >= height - pad
+            else darkest(
+                [
+                    (x, y + h, x + w, y + h + pad),
+                    (x, y + h + pad, x + w, y + h + 2 * pad),
+                    (x, y + h + 2 * pad, x + w, y + h + 3 * pad),
+                ]
+            )
         )
     if side in ("left", "right"):
         samples = (above, below, outer)

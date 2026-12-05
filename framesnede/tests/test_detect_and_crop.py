@@ -12,6 +12,7 @@ from framesnede.batch import process_folder, scan_folder
 from framesnede.crop import (
     CropBox,
     CropOffsets,
+    attach_picture_to_soundtrack,
     contain_in_perforations,
     nominal_picture_box,
     offsets_from_box,
@@ -97,6 +98,42 @@ def test_a_hole_joined_to_the_bright_picture_is_still_found():
     assert abs(hole.y - 470) <= 8
     assert 100 <= hole.w <= 140
     assert 70 <= hole.h <= 100
+
+
+def test_two_holes_on_a_bright_edge_stay_in_frame():
+    image = np.full((768, 1024, 3), 16, dtype=np.uint8)
+    image[:, 30:48] = 150
+    image[12:96, 40:168] = 248
+    image[500:584, 40:168] = 248
+    image[100:124, 44:100] = 190
+    image[680:760, 500:555] = 210
+    image[:, 900:1000] = (220, 180, 40)
+    found = find_perforations(image)
+    assert found, "beide perforaties moeten gevonden worden"
+    assert found[0].side == "left"
+    assert len(found) >= 2
+    box = nominal_picture_box(found[0], found)
+    assert 0 <= box.top < box.bottom <= image.shape[0]
+    assert box.left > max(hole.x for hole in found)
+    resolved, problem = resolve_crop(
+        found[0], offsets_from_box(found[0], box), image.shape[1], image.shape[0]
+    )
+    assert problem is None
+    assert resolved.top >= 0
+
+
+def test_attached_picture_includes_the_soundtrack():
+    image, _ = make_scan(soundtrack=True)
+    found = find_perforations(image, side="left")
+    assert found
+    picture = nominal_picture_box(found[0], found)
+    track = suggest_soundtrack_box(image, found[0])
+    attached = attach_picture_to_soundtrack(picture, track, found[0])
+    assert attached.left == picture.left
+    assert attached.top == picture.top
+    assert attached.bottom == picture.bottom
+    assert attached.right == max(picture.right, track.right)
+    assert attached.right > picture.right
 
 
 def test_a_soft_hole_on_a_dark_frame_is_not_rejected():

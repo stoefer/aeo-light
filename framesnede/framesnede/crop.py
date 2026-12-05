@@ -432,6 +432,23 @@ def suggest_soundtrack_box(rgb: np.ndarray, perf: Perforation) -> CropBox:
     return CropBox(nominal.left, top, nominal.right, bottom)
 
 
+def attach_picture_to_soundtrack(
+    picture: CropBox, track: CropBox, perf: Perforation
+) -> CropBox:
+    """Laat het beeld doorlopen tot de buitenkant van het optische spoor.
+
+    Er is dan één uitsnede, zonder aparte geluidsstrook.
+    """
+
+    if soundtrack_is_vertical(perf.side):
+        if perf.side == "left":
+            return CropBox(picture.left, picture.top, max(picture.right, track.right), picture.bottom)
+        return CropBox(min(picture.left, track.left), picture.top, picture.right, picture.bottom)
+    if perf.side == "top":
+        return CropBox(picture.left, picture.top, picture.right, max(picture.bottom, track.bottom))
+    return CropBox(picture.left, min(picture.top, track.top), picture.right, picture.bottom)
+
+
 def separate_picture_from_soundtrack(
     picture: CropBox, track: CropBox, perf: Perforation
 ) -> CropBox:

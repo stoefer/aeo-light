@@ -95,6 +95,20 @@ def test_lines_stay_locked_while_browsing_and_the_folder_is_cut(tmp_path: Path):
             with_sound = page.evaluate("() => window.__framesnede.state()")
             assert with_sound["sound"] is True
             assert with_sound["offsets"]["sound_right"] > with_sound["offsets"]["sound_left"]
+            page.locator("#soundAttached").check()
+            page.locator("#overlay line[data-line='sound_left']").wait_for(state="detached")
+            page.locator("#soundAttachedHint").wait_for(state="visible")
+            kept = page.evaluate("() => window.__framesnede.state()")
+            assert kept["soundAttached"] is True
+            assert "sound_left" not in kept["offsets"]
+            assert kept["offsets"]["right"] >= with_sound["offsets"]["sound_right"]
+            page.locator("#soundSeparate").check()
+            page.locator("#overlay line[data-line='sound_left']").wait_for(state="attached")
+            restored = page.evaluate("() => window.__framesnede.state()")
+            assert restored["soundAttached"] is False
+            assert restored["offsets"]["right"] == with_sound["offsets"]["right"]
+            assert restored["offsets"]["sound_left"] == with_sound["offsets"]["sound_left"]
+            assert restored["offsets"]["sound_right"] == with_sound["offsets"]["sound_right"]
             page.get_by_role("button", name="Volgende").click()
             page.wait_for_function("() => window.__framesnede.state().index === 2")
             later = page.evaluate("() => window.__framesnede.state()")
