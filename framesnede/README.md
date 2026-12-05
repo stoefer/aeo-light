@@ -35,7 +35,9 @@ De app opent in de browser en draait alleen op deze computer.
 3. De vier lijnen staan bij twee perforaties al op het filmbeeld ertussen. Sleep ze bij, of typ de afstand tot de ankerhoek rechtstreeks in het veld.
 4. Blader een paar frames verder. De lijnen moeten met de perforatie mee bewegen en hetzelfde beelddeel raken.
 5. Bij film met perforatie aan één kant: vink *Geluidstrack mee uitsnijden* aan en zet de twee oranje lijnen om de optische strook. Die strook zit tegenover de perforatie.
-6. Kies een andere doelmap en verwerk de hele map.
+6. *Gevoeligheid zwarte rand* staat op 50. Hoger laat een lichtere rand nog als zwart tellen, lager eist een donkerdere rand. *Standaardwaarden* zet de gevoeligheid terug op 50 en de zoekzone op 36%.
+7. *Toon foute frames* loopt de map na met dezelfde regels als de verwerking, zonder beelden weg te schrijven. De foute frames staan in een tekstlijst. Een volgende scan houdt de vorige lijst eronder, zodat je de nieuwe waarde met de vorige of met de standaardwaarden kunt vergelijken.
+8. Kies een andere doelmap en verwerk de hele map.
 
 De bronbestanden blijven staan. In de doelmap komt per frame een uitgesneden beeld met dezelfde bestandsnaam, plus `framesnede-rapport.json`. Staat de geluidstrack aan, dan komt in de submap `geluid` per frame één strook, met dezelfde bestandsnaam en dezelfde hoogte als het beeld. Een frame zonder bruikbare perforatie, of met een andere afmeting dan het referentieframe, wordt overgeslagen en staat in dat rapport. Beeld en geluid van dat frame worden dan allebei niet weggeschreven. Een gat dat aan het heldere filmbeeld vastzit, blijft bruikbaar: alleen het heldere gat zelf is het anker. Een oranje randletter naast het gat verbergt de perforatie niet. Een gat dat in een hoge heldere vlek vastzit, blijft ook de perforatie.
 

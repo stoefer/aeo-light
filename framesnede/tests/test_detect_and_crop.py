@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from framesnede.batch import process_folder
+from framesnede.batch import process_folder, scan_folder
 from framesnede.crop import (
     CropBox,
     CropOffsets,
@@ -18,7 +18,7 @@ from framesnede.crop import (
     separate_picture_from_soundtrack,
     suggest_soundtrack_box,
 )
-from framesnede.detect import find_perforation, find_perforations
+from framesnede.detect import dark_limits, find_perforation, find_perforations
 from framesnede.images import list_frames
 from framesnede.synthetic import DEMO_SHIFTS, make_scan, perforation_from_truth
 
@@ -186,6 +186,40 @@ def test_noise_keeps_the_same_crop():
     # mag hoogstens een paar pixels schuiven.
     assert abs(crops[1].shape[1] - crops[0].shape[1]) <= 4
     assert abs(crops[1].shape[0] - crops[0].shape[0]) <= 4
+
+
+def test_sensitivity_moves_the_black_edge_limit():
+    assert dark_limits(50) == (58.0, 78.0)
+
+    light, truth = make_scan(border=90)
+    assert find_perforation(light, side="left") is None
+    found = find_perforation(light, side="left", sensitivity=100)
+    assert found is not None
+    assert abs(found.x - truth["perf"][0]) <= 4
+    assert abs(found.y - truth["perf"][1]) <= 4
+
+    strict, _ = make_scan(border=40)
+    assert find_perforation(strict, side="left") is not None
+    assert find_perforation(strict, side="left", sensitivity=0) is None
+
+
+def test_scan_lists_a_frame_without_a_hole_and_writes_nothing(tmp_path: Path):
+    source = tmp_path / "scans"
+    source.mkdir()
+    good, _ = make_scan()
+    empty, _ = make_scan(hole=None)
+    Image.fromarray(good, mode="RGB").save(source / "goed.png")
+    Image.fromarray(empty, mode="RGB").save(source / "leeg.png")
+    found = find_perforation(good, side="left")
+    assert found is not None
+    box = nominal_picture_box(found)
+    offsets = offsets_from_box(found, box)
+    result = scan_folder(source, offsets, side="left")
+    assert result.failed == 1
+    assert result.succeeded == 1
+    assert result.failures[0].name == "leeg.png"
+    assert not (source / "framesnede-rapport.json").exists()
+    assert sorted(path.name for path in source.iterdir()) == ["goed.png", "leeg.png"]
 
 
 def test_no_hole_or_gray_border_is_rejected():

@@ -15,6 +15,8 @@ import numpy as np
 SIDES = ("left", "right", "top", "bottom")
 MAX_EDGE = 1600
 _TARGET_ASPECT = 1.829 / 1.270
+DEFAULT_SENSITIVITY = 50
+DEFAULT_BAND = 0.36
 
 
 @dataclass(frozen=True)
@@ -54,21 +56,37 @@ class _Hit:
     confidence: float
 
 
+def dark_limits(sensitivity: float) -> tuple[float, float]:
+    """Hoe helder de rand nog mag zijn om als zwart te tellen.
+
+    De beginwaarde 50 houdt de huidige grenzen: 58 voor de zoekzone en 78
+    rond het gat. Lager eist een donkerdere rand, hoger laat een lichtere
+    rand nog toe.
+    """
+
+    shift = float(np.clip(sensitivity, 0, 100)) - DEFAULT_SENSITIVITY
+    return 58.0 + shift * 0.8, 78.0 + shift * 0.8
+
+
 def find_perforation(
     rgb: np.ndarray,
     side: str = "auto",
-    band_fraction: float = 0.36,
+    band_fraction: float = DEFAULT_BAND,
+    sensitivity: float = DEFAULT_SENSITIVITY,
 ) -> Perforation | None:
     """Geef de perforatie terug die als anker dient, of None."""
 
-    holes = find_perforations(rgb, side=side, band_fraction=band_fraction)
+    holes = find_perforations(
+        rgb, side=side, band_fraction=band_fraction, sensitivity=sensitivity
+    )
     return holes[0] if holes else None
 
 
 def find_perforations(
     rgb: np.ndarray,
     side: str = "auto",
-    band_fraction: float = 0.36,
+    band_fraction: float = DEFAULT_BAND,
+    sensitivity: float = DEFAULT_SENSITIVITY,
 ) -> list[Perforation]:
     """Alle gaten aan de gekozen kant.
 
@@ -81,6 +99,7 @@ def find_perforations(
     if side not in ("auto",) + SIDES:
         raise ValueError(f"Onbekende kant: {side}")
     fraction = float(np.clip(band_fraction, 0.08, 0.5))
+    sensitivity = float(np.clip(sensitivity, 0, 100))
 
     work = image
     reduced_w, reduced_h = width, height
@@ -90,7 +109,7 @@ def find_perforations(
         reduced_h = max(1, int(round(height * factor)))
         work = cv2.resize(image, (reduced_w, reduced_h), interpolation=cv2.INTER_AREA)
 
-    found = _detect_hits(work, side, fraction)
+    found = _detect_hits(work, side, fraction, sensitivity)
     if not found:
         return []
     gray = _luminance(image) if (reduced_w, reduced_h) != (width, height) else None
@@ -171,14 +190,16 @@ def measure_edges(
     return nx, ny, nw, nh
 
 
-def _detect_hits(rgb: np.ndarray, side: str, fraction: float) -> list[_Hit]:
+def _detect_hits(
+    rgb: np.ndarray, side: str, fraction: float, sensitivity: float
+) -> list[_Hit]:
     gray = _luminance(rgb)
     minimum = rgb.min(axis=2).astype(np.float32)
     sides = SIDES if side == "auto" else (side,)
     chosen: list[_Hit] = []
     best_score = -1.0
     for candidate_side in sides:
-        hits = _hits_in_band(gray, minimum, candidate_side, fraction)
+        hits = _hits_in_band(gray, minimum, candidate_side, fraction, sensitivity)
         if not hits:
             continue
         if hits[0].score > best_score:
@@ -196,6 +217,7 @@ def _hits_in_band(
     minimum: np.ndarray,
     side: str,
     fraction: float,
+    sensitivity: float = DEFAULT_SENSITIVITY,
 ) -> list[_Hit]:
     height, width = gray.shape[:2]
     bx, by, bw, bh = _band_rect(width, height, side, fraction)
@@ -204,7 +226,8 @@ def _hits_in_band(
     if band_gray.size == 0:
         return []
     background = float(np.percentile(band_gray, 20))
-    if background > 58:
+    band_limit, border_limit = dark_limits(sensitivity)
+    if background > band_limit:
         return []
 
     threshold = float(np.clip(background + 70.0, 96.0, 210.0))
@@ -252,7 +275,7 @@ def _hits_in_band(
         outer_dist, inner_gap = _edge_distances(x, y, w, h, bw, bh, side)
         if inner_gap < 2:
             continue
-        if not _border_is_dark(gray, bx + x, by + y, w, h, side):
+        if not _border_is_dark(gray, bx + x, by + y, w, h, side, border_limit):
             continue
         peak = float(band_gray[y : y + h, x : x + w].mean())
         contrast = (peak - background) / 255.0
@@ -475,7 +498,13 @@ def _edge_distances(
 
 
 def _border_is_dark(
-    gray: np.ndarray, x: int, y: int, w: int, h: int, side: str
+    gray: np.ndarray,
+    x: int,
+    y: int,
+    w: int,
+    h: int,
+    side: str,
+    limit: float = 78.0,
 ) -> bool:
     """De drie zijden in de zwarte rand moeten donker zijn.
 
@@ -519,7 +548,7 @@ def _border_is_dark(
     present = [sample for sample in samples if sample is not None]
     if len(present) < 2:
         return False
-    return all(sample < 78.0 for sample in present)
+    return all(sample < limit for sample in present)
 
 
 def _bright_run(

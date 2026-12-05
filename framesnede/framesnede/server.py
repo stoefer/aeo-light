@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from .batch import process_folder
+from .batch import process_folder, scan_folder
 from .crop import (
     ANCHOR_TEXT,
     SIDE_NL,
@@ -21,7 +21,7 @@ from .crop import (
     separate_picture_from_soundtrack,
     suggest_soundtrack_box,
 )
-from .detect import SIDES, find_perforations
+from .detect import DEFAULT_BAND, DEFAULT_SENSITIVITY, SIDES, find_perforations
 from .images import entry_kind, list_frames, load_frame, to_rgb8
 from .picker import pick_folder, windows_drives
 from .synthetic import write_demo
@@ -45,6 +45,9 @@ def _idle_job() -> dict:
         "output_dir": None,
         "geluid_dir": None,
         "failures": [],
+        "kind": None,
+        "sensitivity": None,
+        "band_fraction": None,
     }
 
 
@@ -106,13 +109,15 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/frame":
                 index = int(query.get("index", ["0"])[0])
                 side = query.get("side", ["auto"])[0]
-                band = float(query.get("band", ["0.36"])[0])
-                self._send_json(200, _frame(index, side, band))
+                band = float(query.get("band", [str(DEFAULT_BAND)])[0])
+                sensitivity = float(query.get("sensitivity", [str(DEFAULT_SENSITIVITY)])[0])
+                self._send_json(200, _frame(index, side, band, sensitivity))
             elif path.startswith("/api/preview/"):
                 index = int(path.removeprefix("/api/preview/").removesuffix(".jpg"))
                 side = query.get("side", ["auto"])[0]
-                band = float(query.get("band", ["0.36"])[0])
-                self._send_bytes(200, _preview(index, side, band), "image/jpeg")
+                band = float(query.get("band", [str(DEFAULT_BAND)])[0])
+                sensitivity = float(query.get("sensitivity", [str(DEFAULT_SENSITIVITY)])[0])
+                self._send_bytes(200, _preview(index, side, band, sensitivity), "image/jpeg")
             elif path == "/api/job":
                 with STATE.lock:
                     payload = dict(STATE.job)
@@ -136,6 +141,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(200, _open_folder(str(folder)))
             elif parsed.path == "/api/process":
                 self._send_json(200, _start_job(payload))
+            elif parsed.path == "/api/scan":
+                self._send_json(200, _start_scan(payload))
             elif parsed.path == "/api/cancel":
                 STATE.cancel.set()
                 self._send_json(200, {"ok": True})
@@ -287,25 +294,26 @@ def _open_folder(raw: str) -> dict:
     }
 
 
-def _frame(index: int, side: str, band: float) -> dict:
-    record = _record(index, side, band)
+def _frame(index: int, side: str, band: float, sensitivity: float) -> dict:
+    record = _record(index, side, band, sensitivity)
     return {key: value for key, value in record.items() if key != "preview_bytes"}
 
 
-def _preview(index: int, side: str, band: float) -> bytes:
-    return _record(index, side, band)["preview_bytes"]
+def _preview(index: int, side: str, band: float, sensitivity: float) -> bytes:
+    return _record(index, side, band, sensitivity)["preview_bytes"]
 
 
-def _record(index: int, side: str, band: float) -> dict:
+def _record(index: int, side: str, band: float, sensitivity: float) -> dict:
     if side not in ("auto",) + SIDES:
         raise ValueError("Onbekende kant.")
     band = float(min(0.5, max(0.08, band)))
+    sensitivity = float(min(100.0, max(0.0, sensitivity)))
     path, token = _frame_path(index)
-    key = (token, index, side, round(band, 3), path.stat().st_mtime_ns)
+    key = (token, index, side, round(band, 3), round(sensitivity), path.stat().st_mtime_ns)
     with STATE.lock:
         cached = STATE.cache.get(key)
     if cached is None:
-        cached = _inspect(path, side, band, token, index)
+        cached = _inspect(path, side, band, sensitivity, token, index)
         with STATE.lock:
             if len(STATE.cache) > 32:
                 STATE.cache.clear()
@@ -313,12 +321,16 @@ def _record(index: int, side: str, band: float) -> dict:
     return cached
 
 
-def _inspect(path: Path, side: str, band: float, token: int, index: int) -> dict:
+def _inspect(
+    path: Path, side: str, band: float, sensitivity: float, token: int, index: int
+) -> dict:
     image = load_frame(path)
     width, height = image.size
     preview_bytes, preview_width, preview_height = _jpeg_preview(image)
     rgb = to_rgb8(image)
-    holes = find_perforations(rgb, side=side, band_fraction=band)
+    holes = find_perforations(
+        rgb, side=side, band_fraction=band, sensitivity=sensitivity
+    )
     perforation = holes[0] if holes else None
     suggestion = None
     soundtrack = None
@@ -352,7 +364,10 @@ def _inspect(path: Path, side: str, band: float, token: int, index: int) -> dict
         "height": height,
         "preview_width": preview_width,
         "preview_height": preview_height,
-        "preview_url": f"/api/preview/{index}.jpg?s={token}&side={side}&band={band}",
+        "preview_url": (
+            f"/api/preview/{index}.jpg?s={token}&side={side}&band={band}"
+            f"&sensitivity={sensitivity}"
+        ),
         "perforation": found,
         "suggestion": suggestion,
         "soundtrack": soundtrack,
@@ -410,7 +425,8 @@ def _start_job(payload: dict) -> dict:
         raise ValueError("Zet beide lijnen van de geluidstrack.")
     if offsets.has_soundtrack and offsets.sound_right - offsets.sound_left < 4:
         raise ValueError("De geluidstrack is te smal.")
-    band = float(payload.get("band", 0.36))
+    band = float(payload.get("band", DEFAULT_BAND))
+    sensitivity = float(payload.get("sensitivity", DEFAULT_SENSITIVITY))
     size = payload.get("reference_size") or {}
     reference = None
     if size:
@@ -419,7 +435,10 @@ def _start_job(payload: dict) -> dict:
     with STATE.lock:
         STATE.job = _idle_job()
         STATE.job["running"] = True
+        STATE.job["kind"] = "process"
         STATE.job["output_dir"] = str(output_dir)
+        STATE.job["sensitivity"] = sensitivity
+        STATE.job["band_fraction"] = band
 
     def on_progress(current: int, total: int, name: str) -> None:
         with STATE.lock:
@@ -448,6 +467,7 @@ def _start_job(payload: dict) -> dict:
                 offsets,
                 side=side,
                 band_fraction=band,
+                sensitivity=sensitivity,
                 reference_size=reference,
                 on_progress=on_progress,
                 on_result=on_result,
@@ -463,6 +483,90 @@ def _start_job(payload: dict) -> dict:
                 STATE.job["report_path"] = outcome.report_path
                 STATE.job["output_dir"] = outcome.output_dir
                 STATE.job["geluid_dir"] = outcome.geluid_dir
+        except Exception as error:
+            with STATE.lock:
+                STATE.job["running"] = False
+                STATE.job["done"] = True
+                STATE.job["error"] = str(error)
+
+    threading.Thread(target=run, daemon=True).start()
+    return {"ok": True}
+
+
+def _start_scan(payload: dict) -> dict:
+    with STATE.lock:
+        if STATE.job["running"]:
+            raise ValueError("Er loopt al een verwerking.")
+        input_dir = STATE.input_dir
+        if input_dir is None:
+            raise ValueError("Open eerst een bronmap.")
+    side = payload.get("side")
+    if side not in SIDES:
+        raise ValueError("Zet eerst de kant van de perforatie vast.")
+    offsets = CropOffsets.from_dict(payload.get("offsets") or {}).normalized()
+    if offsets.right - offsets.left < 8:
+        raise ValueError("De uitsnede is te smal.")
+    if offsets.bottom - offsets.top < 8:
+        raise ValueError("De uitsnede is te laag.")
+    if offsets.has_soundtrack and (offsets.sound_left is None or offsets.sound_right is None):
+        raise ValueError("Zet beide lijnen van de geluidstrack.")
+    if offsets.has_soundtrack and offsets.sound_right - offsets.sound_left < 4:
+        raise ValueError("De geluidstrack is te smal.")
+    band = float(payload.get("band", DEFAULT_BAND))
+    sensitivity = float(payload.get("sensitivity", DEFAULT_SENSITIVITY))
+    size = payload.get("reference_size") or {}
+    reference = None
+    if size:
+        reference = (int(size["width"]), int(size["height"]))
+    STATE.cancel.clear()
+    with STATE.lock:
+        STATE.job = _idle_job()
+        STATE.job["running"] = True
+        STATE.job["kind"] = "scan"
+        STATE.job["sensitivity"] = sensitivity
+        STATE.job["band_fraction"] = band
+
+    def on_progress(current: int, total: int, name: str) -> None:
+        with STATE.lock:
+            STATE.job["current"] = current
+            STATE.job["total"] = total
+            STATE.job["name"] = name
+
+    def on_result(result, current: int, total: int) -> None:
+        with STATE.lock:
+            STATE.job["current"] = current
+            STATE.job["total"] = total
+            if result.ok:
+                STATE.job["succeeded"] += 1
+            else:
+                STATE.job["failed"] += 1
+                STATE.job["failures"].append(
+                    {"name": result.name, "message": result.message}
+                )
+
+    def run() -> None:
+        try:
+            outcome = scan_folder(
+                input_dir,
+                offsets,
+                side=side,
+                band_fraction=band,
+                sensitivity=sensitivity,
+                reference_size=reference,
+                on_progress=on_progress,
+                on_result=on_result,
+                should_cancel=STATE.cancel.is_set,
+            )
+            with STATE.lock:
+                STATE.job["running"] = False
+                STATE.job["done"] = True
+                STATE.job["cancelled"] = outcome.cancelled
+                STATE.job["succeeded"] = outcome.succeeded
+                STATE.job["failed"] = outcome.failed
+                STATE.job["total"] = outcome.total
+                STATE.job["failures"] = outcome.to_dict()["failures"]
+                STATE.job["sensitivity"] = outcome.sensitivity
+                STATE.job["band_fraction"] = outcome.band_fraction
         except Exception as error:
             with STATE.lock:
                 STATE.job["running"] = False

@@ -96,6 +96,19 @@ def test_lines_stay_locked_while_browsing_and_the_folder_is_cut(tmp_path: Path):
             )
             page.screenshot(path="/tmp/framesnede-sound.png")
 
+            page.locator("#sensitivity").fill("80")
+            page.wait_for_function("() => window.__framesnede.state().sensitivity === 80")
+            page.get_by_role("button", name="Standaardwaarden").click()
+            page.wait_for_function(
+                "() => window.__framesnede.state().sensitivity === 50 "
+                "&& window.__framesnede.state().band === 0.36"
+            )
+            page.get_by_role("button", name="Toon foute frames").click()
+            page.locator("#scanSummary").get_by_text("0 van").wait_for(timeout=20000)
+            page.locator("#scanList").wait_for(state="visible")
+            assert "Geen foute frames." in page.locator("#scanList").input_value()
+            page.get_by_role("button", name="Toon foute frames").click()
+            page.locator("#scanCompare").get_by_text("zijn nu goed").wait_for(timeout=20000)
             page.locator("#outputPath").fill(str(output))
             page.get_by_role("button", name="Verwerk de map").click()
             page.locator("#status").get_by_text("frames uitgesneden").wait_for(timeout=20000)

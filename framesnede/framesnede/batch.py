@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Callable
 
 from .crop import ANCHOR_TEXT, SIDE_NL, CropOffsets, resolve_crop, resolve_soundtrack
-from .detect import find_perforations
+from .detect import DEFAULT_SENSITIVITY, find_perforations
 from .images import list_frames, load_frame, save_frame, to_rgb8
 
 ProgressFn = Callable[[int, int, str], None]
@@ -36,6 +36,30 @@ class FrameResult:
         if self.soundtrack is not None:
             data["soundtrack"] = self.soundtrack
         return data
+
+
+@dataclass
+class ScanResult:
+    total: int
+    succeeded: int
+    failed: int
+    cancelled: bool
+    sensitivity: float
+    band_fraction: float
+    failures: list[FrameResult] = field(default_factory=list)
+
+    def to_dict(self) -> dict:
+        return {
+            "total": self.total,
+            "succeeded": self.succeeded,
+            "failed": self.failed,
+            "cancelled": self.cancelled,
+            "sensitivity": self.sensitivity,
+            "band_fraction": self.band_fraction,
+            "failures": [
+                {"name": item.name, "message": item.message} for item in self.failures
+            ],
+        }
 
 
 @dataclass
@@ -68,6 +92,7 @@ def process_folder(
     *,
     side: str,
     band_fraction: float = 0.36,
+    sensitivity: float = DEFAULT_SENSITIVITY,
     reference_size: tuple[int, int] | None = None,
     on_progress: ProgressFn | None = None,
     on_result: ResultFn | None = None,
@@ -107,6 +132,7 @@ def process_folder(
             locked,
             side=side,
             band_fraction=band_fraction,
+            sensitivity=sensitivity,
             reference_size=reference_size,
             geluid_dir=geluid_dir,
         )
@@ -121,6 +147,7 @@ def process_folder(
         "side_label": SIDE_NL.get(side, side),
         "anchor": ANCHOR_TEXT.get(side, ""),
         "band_fraction": band_fraction,
+        "sensitivity": sensitivity,
         "offsets": locked.to_dict(),
         "soundtrack": locked.has_soundtrack,
         "geluid_dir": str(geluid_dir) if geluid_dir is not None else None,
@@ -150,6 +177,70 @@ def process_folder(
     )
 
 
+def scan_folder(
+    input_dir: Path,
+    offsets: CropOffsets,
+    *,
+    side: str,
+    band_fraction: float = 0.36,
+    sensitivity: float = DEFAULT_SENSITIVITY,
+    reference_size: tuple[int, int] | None = None,
+    on_progress: ProgressFn | None = None,
+    on_result: ResultFn | None = None,
+    should_cancel: CancelFn | None = None,
+) -> ScanResult:
+    """Zelfde oordeel als de verwerking, zonder beelden weg te schrijven."""
+
+    if side == "auto":
+        raise ValueError("Zet de kant vast voordat de map verwerkt wordt.")
+    input_dir = input_dir.resolve()
+    if not input_dir.is_dir():
+        raise ValueError("De bronmap bestaat niet.")
+    frames = list_frames(input_dir)
+    if not frames:
+        raise ValueError("De bronmap bevat geen beelden.")
+    if offsets.has_soundtrack and (offsets.sound_left is None or offsets.sound_right is None):
+        raise ValueError("Zet beide lijnen van de geluidstrack.")
+
+    locked = offsets.normalized()
+    geluid_dir = Path("geluid") if locked.has_soundtrack else None
+    failures: list[FrameResult] = []
+    succeeded = 0
+    cancelled = False
+    for index, path in enumerate(frames, start=1):
+        if should_cancel and should_cancel():
+            cancelled = True
+            break
+        if on_progress:
+            on_progress(index, len(frames), path.name)
+        outcome = _process_one(
+            path,
+            path,
+            locked,
+            side=side,
+            band_fraction=band_fraction,
+            sensitivity=sensitivity,
+            reference_size=reference_size,
+            geluid_dir=geluid_dir,
+            save=False,
+        )
+        if outcome.ok:
+            succeeded += 1
+        else:
+            failures.append(outcome)
+        if on_result:
+            on_result(outcome, index, len(frames))
+    return ScanResult(
+        total=len(frames),
+        succeeded=succeeded,
+        failed=len(failures),
+        cancelled=cancelled,
+        sensitivity=float(sensitivity),
+        band_fraction=float(band_fraction),
+        failures=failures,
+    )
+
+
 def _process_one(
     source: Path,
     dest: Path,
@@ -157,8 +248,10 @@ def _process_one(
     *,
     side: str,
     band_fraction: float,
-    reference_size: tuple[int, int] | None,
-    geluid_dir: Path | None,
+    sensitivity: float = DEFAULT_SENSITIVITY,
+    reference_size: tuple[int, int] | None = None,
+    geluid_dir: Path | None = None,
+    save: bool = True,
 ) -> FrameResult:
     try:
         image = load_frame(source)
@@ -176,7 +269,12 @@ def _process_one(
     try:
         holes = [
             hole
-            for hole in find_perforations(to_rgb8(image), side=side, band_fraction=band_fraction)
+            for hole in find_perforations(
+                to_rgb8(image),
+                side=side,
+                band_fraction=band_fraction,
+                sensitivity=sensitivity,
+            )
             if hole.side == side
         ]
     except Exception as error:
@@ -214,6 +312,15 @@ def _process_one(
             source.name,
             False,
             problem,
+            perforation=perforation.to_dict(),
+            crop=box.to_dict(),
+            soundtrack=None if sound_box is None else sound_box.to_dict(),
+        )
+    if not save:
+        return FrameResult(
+            source.name,
+            True,
+            "Bruikbaar.",
             perforation=perforation.to_dict(),
             crop=box.to_dict(),
             soundtrack=None if sound_box is None else sound_box.to_dict(),

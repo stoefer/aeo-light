@@ -82,6 +82,19 @@
         <label class="field">Zoekzone in de rand <b id="bandLabel">36%</b>
           <input id="band" type="range" min="12" max="48" value="36">
         </label>
+        <label class="field">Gevoeligheid zwarte rand <b id="sensitivityLabel">50</b>
+          <input id="sensitivity" type="range" min="0" max="100" value="50">
+        </label>
+        <p class="hint">50 is de beginwaarde. Hoger laat een lichtere rand nog als zwart tellen. Lager eist een donkerdere rand.</p>
+        <div class="button-row">
+          <button type="button" id="resetDetection" class="secondary">Standaardwaarden</button>
+        </div>
+        <button type="button" id="scanErrors" class="secondary" disabled>Toon foute frames</button>
+        <p id="scanSummary" class="hint"></p>
+        <p id="scanCompare" class="hint"></p>
+        <textarea id="scanList" class="scan-list" readonly hidden></textarea>
+        <p id="scanPreviousLabel" class="hint" hidden>Vorige scan</p>
+        <textarea id="scanPrevious" class="scan-list" readonly hidden></textarea>
         <button type="button" id="relock" class="ghost">Zoek de kant opnieuw</button>
       </section>
 

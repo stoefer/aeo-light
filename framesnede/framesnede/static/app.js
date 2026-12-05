@@ -7,6 +7,9 @@ const state = {
   sideChoice: "auto",
   lockedSide: null,
   band: 0.36,
+  sensitivity: 50,
+  lastScan: null,
+  previousScan: null,
   mode: "scan",
   sound: false,
   referenceSize: null,
@@ -41,6 +44,9 @@ function init() {
   el("scrub").addEventListener("input", () => loadFrame(Number(el("scrub").value)));
   el("side").addEventListener("change", onSideChange);
   el("band").addEventListener("input", onBand);
+  el("sensitivity").addEventListener("input", onSensitivity);
+  el("resetDetection").addEventListener("click", resetDetection);
+  el("scanErrors").addEventListener("click", startScan);
   el("relock").addEventListener("click", () => {
     state.sideChoice = "auto";
     state.lockedSide = null;
@@ -128,6 +134,8 @@ function init() {
       mode: state.mode,
       sound: state.sound,
       inputDir: state.inputDir,
+      sensitivity: state.sensitivity,
+      band: state.band,
     }),
   };
 }
@@ -189,7 +197,7 @@ async function loadFrame(index) {
   el("perfSummary").textContent = "Perforatie meten…";
   try {
     const info = await getJson(
-      `/api/frame?index=${index}&side=${encodeURIComponent(requestSide())}&band=${state.band}`
+      `/api/frame?index=${index}&side=${encodeURIComponent(requestSide())}&band=${state.band}&sensitivity=${state.sensitivity}`
     );
     if (request !== state.token) return;
     state.index = index;
@@ -292,6 +300,22 @@ function adoptFrame(info) {
 function onBand() {
   state.band = Number(el("band").value) / 100;
   el("bandLabel").textContent = `${el("band").value}%`;
+  loadFrame(state.index);
+}
+
+function onSensitivity() {
+  state.sensitivity = Number(el("sensitivity").value);
+  el("sensitivityLabel").textContent = el("sensitivity").value;
+  loadFrame(state.index);
+}
+
+function resetDetection() {
+  state.band = 0.36;
+  state.sensitivity = 50;
+  el("band").value = "36";
+  el("bandLabel").textContent = "36%";
+  el("sensitivity").value = "50";
+  el("sensitivityLabel").textContent = "50";
   loadFrame(state.index);
 }
 
@@ -474,6 +498,7 @@ function paintChrome() {
   el("soundPanel").hidden = !state.sound;
   const ready = Boolean(state.offsets && state.inputDir);
   el("process").disabled = !ready;
+  el("scanErrors").disabled = !ready;
   el("resetLines").disabled = !(info && info.perforation && info.suggestion);
 }
 
@@ -923,6 +948,7 @@ async function startProcess() {
   el("progressWrap").hidden = false;
   el("cancel").hidden = false;
   el("process").disabled = true;
+  el("scanErrors").disabled = true;
   setStatus("Bezig met uitsnijden…");
   try {
     const offsets = { ...state.offsets };
@@ -934,6 +960,7 @@ async function startProcess() {
       output_dir: outputDir,
       side,
       band: state.band,
+      sensitivity: state.sensitivity,
       offsets,
       reference_size: state.referenceSize,
     });
@@ -941,8 +968,83 @@ async function startProcess() {
   } catch (error) {
     setStatus(error.message, true);
     el("process").disabled = false;
+    el("scanErrors").disabled = false;
     el("cancel").hidden = true;
   }
+}
+
+function jobSettings() {
+  const side = state.lockedSide || (state.info && state.info.perforation && state.info.perforation.side);
+  const offsets = { ...state.offsets };
+  if (!state.sound) {
+    delete offsets.sound_left;
+    delete offsets.sound_right;
+  }
+  return { side, offsets };
+}
+
+async function startScan() {
+  if (!state.offsets || !state.inputDir) return;
+  const { side, offsets } = jobSettings();
+  if (!side) {
+    setStatus("Er is nog geen perforatie gevonden om de lijnen aan vast te zetten.", true);
+    return;
+  }
+  if (state.lastScan) state.previousScan = state.lastScan;
+  state.lastScan = null;
+  renderScans();
+  el("scanSummary").textContent = "Map scannen…";
+  el("progressWrap").hidden = false;
+  el("cancel").hidden = false;
+  el("process").disabled = true;
+  el("scanErrors").disabled = true;
+  try {
+    await post("/api/scan", {
+      side,
+      band: state.band,
+      sensitivity: state.sensitivity,
+      offsets,
+      reference_size: state.referenceSize,
+    });
+    pollJob();
+  } catch (error) {
+    setStatus(error.message, true);
+    el("process").disabled = false;
+    el("scanErrors").disabled = false;
+    el("cancel").hidden = true;
+  }
+}
+
+function scanLines(scan) {
+  if (!scan || !scan.failures.length) return "Geen foute frames.";
+  return scan.failures.map((failure) => `${failure.name}: ${failure.message}`).join("\n");
+}
+
+function renderScans() {
+  const current = state.lastScan;
+  const previous = state.previousScan;
+  el("scanList").hidden = !current;
+  el("scanList").value = current ? scanLines(current) : "";
+  el("scanPrevious").hidden = !previous;
+  el("scanPreviousLabel").hidden = !previous;
+  if (previous) {
+    const zone = Math.round(previous.band * 100);
+    el("scanPreviousLabel").textContent =
+      `Vorige scan · gevoeligheid ${previous.sensitivity}, zoekzone ${zone}% · ${previous.failed} van ${previous.total} fout`;
+    el("scanPrevious").value = scanLines(previous);
+  }
+  if (!current || !previous) {
+    el("scanCompare").textContent = "";
+    return;
+  }
+  const before = new Set(previous.failures.map((failure) => failure.name));
+  const after = new Set(current.failures.map((failure) => failure.name));
+  let recovered = 0;
+  let added = 0;
+  for (const name of before) if (!after.has(name)) recovered += 1;
+  for (const name of after) if (!before.has(name)) added += 1;
+  el("scanCompare").textContent =
+    `${recovered} frames die toen fout waren, zijn nu goed. ${added} frames zijn nu extra fout.`;
 }
 
 async function pollJob() {
@@ -954,20 +1056,32 @@ async function pollJob() {
     const current = job.current || 0;
     el("progressBar").style.width = total ? `${Math.round((current / total) * 100)}%` : "0";
     el("progressText").textContent = job.name ? `${current} / ${total} · ${job.name}` : "";
-    el("failures").replaceChildren(
-      ...job.failures.map((failure) => {
-        const item = document.createElement("li");
-        item.textContent = `${failure.name}: ${failure.message}`;
-        return item;
-      })
-    );
+    if (job.kind !== "scan") {
+      el("failures").replaceChildren(
+        ...job.failures.map((failure) => {
+          const item = document.createElement("li");
+          item.textContent = `${failure.name}: ${failure.message}`;
+          return item;
+        })
+      );
+    }
     if (job.running) {
+      if (job.kind === "scan") {
+        el("scanSummary").textContent = job.total
+          ? `Scannen… ${job.current} / ${job.total}`
+          : "Map scannen…";
+      }
       state.polling = false;
       setTimeout(pollJob, 300);
       return;
     }
     el("cancel").hidden = true;
     el("process").disabled = false;
+    el("scanErrors").disabled = false;
+    if (job.kind === "scan") {
+      finishScan(job);
+      return;
+    }
     const summary = job.geluid_dir
       ? `${job.succeeded} frames uitgesneden, ${job.failed} overgeslagen. Geluid in ${job.geluid_dir}.`
       : `${job.succeeded} frames uitgesneden, ${job.failed} overgeslagen.`;
@@ -983,9 +1097,33 @@ async function pollJob() {
   } catch (error) {
     setStatus(error.message, true);
     el("process").disabled = false;
+    el("scanErrors").disabled = false;
   } finally {
     state.polling = false;
   }
+}
+
+function finishScan(job) {
+  const zone = Math.round((job.band_fraction || state.band) * 100);
+  const sensitivity = job.sensitivity == null ? state.sensitivity : job.sensitivity;
+  if (job.error) {
+    el("scanSummary").textContent = job.error;
+    setStatus(job.error, true);
+    return;
+  }
+  state.lastScan = {
+    sensitivity,
+    band: job.band_fraction == null ? state.band : job.band_fraction,
+    total: job.total || 0,
+    failed: job.failed || 0,
+    failures: job.failures || [],
+  };
+  const stopped = job.cancelled ? "Gestopt. " : "";
+  el("scanSummary").textContent =
+    `${stopped}Gevoeligheid ${sensitivity}, zoekzone ${zone}%: ${job.failed} van ${job.total} fout.`;
+  el("progressText").textContent = el("scanSummary").textContent;
+  renderScans();
+  setStatus(el("scanSummary").textContent);
 }
 
 async function chooseFolder(purpose) {

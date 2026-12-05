@@ -216,7 +216,20 @@ button.ghost { background: transparent; color: var(--muted); padding-left: 0; pa
 .segment button { background: transparent; color: var(--muted); }
 .segment button.active { background: #2e291f; color: var(--ink); }
 
-#openInput, #process, #resetLines, #loadDemo, #relock { width: 100%; }
+#openInput, #process, #resetLines, #loadDemo, #relock, #scanErrors, #resetDetection { width: 100%; }
+.button-row { display: flex; gap: 8px; margin: 8px 0; }
+.scan-list {
+  width: 100%;
+  min-height: 7em;
+  margin: 6px 0 10px;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #0e0d0b;
+  color: var(--ink);
+  font: 12px/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  padding: 8px;
+}
 #loadDemo, #relock { margin-top: 4px; }
 
 .offsets { display: grid; gap: 8px; }
