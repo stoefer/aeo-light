@@ -220,13 +220,24 @@ def _hits_in_band(
     raw: list[dict] = []
     for index in range(1, count):
         x, y, w, h, area = (int(v) for v in stats[index])
-        if area < min_area or area > max_area or w < 4 or h < 4:
+        if area < min_area or w < 4 or h < 4:
             continue
         aspect = max(w, h) / max(1, min(w, h))
+        fill = area / float(w * h)
+        _, inner_gap = _edge_distances(x, y, w, h, bw, bh, side)
+        across_size = w if side in ("left", "right") else h
         # Een echt gat is soms bijna vierkant zolang de rand nog niet strak is.
-        # Loopt het gat vast aan het heldere beeld, dan wordt de vlek breder
-        # dan een perforatie. 1,9 ligt boven een normaal gat (ongeveer 1,4).
-        if aspect > 1.9:
+        # Loopt het vast aan het beeld, dan wordt de vlek breder, ijler, of
+        # raakt ze de binnenkant van de zoekstrook. Een te grote vlek kan
+        # dat gat nog bevatten.
+        joined = (
+            aspect > 1.9
+            or fill < 0.62
+            or inner_gap < 2
+            or across_size > 150
+            or area > max_area
+        )
+        if joined:
             core = _outer_bright_core(band_gray, x, y, w, h, side)
             if core is None:
                 continue
@@ -235,7 +246,7 @@ def _hits_in_band(
             aspect = max(w, h) / max(1, min(w, h))
             if area < min_area or aspect > 2.7:
                 continue
-        fill = area / float(w * h)
+            fill = area / float(w * h)
         if fill < 0.62:
             continue
         outer_dist, inner_gap = _edge_distances(x, y, w, h, bw, bh, side)
@@ -326,9 +337,9 @@ def _outer_bright_core(
         return None
     roi = band_gray[y : y + h, x : x + w]
     across = side in ("left", "right")
-    # Een hoog percentiel, geen gemiddelde: het gat vult niet de hele vlek
-    # als het beeld erboven en eronder ook meedoet.
-    profile = np.percentile(roi, 80, axis=0 if across else 1)
+    # Een hoog percentiel, geen gemiddelde. Het gat is soms maar een klein
+    # deel van een hoge vlek als het beeld erboven en eronder ook meedoet.
+    profile = np.percentile(roi, 94, axis=0 if across else 1)
     if side in ("right", "bottom"):
         profile = profile[::-1]
     peak = float(profile.max())

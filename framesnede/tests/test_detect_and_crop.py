@@ -65,6 +65,20 @@ def test_a_hole_joined_to_the_bright_picture_is_still_found():
     assert 70 <= hole.h <= 100
 
 
+def test_a_hole_inside_a_tall_bright_blob_is_still_found():
+    image = np.full((768, 1024, 3), 16, dtype=np.uint8)
+    image[150:620, 155:420] = (118, 124, 108)
+    image[470:554, 48:168] = 248
+    image[500:530, 168:190] = 130
+    found = find_perforations(image, side="left")
+    assert found, "het gat moet loskomen uit de hoge vlek"
+    hole = found[0]
+    assert abs(hole.x - 48) <= 8
+    assert abs(hole.y - 470) <= 10
+    assert 100 <= hole.w <= 145
+    assert 70 <= hole.h <= 110
+
+
 def test_an_orange_edge_letter_beside_the_hole_is_ignored():
     image = np.full((768, 1024, 3), 18, dtype=np.uint8)
     image[470:554, 48:164] = 246
