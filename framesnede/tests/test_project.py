@@ -1,0 +1,51 @@
+"""Een project bewaart de naam, de mappen en de lijnen."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from framesnede.project import (
+    default_project_name,
+    list_projects,
+    load_project,
+    safe_name,
+    write_project,
+)
+
+
+def test_default_name_comes_from_the_folder():
+    assert default_project_name(r"U:\S16mm\JMD16MM002") == "JMD16MM002"
+    assert safe_name("  a/b:c  ") == "a b c"
+    assert safe_name("...") == "Project"
+
+
+def test_project_roundtrip(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("FRAMESNEDE_PROJECTS", str(tmp_path / "projecten"))
+    output = tmp_path / "uit"
+    output.mkdir()
+    saved = {
+        "version": 1,
+        "name": "JMD16MM002",
+        "saved_at": "2026-12-05T18:00:00+00:00",
+        "input_dir": str(tmp_path),
+        "output_dir": str(output),
+        "side": "left",
+        "band": 0.36,
+        "sensitivity": 50,
+        "offsets": {"left": 1, "right": 20, "top": 2, "bottom": 30},
+        "sound": False,
+        "sound_attached": False,
+        "reference_size": None,
+        "completed": ["a.png"],
+        "done": 1,
+        "total": 4,
+        "remaining": 3,
+    }
+    write_project(saved)
+    loaded = load_project("JMD16MM002")
+    assert loaded["offsets"]["right"] == 20
+    assert loaded["remaining"] == 3
+    assert (output / "framesnede-project.json").is_file()
+    listed = list_projects()
+    assert listed[0]["name"] == "JMD16MM002"
+    assert listed[0]["done"] == 1

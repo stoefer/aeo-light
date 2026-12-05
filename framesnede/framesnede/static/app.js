@@ -28,6 +28,12 @@ const state = {
   outputCount: null,
   outputExists: false,
   outputCountToken: 0,
+  completed: new Set(),
+  projectName: "",
+  restore: null,
+  pendingOffsets: null,
+  pendingReference: null,
+  pausing: false,
   anchorMode: "hole",
   fallback: false,
 };
@@ -112,6 +118,11 @@ function init() {
   });
   el("zoomOne").addEventListener("click", zoomOneToOne);
   el("process").addEventListener("click", startProcess);
+  el("pause").addEventListener("click", pauseJob);
+  el("saveProject").addEventListener("click", saveProject);
+  el("newProject").addEventListener("click", newProject);
+  el("loadProject").addEventListener("click", openSavedProject);
+  el("projectList").addEventListener("change", paintChrome);
   el("cancel").addEventListener("click", abortJob);
   el("scanCancel").addEventListener("click", abortJob);
   el("outputPath").addEventListener("input", scheduleOutputCount);
@@ -137,6 +148,7 @@ function init() {
   new ResizeObserver(() => {
     if (state.info) layout();
   }).observe(stage);
+  refreshProjectList();
 
   window.__framesnede = {
     state: () => ({
@@ -174,11 +186,14 @@ async function openFolder(path) {
     const opened = await post("/api/open", { path });
     applyOpened(opened);
   } catch (error) {
+    state.restore = null;
     setStatus(error.message, true);
   }
 }
 
 function applyOpened(opened) {
+  const restore = state.restore;
+  state.restore = null;
   state.inputDir = opened.path;
   state.frames = opened.frames;
   state.index = 0;
@@ -191,10 +206,42 @@ function applyOpened(opened) {
   state.referenceSize = null;
   state.mode = "scan";
   state.sound = false;
+  state.soundAttached = false;
+  state.pendingOffsets = null;
+  state.pendingReference = null;
   el("soundEnabled").checked = false;
+  el("soundSeparate").checked = true;
+  el("soundAttached").checked = false;
   state.view = { zoom: 1, panX: 0, panY: 0, scale: 1 };
   el("side").value = "auto";
   el("inputPath").value = opened.path;
+  if (restore) {
+    state.completed = new Set(restore.completed || []);
+    state.projectName = restore.name || "";
+    el("projectName").value = state.projectName;
+    el("outputPath").value = restore.output_dir || "";
+    state.band = Number(restore.band);
+    state.sensitivity = Number(restore.sensitivity);
+    el("band").value = String(Math.round(state.band * 100));
+    el("bandLabel").textContent = `${el("band").value}%`;
+    el("sensitivity").value = String(state.sensitivity);
+    el("sensitivityLabel").textContent = String(state.sensitivity);
+    state.sideChoice = restore.side;
+    state.lockedSide = restore.side;
+    el("side").value = restore.side;
+    state.sound = Boolean(restore.sound);
+    state.soundAttached = Boolean(restore.sound_attached);
+    el("soundEnabled").checked = state.sound;
+    el("soundSeparate").checked = !state.soundAttached;
+    el("soundAttached").checked = state.soundAttached;
+    state.pendingOffsets = restore.offsets ? { ...restore.offsets } : null;
+    state.pendingReference = restore.reference_size || null;
+    scheduleOutputCount();
+  } else {
+    state.completed = new Set();
+    state.projectName = folderTitle(opened.path);
+    el("projectName").value = state.projectName;
+  }
   world.hidden = true;
   el("empty").hidden = false;
   el("viewScan").classList.add("active");
@@ -272,6 +319,17 @@ function onSideChange() {
 }
 
 function adoptFrame(info) {
+  if (state.pendingOffsets) {
+    state.offsets = state.pendingOffsets;
+    state.pendingOffsets = null;
+    state.anchorMode = "hole";
+    state.fallback = false;
+    if (state.pendingReference) {
+      state.referenceSize = state.pendingReference;
+      state.pendingReference = null;
+    }
+    return;
+  }
   if (info.perforation && info.suggestion && (state.fallback || !state.offsets)) {
     state.offsets = offsetsFromBox(info.suggestion, info.perforation);
     state.anchorMode = "hole";
@@ -581,6 +639,14 @@ function paintChrome() {
     el("process").disabled = !ready;
     el("scanErrors").disabled = !ready;
   }
+  const busy = state.jobRunning;
+  el("saveProject").disabled = busy || !state.inputDir;
+  el("newProject").disabled = busy;
+  el("loadProject").disabled = busy || !el("projectList").value;
+  el("projectList").disabled = busy;
+  el("projectName").disabled = busy;
+  paintProcessButton();
+  paintProjectHint();
   paintCounts();
   el("resetLines").disabled = !(info && info.perforation && info.suggestion);
 }
@@ -1037,6 +1103,8 @@ async function startProcess() {
       delete offsets.sound_left;
       delete offsets.sound_right;
     }
+    const left = remainingFrames();
+    const resume = state.completed.size > 0 && left > 0 && left < state.frames.length;
     await post("/api/process", {
       output_dir: outputDir,
       side,
@@ -1044,6 +1112,10 @@ async function startProcess() {
       sensitivity: state.sensitivity,
       offsets,
       reference_size: state.referenceSize,
+      resume,
+      project: resume ? state.projectName || el("projectName").value.trim() : "",
+      sound: state.sound,
+      sound_attached: state.soundAttached,
     });
     pollJob();
   } catch (error) {
@@ -1094,9 +1166,13 @@ function beginJob(kind) {
   state.jobStartedAt = performance.now();
   state.aborting = false;
   state.outputBase = state.outputExists ? state.outputCount || 0 : 0;
+  state.pausing = false;
   el("process").disabled = true;
   el("scanErrors").disabled = true;
   const scan = kind === "scan";
+  el("pause").hidden = scan;
+  el("pause").disabled = true;
+  el("pause").textContent = "Pauzeren";
   el("scanCancel").hidden = !scan;
   el("scanProgressWrap").hidden = !scan;
   el("scanProgressBar").style.width = "0";
@@ -1117,6 +1193,10 @@ function beginJob(kind) {
 function endJob() {
   state.jobRunning = false;
   state.aborting = false;
+  state.pausing = false;
+  el("pause").hidden = true;
+  el("pause").disabled = false;
+  el("pause").textContent = "Pauzeren";
   el("cancel").hidden = true;
   el("scanCancel").hidden = true;
   el("cancel").disabled = false;
@@ -1130,8 +1210,26 @@ function endJob() {
   paintChrome();
 }
 
+async function pauseJob() {
+  if (!state.jobRunning || state.pausing) return;
+  state.pausing = true;
+  el("pause").disabled = true;
+  el("cancel").disabled = true;
+  el("pause").textContent = "Pauzeren…";
+  try {
+    await post("/api/pause", projectPayload());
+  } catch (error) {
+    state.pausing = false;
+    el("pause").disabled = false;
+    el("cancel").disabled = false;
+    el("pause").textContent = "Pauzeren";
+    setStatus(error.message, true);
+  }
+}
+
 async function abortJob() {
   state.aborting = true;
+  state.pausing = false;
   el("cancel").disabled = true;
   el("scanCancel").disabled = true;
   el("cancel").textContent = "Afbreken…";
@@ -1145,6 +1243,39 @@ async function abortJob() {
 
 function frameWord(count) {
   return count === 1 ? "1 frame" : `${count} frames`;
+}
+
+function folderTitle(path) {
+  const parts = String(path || "").split(/[\\/]/).filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : "Project";
+}
+
+function remainingFrames() {
+  if (!state.frames.length) return 0;
+  if (!state.completed.size) return state.frames.length;
+  let left = 0;
+  for (const name of state.frames) if (!state.completed.has(name)) left += 1;
+  return left;
+}
+
+function paintProcessButton() {
+  const left = remainingFrames();
+  const resume = state.completed.size > 0 && left > 0 && left < state.frames.length;
+  el("process").textContent = resume ? "Ga verder met de resterende bestanden" : "Verwerk de map";
+}
+
+function paintProjectHint() {
+  const name = el("projectName").value.trim() || state.projectName;
+  const left = remainingFrames();
+  if (state.inputDir && state.completed.size && left === 0) {
+    el("projectHint").textContent = `Project ${name}. Alle ${state.completed.size} bestanden zijn klaar. Verwerk de map schrijft ze opnieuw.`;
+    return;
+  }
+  if (state.inputDir && state.completed.size) {
+    el("projectHint").textContent = `Project ${name}. ${state.completed.size} bestanden zijn klaar, nog ${left}.`;
+    return;
+  }
+  el("projectHint").textContent = "Bewaar de bronmap, de doelmap en de lijnen onder een naam. Zonder naam gebruikt FrameSnede de naam van de bronmap. Bewaren vervangt een project met dezelfde naam.";
 }
 
 function formatDuration(ms) {
@@ -1175,7 +1306,13 @@ function paintJobProgress(job) {
   const text = scan ? el("scanProgressText") : el("progressText");
   bar.style.width = `${percent}%`;
   bar.parentElement.setAttribute("aria-valuenow", String(percent));
-  const eta = state.aborting || job.stopping ? "afbreken na dit frame" : etaText(current, total, state.jobStartedAt);
+  const pausing = state.pausing || job.pausing;
+  const eta = pausing
+    ? "pauzeren na dit frame"
+    : state.aborting || job.stopping
+      ? "afbreken na dit frame"
+      : etaText(current, total, state.jobStartedAt);
+  if (!scan && state.jobRunning) el("pause").disabled = state.pausing;
   const name = job.name ? ` · ${job.name}` : "";
   text.textContent = total ? `${current} / ${total} · ${percent}%${name}` : "";
   const etaBox = scan ? el("scanEta") : el("progressEta");
@@ -1263,6 +1400,86 @@ function renderScans() {
     `${recovered} frames die toen fout waren, zijn nu goed. ${added} frames zijn nu extra fout.`;
 }
 
+function projectPayload() {
+  const settings = state.offsets ? jobSettings() : { side: state.lockedSide, offsets: null };
+  return {
+    name: el("projectName").value.trim(),
+    input_dir: state.inputDir || el("inputPath").value.trim(),
+    output_dir: el("outputPath").value.trim(),
+    side: settings.side,
+    band: state.band,
+    sensitivity: state.sensitivity,
+    offsets: settings.offsets,
+    sound: state.sound,
+    sound_attached: state.soundAttached,
+    reference_size: state.referenceSize,
+  };
+}
+
+async function saveProject() {
+  if (!state.inputDir) {
+    setStatus("Open eerst een bronmap.", true);
+    return;
+  }
+  try {
+    const saved = await post("/api/project", projectPayload());
+    state.projectName = saved.name;
+    el("projectName").value = saved.name;
+    state.completed = new Set(saved.completed || []);
+    await refreshProjectList(saved.name);
+    setStatus(saved.message);
+    paintChrome();
+  } catch (error) {
+    setStatus(error.message, true);
+  }
+}
+
+function newProject() {
+  state.completed = new Set();
+  state.projectName = state.inputDir ? folderTitle(state.inputDir) : "Project";
+  el("projectName").value = state.projectName;
+  el("projectList").value = "";
+  paintChrome();
+  setStatus(`Nieuw project. De naam is ${state.projectName}. Pas die aan of bewaar hem zo.`);
+}
+
+async function openSavedProject() {
+  const name = el("projectList").value;
+  if (!name) {
+    setStatus("Kies een project.", true);
+    return;
+  }
+  try {
+    const project = await getJson(`/api/project?name=${encodeURIComponent(name)}`);
+    state.restore = project;
+    await openFolder(project.input_dir);
+    if (!state.inputDir || state.projectName !== project.name) return;
+    const left = project.remaining == null ? remainingFrames() : project.remaining;
+    setStatus(`Project ${project.name} geopend. Nog ${frameWord(left)}.`);
+    paintProjectHint();
+    await refreshProjectList(project.name);
+  } catch (error) {
+    state.restore = null;
+    setStatus(error.message, true);
+  }
+}
+
+async function refreshProjectList(selectName) {
+  try {
+    const data = await getJson("/api/projects");
+    const select = el("projectList");
+    const current = selectName || select.value;
+    select.replaceChildren(new Option("Kies een project…", ""));
+    for (const project of data.projects || []) {
+      const done = project.done ? ` · ${project.done} klaar` : "";
+      select.append(new Option(`${project.name}${done}`, project.name));
+    }
+    if ([...select.options].some((option) => option.value === current)) select.value = current;
+  } catch (error) {
+    if (!state.jobRunning) setStatus(error.message, true);
+  }
+}
+
 async function pollJob() {
   if (state.polling) return;
   state.polling = true;
@@ -1287,7 +1504,13 @@ async function pollJob() {
         : "Map scannen…";
     }
     if (!job.running) {
+      if (job.completed && job.completed.length) state.completed = new Set(job.completed);
+      if (job.project_name) {
+        state.projectName = job.project_name;
+        el("projectName").value = job.project_name;
+      }
       endJob();
+      if (job.project_name) refreshProjectList(job.project_name);
       if (job.kind === "process") refreshOutputCount();
       if (job.kind === "scan") {
         finishScan(job);
@@ -1300,6 +1523,11 @@ async function pollJob() {
       if (job.error) {
         setStatus(job.error, true);
         el("progressText").textContent = job.error;
+      } else if (job.paused) {
+        const left = job.remaining == null ? remainingFrames() : job.remaining;
+        const paused = `Gepauzeerd. Project ${job.project_name} bewaard. Nog ${frameWord(left)}.`;
+        setStatus(paused);
+        el("progressText").textContent = paused;
       } else if (job.cancelled) {
         setStatus(`Gestopt. ${job.succeeded} frames weggeschreven, ${job.failed} overgeslagen.`);
       } else {

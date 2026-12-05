@@ -74,6 +74,7 @@ class BatchResult:
     report_path: str
     geluid_dir: str | None = None
     frames: list[FrameResult] = field(default_factory=list)
+    skipped: int = 0
 
     def to_dict(self) -> dict:
         return {
@@ -99,6 +100,7 @@ def process_folder(
     on_progress: ProgressFn | None = None,
     on_result: ResultFn | None = None,
     should_cancel: CancelFn | None = None,
+    skip_names: set[str] | None = None,
 ) -> BatchResult:
     if side == "auto":
         raise ValueError("Zet de kant vast voordat de map verwerkt wordt.")
@@ -120,14 +122,17 @@ def process_folder(
         geluid_dir.mkdir(parents=True, exist_ok=True)
 
     locked = offsets.normalized()
+    pending = [path for path in frames if not skip_names or path.name not in skip_names]
+    if not pending:
+        raise ValueError("Alle bestanden zijn al verwerkt.")
     results: list[FrameResult] = []
     cancelled = False
-    for index, path in enumerate(frames, start=1):
+    for index, path in enumerate(pending, start=1):
         if should_cancel and should_cancel():
             cancelled = True
             break
         if on_progress:
-            on_progress(index, len(frames), path.name)
+            on_progress(index, len(pending), path.name)
         outcome = _process_one(
             path,
             output_dir / path.name,
@@ -140,7 +145,7 @@ def process_folder(
         )
         results.append(outcome)
         if on_result:
-            on_result(outcome, index, len(frames))
+            on_result(outcome, index, len(pending))
 
     succeeded = sum(1 for item in results if item.ok)
     report = {
@@ -161,6 +166,7 @@ def process_folder(
         "cancelled": cancelled,
         "total": len(frames),
         "processed": len(results),
+        "skipped_done": len(frames) - len(pending),
         "succeeded": succeeded,
         "failed": len(results) - succeeded,
         "frames": [item.to_dict() for item in results],
@@ -168,7 +174,7 @@ def process_folder(
     report_path = output_dir / "framesnede-rapport.json"
     report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return BatchResult(
-        total=len(frames),
+        total=len(pending),
         succeeded=succeeded,
         failed=len(results) - succeeded,
         cancelled=cancelled,
@@ -176,6 +182,7 @@ def process_folder(
         report_path=str(report_path),
         geluid_dir=str(geluid_dir) if geluid_dir is not None else None,
         frames=results,
+        skipped=len(frames) - len(pending),
     )
 
 

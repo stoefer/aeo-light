@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from . import project as project_store
 from .batch import process_folder, scan_folder
 from .crop import (
     ANCHOR_TEXT,
@@ -42,6 +43,11 @@ def _idle_job() -> dict:
         "failed": 0,
         "cancelled": False,
         "stopping": False,
+        "pausing": False,
+        "paused": False,
+        "project_name": None,
+        "remaining": None,
+        "completed": [],
         "error": None,
         "report_path": None,
         "output_dir": None,
@@ -62,6 +68,7 @@ class State:
         self.cache: dict = {}
         self.job = _idle_job()
         self.cancel = threading.Event()
+        self.pause_request: dict | None = None
 
 
 STATE = State()
@@ -125,6 +132,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_bytes(200, _preview(index, side, band, sensitivity), "image/jpeg")
             elif path == "/api/job":
                 self._send_json(200, _job_payload())
+            elif path == "/api/projects":
+                self._send_json(200, {"projects": project_store.list_projects()})
+            elif path == "/api/project":
+                name = query.get("name", [""])[0]
+                self._send_json(200, project_store.load_project(name))
             else:
                 self._send_json(404, {"error": "Niet gevonden."})
         except Exception as error:
@@ -151,7 +163,13 @@ class Handler(BaseHTTPRequestHandler):
                 with STATE.lock:
                     if STATE.job["running"]:
                         STATE.job["stopping"] = True
+                        STATE.job["pausing"] = False
+                    STATE.pause_request = None
                 self._send_json(200, {"ok": True})
+            elif parsed.path == "/api/pause":
+                self._send_json(200, _pause_job(payload))
+            elif parsed.path == "/api/project":
+                self._send_json(200, _save_project(payload))
             else:
                 self._send_json(404, {"error": "Niet gevonden."})
         except Exception as error:
@@ -285,6 +303,7 @@ def _job_payload() -> dict:
     with STATE.lock:
         job = STATE.job
         failures = list(job["failures"])
+        job_completed = list(job.get("completed") or [])
         running = bool(job["running"])
         payload = {
             "running": running,
@@ -296,6 +315,10 @@ def _job_payload() -> dict:
             "failed": job["failed"],
             "cancelled": job["cancelled"],
             "stopping": job["stopping"],
+            "pausing": job.get("pausing", False),
+            "paused": job.get("paused", False),
+            "project_name": job.get("project_name"),
+            "remaining": job.get("remaining"),
             "error": job["error"],
             "report_path": job["report_path"],
             "output_dir": job["output_dir"],
@@ -305,6 +328,7 @@ def _job_payload() -> dict:
             "band_fraction": job["band_fraction"],
         }
     payload["failures"] = failures[-20:] if running else failures
+    payload["completed"] = [] if running else list(job_completed)
     return payload
 
 
@@ -481,6 +505,88 @@ def _frame_path(index: int) -> tuple[Path, int]:
     return frames[index], token
 
 
+def _pause_job(payload: dict) -> dict:
+    with STATE.lock:
+        if not STATE.job["running"] or STATE.job.get("kind") != "process":
+            raise ValueError("Er loopt geen verwerking om te pauzeren.")
+        request = dict(payload)
+        if STATE.job.get("output_dir"):
+            request["output_dir"] = STATE.job["output_dir"]
+        STATE.pause_request = request
+        STATE.job["stopping"] = True
+        STATE.job["pausing"] = True
+    STATE.cancel.set()
+    return {"ok": True, "pausing": True}
+
+
+def _save_project(payload: dict) -> dict:
+    input_raw = str(payload.get("input_dir") or "").strip()
+    if not input_raw:
+        raise ValueError("Open eerst een bronmap.")
+    input_dir = Path(input_raw).expanduser()
+    if not input_dir.is_dir():
+        raise ValueError("De bronmap bestaat niet.")
+    input_dir = input_dir.resolve()
+    output_raw = str(payload.get("output_dir") or "").strip()
+    if not output_raw:
+        raise ValueError("Kies een doelmap.")
+    output_dir = Path(output_raw).expanduser()
+    side = payload.get("side")
+    if side not in SIDES:
+        raise ValueError("Zet eerst de kant van de perforatie vast.")
+    offsets = CropOffsets.from_dict(payload.get("offsets") or {}).normalized()
+    if offsets.right - offsets.left < 8 or offsets.bottom - offsets.top < 8:
+        raise ValueError("Zet eerst de uitsnedelijnen.")
+    if offsets.has_soundtrack and offsets.sound_right - offsets.sound_left < 4:
+        raise ValueError("De geluidstrack is te smal.")
+    name = str(payload.get("name") or "").strip() or project_store.default_project_name(str(input_dir))
+    name = project_store.safe_name(name)
+    band = float(payload.get("band", DEFAULT_BAND))
+    sensitivity = float(payload.get("sensitivity", DEFAULT_SENSITIVITY))
+    size = payload.get("reference_size") or None
+    reference = None
+    if isinstance(size, dict) and size.get("width") and size.get("height"):
+        reference = {"width": int(size["width"]), "height": int(size["height"])}
+    completed = project_store.finished_names(input_dir, output_dir if output_dir.is_dir() else None)
+    total = len(list_frames(input_dir))
+    done = len(completed)
+    remaining = total - done
+    stored = {
+        "version": 1,
+        "name": name,
+        "saved_at": project_store.stamp(),
+        "input_dir": str(input_dir),
+        "output_dir": str(output_dir),
+        "side": side,
+        "band": band,
+        "sensitivity": sensitivity,
+        "offsets": offsets.to_dict(),
+        "sound": bool(payload.get("sound")),
+        "sound_attached": bool(payload.get("sound_attached")),
+        "reference_size": reference,
+        "completed": completed,
+        "done": done,
+        "total": total,
+        "remaining": remaining,
+    }
+    project_store.write_project(stored)
+    if remaining == 0 and done:
+        message = f"Project {name} bewaard. Alle {done} bestanden zijn klaar."
+    elif done:
+        message = f"Project {name} bewaard. {done} bestanden zijn klaar, nog {remaining}."
+    else:
+        message = f"Project {name} bewaard."
+    return {
+        "ok": True,
+        "name": name,
+        "done": done,
+        "remaining": remaining,
+        "total": total,
+        "completed": completed,
+        "message": message,
+    }
+
+
 def _start_job(payload: dict) -> dict:
     with STATE.lock:
         if STATE.job["running"]:
@@ -510,7 +616,37 @@ def _start_job(payload: dict) -> dict:
     reference = None
     if size:
         reference = (int(size["width"]), int(size["height"]))
+    skip: set[str] = set()
+    if payload.get("resume"):
+        project_name = str(payload.get("project") or "").strip()
+        if not project_name:
+            raise ValueError("Kies een projectnaam om verder te gaan.")
+        stored = project_store.load_project(project_name)
+        stored_input = Path(str(stored.get("input_dir") or "")).expanduser()
+        if stored_input.exists():
+            stored_input = stored_input.resolve()
+        if str(stored_input) != str(input_dir.resolve()):
+            raise ValueError("Dit project hoort bij een andere bronmap.")
+        recorded = set(stored.get("completed") or [])
+        if output_dir.is_dir():
+            recorded &= set(project_store.image_names(output_dir))
+        skip = recorded
+    resume_settings = {
+        "name": str(payload.get("project") or "").strip(),
+        "input_dir": str(input_dir),
+        "output_dir": str(output_dir),
+        "side": side,
+        "band": band,
+        "sensitivity": sensitivity,
+        "offsets": offsets.to_dict(),
+        "sound": bool(payload.get("sound")),
+        "sound_attached": bool(payload.get("sound_attached")),
+        "reference_size": (
+            {"width": reference[0], "height": reference[1]} if reference else None
+        ),
+    }
     STATE.cancel.clear()
+    STATE.pause_request = None
     with STATE.lock:
         STATE.job = _idle_job()
         STATE.job["running"] = True
@@ -551,7 +687,17 @@ def _start_job(payload: dict) -> dict:
                 on_progress=on_progress,
                 on_result=on_result,
                 should_cancel=STATE.cancel.is_set,
+                skip_names=skip,
             )
+            with STATE.lock:
+                pause_payload = STATE.pause_request
+            saved = None
+            save_error = None
+            if pause_payload is not None or payload.get("resume"):
+                try:
+                    saved = _save_project(pause_payload or resume_settings)
+                except Exception as error:
+                    save_error = str(error)
             with STATE.lock:
                 STATE.job["running"] = False
                 STATE.job["done"] = True
@@ -562,11 +708,20 @@ def _start_job(payload: dict) -> dict:
                 STATE.job["report_path"] = outcome.report_path
                 STATE.job["output_dir"] = outcome.output_dir
                 STATE.job["geluid_dir"] = outcome.geluid_dir
+                if saved is not None:
+                    STATE.job["paused"] = bool(outcome.cancelled and pause_payload is not None)
+                    STATE.job["project_name"] = saved["name"]
+                    STATE.job["remaining"] = saved["remaining"]
+                    STATE.job["completed"] = saved["completed"]
+                if save_error:
+                    STATE.job["error"] = save_error
+            STATE.pause_request = None
         except Exception as error:
             with STATE.lock:
                 STATE.job["running"] = False
                 STATE.job["done"] = True
                 STATE.job["error"] = str(error)
+            STATE.pause_request = None
 
     threading.Thread(target=run, daemon=True).start()
     return {"ok": True}

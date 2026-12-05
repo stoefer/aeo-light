@@ -186,7 +186,21 @@
       </section>
 
       <section>
-        <h2><span>4</span> Hele map</h2>
+        <h2><span>4</span> Bewaar map</h2>
+        <label class="field">Project
+          <input id="projectName" type="text" maxlength="80" spellcheck="false" placeholder="Naam, of leeg voor de mapnaam" aria-label="Projectnaam">
+        </label>
+        <div class="button-row">
+          <button type="button" id="saveProject" class="secondary">Bewaar project</button>
+          <button type="button" id="newProject" class="secondary">Nieuw</button>
+        </div>
+        <label class="field">Opgeslagen
+          <select id="projectList" aria-label="Opgeslagen projecten">
+            <option value="">Kies een project…</option>
+          </select>
+        </label>
+        <button type="button" id="loadProject" class="secondary">Open project</button>
+        <p id="projectHint" class="hint">Bewaar de bronmap, de doelmap en de lijnen onder een naam. Zonder naam gebruikt FrameSnede de naam van de bronmap. Bewaren vervangt een project met dezelfde naam.</p>
         <div class="path-row">
           <input id="outputPath" type="text" spellcheck="false" placeholder="/pad/naar/uitsnede" aria-label="Doelmap">
           <button type="button" id="browseOutput">Kies</button>
@@ -203,6 +217,7 @@
           </div>
         </div>
         <button type="button" id="process" data-testid="process" disabled>Verwerk de map</button>
+        <button type="button" id="pause" class="secondary" hidden>Pauzeren</button>
         <button type="button" id="cancel" class="danger" hidden>Afbreken</button>
         <div class="progress" id="progressWrap" hidden role="progressbar" aria-label="Voortgang van de verwerking" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
           <div id="progressBar"></div>

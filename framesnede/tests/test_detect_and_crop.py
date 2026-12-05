@@ -575,3 +575,35 @@ def test_horizontal_soundtrack_is_as_wide_as_the_picture(tmp_path: Path):
     assert np.array_equal(first, second)
     picture = np.asarray(Image.open(target / "f1.png"))
     assert first.shape[1] == picture.shape[1]
+
+
+def test_resume_leaves_finished_files_untouched(tmp_path: Path):
+    source = tmp_path / "in"
+    target = tmp_path / "out"
+    source.mkdir()
+    image, truth = make_scan()
+    Image.fromarray(image, mode="RGB").save(source / "klaar.png")
+    Image.fromarray(image, mode="RGB").save(source / "nog.png")
+    found = find_perforation(image)
+    offsets = offsets_from_box(found, CropBox(*truth["picture"]))
+    marker = target
+    marker.mkdir()
+    (marker / "klaar.png").write_bytes(b"niet-overschrijven")
+    result = process_folder(
+        source,
+        target,
+        offsets,
+        side="left",
+        skip_names={"klaar.png"},
+    )
+    assert result.succeeded == 1
+    assert result.skipped == 1
+    assert result.total == 1
+    assert (target / "klaar.png").read_bytes() == b"niet-overschrijven"
+    assert (target / "nog.png").exists()
+    try:
+        process_folder(source, target, offsets, side="left", skip_names={"klaar.png", "nog.png"})
+    except ValueError as error:
+        assert "al verwerkt" in str(error)
+    else:
+        raise AssertionError("een afgewerkte map moet niet opnieuw starten")

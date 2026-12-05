@@ -234,3 +234,64 @@ def test_progress_keeps_moving_while_the_folder_count_is_slow(tmp_path: Path):
         server.shutdown()
         server.server_close()
         reset_state()
+
+
+def test_a_project_reloads_and_pause_continues_the_rest(tmp_path: Path, monkeypatch):
+    from playwright.sync_api import sync_playwright
+
+    from framesnede import batch
+
+    monkeypatch.setenv("FRAMESNEDE_PROJECTS", str(tmp_path / "projecten"))
+    output = tmp_path / "uitsnede"
+    original = batch._process_one
+
+    def paced(*args, **kwargs):
+        time.sleep(0.35)
+        return original(*args, **kwargs)
+
+    batch._process_one = paced
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                executable_path="/usr/bin/google-chrome",
+                headless=True,
+                args=["--no-sandbox", "--disable-dev-shm-usage"],
+            )
+            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            page.goto(base)
+            page.wait_for_function("() => window.__framesnede")
+            page.locator("h2", has_text="Bewaar map").wait_for()
+            page.locator("#loadDemo").click()
+            page.get_by_text("Perforatie gevonden").wait_for()
+            assert page.locator("#projectName").input_value() == "voorbeeld"
+            page.locator("#outputPath").fill(str(output))
+            before = page.evaluate("() => window.__framesnede.state().offsets.left")
+            page.locator("#saveProject").click()
+            page.locator("#status").get_by_text("bewaard").wait_for()
+            page.locator("#offLeft").fill("12")
+            page.locator("#offLeft").press("Enter")
+            page.locator("#projectList").select_option("voorbeeld")
+            page.locator("#loadProject").click()
+            page.locator("#status").get_by_text("geopend").wait_for()
+            page.wait_for_function(
+                "(value) => window.__framesnede.state().offsets && window.__framesnede.state().offsets.left === value",
+                arg=before,
+            )
+            page.get_by_role("button", name="Verwerk de map").click()
+            page.locator("#pause").click()
+            page.locator("#status").get_by_text("Gepauzeerd").wait_for(timeout=20000)
+            page.get_by_role("button", name="Ga verder met de resterende bestanden").click()
+            page.locator("#status").get_by_text("uitgesneden").wait_for(timeout=30000)
+            written = list(output.glob("*.png"))
+            assert len(written) == len(DEMO_SHIFTS)
+            browser.close()
+    finally:
+        batch._process_one = original
+        server.shutdown()
+        server.server_close()
+        reset_state()

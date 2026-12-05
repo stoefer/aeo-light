@@ -227,6 +227,115 @@ def test_cancel_stops_after_the_frame_in_progress(tmp_path: Path, monkeypatch):
         reset_state()
 
 
+def test_pause_saves_the_project_and_resume_finishes_the_rest(tmp_path: Path, monkeypatch):
+    import framesnede.batch as batch
+
+    monkeypatch.setenv("FRAMESNEDE_PROJECTS", str(tmp_path / "projecten"))
+    source = tmp_path / "scans"
+    source.mkdir()
+    for index, shift in enumerate(DEMO_SHIFTS, start=1):
+        image, _ = make_scan(shift=shift)
+        Image.fromarray(image, mode="RGB").save(source / f"frame_{index:04d}.png")
+    output = tmp_path / "uit"
+    entered = threading.Event()
+    release = threading.Event()
+    real = batch._process_one
+
+    def blocked(*args, **kwargs):
+        entered.set()
+        assert release.wait(5)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(batch, "_process_one", blocked)
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        _request(base, "/api/open", {"path": str(source)})
+        first = _request(base, "/api/frame?index=0&side=left&band=0.36")
+        perf = first["perforation"]
+        box = first["suggestion"]
+        offsets = {
+            "left": box["left"] - perf["anchor_x"],
+            "right": box["right"] - perf["anchor_x"],
+            "top": box["top"] - perf["anchor_y"],
+            "bottom": box["bottom"] - perf["anchor_y"],
+        }
+        body = {
+            "name": "",
+            "input_dir": str(source),
+            "output_dir": str(output),
+            "side": "left",
+            "band": 0.36,
+            "sensitivity": 50,
+            "offsets": offsets,
+            "reference_size": {"width": first["width"], "height": first["height"]},
+        }
+        saved = _request(base, "/api/project", body)
+        assert saved["name"] == "scans"
+        assert saved["remaining"] == len(DEMO_SHIFTS)
+        assert _request(base, "/api/projects")["projects"][0]["name"] == "scans"
+        _request(
+            base,
+            "/api/process",
+            {
+                "output_dir": str(output),
+                "side": "left",
+                "band": 0.36,
+                "offsets": offsets,
+                "reference_size": body["reference_size"],
+            },
+        )
+        assert entered.wait(10)
+        assert _request(base, "/api/pause", body)["pausing"] is True
+        release.set()
+        deadline = time.time() + 20
+        job = {}
+        while time.time() < deadline:
+            job = _request(base, "/api/job")
+            if not job["running"]:
+                break
+            time.sleep(0.05)
+        assert job["paused"] is True
+        assert job["project_name"] == "scans"
+        assert job["succeeded"] < len(DEMO_SHIFTS)
+        assert job["remaining"] == len(DEMO_SHIFTS) - job["succeeded"]
+        kept = (output / "frame_0001.png").read_bytes()
+        monkeypatch.setattr(batch, "_process_one", real)
+        _request(
+            base,
+            "/api/process",
+            {
+                "output_dir": str(output),
+                "side": "left",
+                "band": 0.36,
+                "offsets": offsets,
+                "reference_size": body["reference_size"],
+                "resume": True,
+                "project": "scans",
+            },
+        )
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            job = _request(base, "/api/job")
+            if not job["running"]:
+                break
+            time.sleep(0.05)
+        assert job["paused"] is False
+        assert job["failed"] == 0
+        assert job["succeeded"] == len(DEMO_SHIFTS) - 1
+        assert job["remaining"] == 0
+        assert (output / "frame_0001.png").read_bytes() == kept
+        assert len(list(output.glob("frame_*.png"))) == len(DEMO_SHIFTS)
+    finally:
+        release.set()
+        server.shutdown()
+        server.server_close()
+        reset_state()
+
+
 def test_running_status_does_not_carry_the_whole_failure_list():
     from framesnede import server
 
