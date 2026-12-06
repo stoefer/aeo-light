@@ -31,7 +31,7 @@ python -m framesnede
 De app opent in de browser en draait alleen op deze computer.
 
 1. Kies de map met scans (JPG, PNG, TIFF, BMP of WebP), of gebruik de voorbeeldframes.
-2. Controleer het groene kader rond de perforatie. Sleep een rand, of typ hoeveel pixels die rand naar buiten schuift. 0 volgt de meting. Die correctie geldt voor elk volgend frame. *Venster op de meting* zet ze terug op 0.
+2. Controleer het groene kader rond de perforatie. Sleep een rand, of typ hoeveel pixels die rand naar buiten schuift. Het venster kan over het hele beeld, ook als het gat maar voor een stuk in de scan staat. 0 volgt de meting. Die correctie geldt voor elk volgend frame. Vindt de meting geen gat, dan gebruikt de verwerking dit venster. *Venster op de meting* zet ze terug op 0.
 3. De vier lijnen staan bij twee perforaties al op het filmbeeld ertussen. Sleep ze bij, of typ de afstand tot de ankerhoek rechtstreeks in het veld.
 4. Blader een paar frames verder. De lijnen moeten met de perforatie mee bewegen en hetzelfde beelddeel raken.
 5. Bij film met perforatie aan één kant: vink *Optisch geluidspoor meenemen* aan. Kies *Aparte uitsnede in de map geluid* en zet de twee oranje lijnen om de strook, of kies *Bij het beeld houden* zodat het spoor in het beeldframe blijft.

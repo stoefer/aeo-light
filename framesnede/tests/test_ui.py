@@ -513,3 +513,52 @@ def test_a_shifted_duplicate_can_be_moved_out_of_the_folder(tmp_path: Path):
         server.shutdown()
         server.server_close()
         reset_state()
+
+
+def test_the_perforation_window_can_move_onto_a_cut_off_hole(tmp_path: Path):
+    from playwright.sync_api import sync_playwright
+
+    source = tmp_path / "scans"
+    source.mkdir()
+    image, _ = make_scan()
+    Image.fromarray(image[:, 140:], mode="RGB").save(source / "a.png")
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                executable_path="/usr/bin/google-chrome",
+                headless=True,
+                args=["--no-sandbox", "--disable-dev-shm-usage"],
+            )
+            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            page.goto(base)
+            page.wait_for_function("() => window.__framesnede")
+            page.locator("#inputPath").fill(str(source))
+            page.locator("#openInput").click()
+            page.get_by_text("Geen perforatie gemeten.").wait_for()
+            before = page.evaluate("() => window.__framesnede.state().perforation.y")
+            page.evaluate(
+                """() => {
+                  document.getElementById('perfTop').value = '-400';
+                  const bottom = document.getElementById('perfBottom');
+                  bottom.value = '400';
+                  bottom.dispatchEvent(new Event('change', { bubbles: true }));
+                }"""
+            )
+            page.wait_for_function("() => window.__framesnede.state().perfPad.top === -400")
+            after = page.evaluate("() => window.__framesnede.state().perforation.y")
+            assert after == before + 400
+            page.locator("#perfRight").fill("800")
+            page.locator("#perfRight").press("Enter")
+            page.wait_for_function("() => window.__framesnede.state().perfPad.right === 800")
+            width = page.evaluate("() => window.__framesnede.state().perforation.width")
+            assert width > 800
+            browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()

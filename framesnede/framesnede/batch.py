@@ -10,7 +10,13 @@ from typing import Callable
 from .crop import ANCHOR_TEXT, SIDE_NL, CropOffsets, resolve_crop, resolve_soundtrack
 
 _OPPOSITE_SIDE = {"left": "right", "right": "left", "top": "bottom", "bottom": "top"}
-from .detect import DEFAULT_SENSITIVITY, adjust_perforation, find_perforations, pad_values
+from .detect import (
+    DEFAULT_SENSITIVITY,
+    adjust_perforation,
+    find_perforations,
+    manual_perforation,
+    pad_values,
+)
 from .images import list_frames, load_frame, save_frame, to_rgb8
 
 ProgressFn = Callable[[int, int, str], None]
@@ -103,6 +109,7 @@ def process_folder(
     skip_names: set[str] | None = None,
     only_names: set[str] | None = None,
     perf_pad: tuple[int, int, int, int] | dict | None = None,
+    manual_window: bool = False,
 ) -> BatchResult:
     if side == "auto":
         raise ValueError("Zet de kant vast voordat de map verwerkt wordt.")
@@ -155,6 +162,7 @@ def process_folder(
             reference_size=reference_size,
             geluid_dir=geluid_dir,
             perf_pad=perf_pad,
+            manual_window=manual_window,
         )
         results.append(outcome)
         if on_result:
@@ -336,6 +344,7 @@ def _process_one(
     geluid_dir: Path | None = None,
     save: bool = True,
     perf_pad: tuple[int, int, int, int] | dict | None = None,
+    manual_window: bool = False,
 ) -> FrameResult:
     try:
         image = load_frame(source)
@@ -371,11 +380,13 @@ def _process_one(
     except Exception as error:
         return FrameResult(source.name, False, f"Detectie mislukt: {error}")
     if not holes:
-        return FrameResult(
-            source.name,
-            False,
-            "Geen lichte perforatie in de donkere rand gevonden.",
-        )
+        if not manual_window:
+            return FrameResult(
+                source.name,
+                False,
+                "Geen lichte perforatie in de donkere rand gevonden.",
+            )
+        holes = [manual_perforation(width, height, side)]
     holes = [adjust_perforation(hole, perf_pad, width, height) for hole in holes]
 
     # Het best scorende gat staat vooraan. Een afgesneden gat aan de rand

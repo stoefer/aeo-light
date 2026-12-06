@@ -39,6 +39,7 @@ const state = {
   anchorMode: "hole",
   fallback: false,
   perfPad: { left: 0, top: 0, right: 0, bottom: 0 },
+  useManualWindow: false,
 };
 
 const el = (id) => document.getElementById(id);
@@ -265,6 +266,7 @@ function applyOpened(opened) {
     state.pendingOffsets = restore.offsets ? { ...restore.offsets } : null;
     state.pendingReference = restore.reference_size || null;
     state.perfPad = clampPad(restore.perf_pad);
+    state.useManualWindow = Boolean(restore.manual_window);
     if ("shift_pixels" in restore) applyShiftPixels(restore.shift_pixels);
     scheduleOutputCount();
   } else {
@@ -272,6 +274,7 @@ function applyOpened(opened) {
     state.skipped = new Set();
     state.projectName = folderTitle(opened.path);
     state.perfPad = { left: 0, top: 0, right: 0, bottom: 0 };
+    state.useManualWindow = false;
     el("projectName").value = state.projectName;
   }
   world.hidden = true;
@@ -306,9 +309,18 @@ async function loadFrame(index) {
     if (request !== state.token) return;
     state.index = index;
     state.info = info;
+    info.manual = false;
+    if (!info.perforation && info.manual_perforation) {
+      info.perforation = info.manual_perforation;
+      info.suggestion = info.manual_suggestion || null;
+      info.manual = true;
+      info.message = "Geen perforatie gemeten.";
+      info.anchor_text =
+        "Zet het groene venster op het zichtbare stuk van het gat. Je kunt het over het hele beeld schuiven. Frames zonder gemeten perforatie gebruiken dit venster.";
+    }
     info.rawPerforation = info.perforation ? { ...info.perforation } : null;
     info.perforation = adjustedPerforation(info.rawPerforation, state.perfPad, info.width, info.height);
-    if (info.perforation && state.sideChoice === "auto" && !state.lockedSide) {
+    if (info.perforation && state.sideChoice === "auto" && !state.lockedSide && !info.manual) {
       state.lockedSide = info.perforation.side;
     }
     adoptFrame(info);
@@ -650,6 +662,10 @@ function paintChrome() {
   if (!info) {
     el("perfSummary").textContent = "Nog niet gemeten.";
     el("anchorText").textContent = "";
+  } else if (info.manual) {
+    el("perfSummary").textContent =
+      "Geen perforatie gemeten. Zet het groene venster op het zichtbare stuk van het gat.";
+    el("anchorText").textContent = info.anchor_text || "";
   } else if (!info.perforation) {
     el("perfSummary").textContent = info.message;
     el("anchorText").textContent = state.anchorMode === "corner"
@@ -1221,7 +1237,7 @@ function clampPad(pad) {
   const number = (value) => {
     const parsed = Number(value);
     if (!Number.isFinite(parsed)) return 0;
-    return clamp(Math.round(parsed), -500, 500);
+    return clamp(Math.round(parsed), -100000, 100000);
   };
   return {
     left: number(source.left),
@@ -1297,6 +1313,8 @@ function setPerfPad(pad) {
     }
   }
   state.perfPad = next;
+  if (state.info && state.info.manual) state.useManualWindow = padActive();
+  else if (!padActive()) state.useManualWindow = false;
   if (state.info && state.info.rawPerforation) {
     state.info.perforation = adjustedPerforation(
       state.info.rawPerforation,
@@ -1336,7 +1354,7 @@ function commitPerfPad() {
 function readPad(value) {
   const text = String(value).trim();
   if (!/^-?\d+$/.test(text)) return null;
-  return clamp(Number(text), -500, 500);
+  return clamp(Number(text), -100000, 100000);
 }
 
 function syncPerfFields() {
@@ -1371,12 +1389,19 @@ function movePerf(event) {
   if (state.drag.edge === "move") {
     const origin = screenToPreview(state.drag.x, state.drag.y);
     if (!origin) return;
-    const dx = fullX - Math.round(origin.x * info.width / info.preview_width);
-    const dy = fullY - Math.round(origin.y * info.height / info.preview_height);
-    pad.left = state.drag.pad.left - dx;
-    pad.right = state.drag.pad.right + dx;
-    pad.top = state.drag.pad.top - dy;
-    pad.bottom = state.drag.pad.bottom + dy;
+    let dx = fullX - Math.round(origin.x * info.width / info.preview_width);
+    let dy = fullY - Math.round(origin.y * info.height / info.preview_height);
+    const base = state.drag.pad;
+    const x1 = raw.x - base.left;
+    const y1 = raw.y - base.top;
+    const x2 = raw.x + raw.width + base.right;
+    const y2 = raw.y + raw.height + base.bottom;
+    dx = clamp(dx, -x1, info.width - x2);
+    dy = clamp(dy, -y1, info.height - y2);
+    pad.left = base.left - dx;
+    pad.right = base.right + dx;
+    pad.top = base.top - dy;
+    pad.bottom = base.bottom + dy;
   } else if (state.drag.edge === "left") pad.left = raw.x - fullX;
   else if (state.drag.edge === "right") pad.right = fullX - (raw.x + raw.width);
   else if (state.drag.edge === "top") pad.top = raw.y - fullY;
@@ -1462,6 +1487,7 @@ async function startProcess() {
       perf_pad: { ...state.perfPad },
       skipped: [...state.skipped],
       shift_pixels: shiftPixelsValue(),
+      manual_window: state.useManualWindow,
     });
     pollJob();
   } catch (error) {
@@ -1509,6 +1535,7 @@ async function startRetry() {
       sound_attached: state.soundAttached,
       perf_pad: { ...state.perfPad },
       shift_pixels: shiftPixelsValue(),
+      manual_window: state.useManualWindow,
     });
     pollJob();
   } catch (error) {
@@ -1885,6 +1912,7 @@ function projectPayload() {
     reference_size: state.referenceSize,
     skipped: [...state.skipped],
     shift_pixels: shiftPixelsValue(),
+    manual_window: state.useManualWindow,
   };
 }
 

@@ -23,7 +23,14 @@ from .crop import (
     separate_picture_from_soundtrack,
     suggest_soundtrack_box,
 )
-from .detect import DEFAULT_BAND, DEFAULT_SENSITIVITY, SIDES, find_perforations, pad_values
+from .detect import (
+    DEFAULT_BAND,
+    DEFAULT_SENSITIVITY,
+    SIDES,
+    find_perforations,
+    manual_perforation,
+    pad_values,
+)
 from .duplicates import find_duplicate_frames, move_duplicates
 from .images import IMAGE_EXTENSIONS, entry_kind, list_frames, load_frame, to_rgb8
 from .picker import pick_folder, windows_drives
@@ -437,10 +444,19 @@ def _inspect(
     suggestion = None
     soundtrack = None
     attached_suggestion = None
+    manual = None
+    manual_suggestion = None
     if perforation is None:
         message = "Geen lichte perforatie in een donkere rand gevonden."
-        anchor_text = None
+        anchor_text = (
+            "Zet het groene venster op het zichtbare stuk van het gat. "
+            "Je kunt het over het hele beeld schuiven."
+        )
         found = None
+        chosen = side if side in SIDES else "left"
+        manual_hole = manual_perforation(width, height, chosen)
+        manual = manual_hole.to_dict()
+        manual_suggestion = clamp_box(nominal_picture_box(manual_hole), width, height).to_dict()
     else:
         opposite_side = {"left": "right", "right": "left", "top": "bottom", "bottom": "top"}[
             perforation.side
@@ -484,6 +500,8 @@ def _inspect(
             f"&sensitivity={sensitivity}"
         ),
         "perforation": found,
+        "manual_perforation": manual,
+        "manual_suggestion": manual_suggestion,
         "suggestion": suggestion,
         "attached": attached_suggestion,
         "soundtrack": soundtrack,
@@ -583,6 +601,7 @@ def _save_project(payload: dict) -> dict:
         "band": band,
         "sensitivity": sensitivity,
         "shift_pixels": _shift_pixels(payload),
+        "manual_window": bool(payload.get("manual_window")),
         "offsets": offsets.to_dict(),
         "sound": bool(payload.get("sound")),
         "sound_attached": bool(payload.get("sound_attached")),
@@ -691,6 +710,7 @@ def _start_job(payload: dict) -> dict:
     if size:
         reference = (int(size["width"]), int(size["height"]))
     perf_pad = pad_values(payload.get("perf_pad"))
+    manual_window = bool(payload.get("manual_window"))
     retry = bool(payload.get("retry_skipped"))
     only_names: set[str] | None = None
     skip: set[str] = set()
@@ -732,6 +752,7 @@ def _start_job(payload: dict) -> dict:
         "band": band,
         "sensitivity": sensitivity,
         "shift_pixels": _shift_pixels(payload),
+        "manual_window": manual_window,
         "offsets": offsets.to_dict(),
         "sound": bool(payload.get("sound")),
         "sound_attached": bool(payload.get("sound_attached")),
@@ -791,6 +812,7 @@ def _start_job(payload: dict) -> dict:
                 skip_names=skip,
                 only_names=only_names,
                 perf_pad=perf_pad,
+                manual_window=manual_window,
             )
             with STATE.lock:
                 pause_payload = STATE.pause_request

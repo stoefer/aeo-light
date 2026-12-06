@@ -20,7 +20,15 @@ from framesnede.crop import (
     separate_picture_from_soundtrack,
     suggest_soundtrack_box,
 )
-from framesnede.detect import Perforation, adjust_perforation, dark_limits, find_perforation, find_perforations
+from framesnede.detect import (
+    Perforation,
+    adjust_perforation,
+    dark_limits,
+    find_perforation,
+    find_perforations,
+    manual_perforation,
+    pad_values,
+)
 from framesnede.images import list_frames
 from framesnede.synthetic import DEMO_SHIFTS, make_scan, perforation_from_truth
 
@@ -670,6 +678,44 @@ def test_horizontal_soundtrack_is_as_wide_as_the_picture(tmp_path: Path):
     assert np.array_equal(first, second)
     picture = np.asarray(Image.open(target / "f1.png"))
     assert first.shape[1] == picture.shape[1]
+
+
+def test_the_window_can_move_across_the_whole_scan():
+    raw = Perforation(10, 20, 30, 40, "left", 0.9, 40, 20, "inner-top")
+    adjusted = adjust_perforation(raw, {"left": 0, "top": 0, "right": 800, "bottom": 0}, 4000, 3000)
+    assert adjusted.w == 830
+    assert pad_values({"left": 4000, "top": -1200, "right": 0, "bottom": 0}) == (4000, -1200, 0, 0)
+
+
+def test_a_cut_off_hole_uses_the_placed_window(tmp_path: Path):
+    image, _ = make_scan()
+    cut = image[:, 140:]
+    assert find_perforation(cut, side="left") is None
+    height, width = cut.shape[:2]
+    source = tmp_path / "in"
+    source.mkdir()
+    Image.fromarray(cut, mode="RGB").save(source / "a.png")
+    raw = manual_perforation(width, height, "left")
+    placed = adjust_perforation(
+        raw, {"left": 0, "top": -80, "right": 40, "bottom": 80}, width, height
+    )
+    picture = nominal_picture_box(placed)
+    offsets = offsets_from_box(placed, picture)
+    skipped = process_folder(source, tmp_path / "overgeslagen", offsets, side="left")
+    assert skipped.failed == 1
+    assert not skipped.frames[0].ok
+    used = process_folder(
+        source,
+        tmp_path / "gebruikt",
+        offsets,
+        side="left",
+        perf_pad={"left": 0, "top": -80, "right": 40, "bottom": 80},
+        manual_window=True,
+    )
+    assert used.failed == 0, [frame.message for frame in used.frames if not frame.ok]
+    assert used.frames[0].perforation["y"] == placed.y
+    assert used.frames[0].perforation["width"] == placed.w
+    assert (tmp_path / "gebruikt" / "a.png").is_file()
 
 
 def test_perforation_window_can_be_shifted():

@@ -862,7 +862,36 @@ def pad_values(pad) -> tuple[int, int, int, int]:
             values.append(0)
     while len(values) < 4:
         values.append(0)
-    return tuple(max(-500, min(500, value)) for value in values)
+    # Het venster mag over het hele beeld, ook bij een grote scan.
+    # 100000 dekt die scans; het resultaat blijft daarna binnen het beeld.
+    return tuple(max(-PAD_LIMIT, min(PAD_LIMIT, value)) for value in values)
+
+
+PAD_LIMIT = 100_000
+
+
+def manual_perforation(width: int, height: int, side: str) -> Perforation:
+    """Startvenster als het gat niet gemeten is.
+
+    Het staat tegen de scanrand, ongeveer in het midden. De gebruiker schuift
+    het naar het stuk van de perforatie dat nog in beeld staat.
+    """
+
+    chosen = side if side in SIDES else "left"
+    short = max(1, min(int(width), int(height)))
+    along = max(48, int(round(short * 0.08)))
+    across = max(36, int(round(along * 1.45)))
+    if chosen in ("left", "right"):
+        box_w = min(across, int(width))
+        box_h = min(along, int(height))
+        y = max(0, (int(height) - box_h) // 2)
+        x = 0 if chosen == "left" else int(width) - box_w
+    else:
+        box_w = min(along, int(width))
+        box_h = min(across, int(height))
+        x = max(0, (int(width) - box_w) // 2)
+        y = 0 if chosen == "top" else int(height) - box_h
+    return _perforation(int(x), int(y), int(box_w), int(box_h), chosen, 0.0)
 
 
 def adjust_perforation(
