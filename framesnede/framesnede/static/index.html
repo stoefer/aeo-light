@@ -121,6 +121,18 @@
         <button type="button" id="openInput" class="secondary">Open map</button>
         <p id="inputCount" class="hint">Geen map geopend.</p>
         <button type="button" id="loadDemo" class="ghost">Voorbeeldframes</button>
+        <p class="hint">Soms wordt hetzelfde filmbeeld tweemaal gefotografeerd. De perforatie staat dan een stuk hoger of lager dan bij de andere frames. Die afwijkende opname kun je uit de bronmap halen.</p>
+        <button type="button" id="findDuplicates" class="secondary" disabled>Zoek dubbele opnames</button>
+        <button type="button" id="dupCancel" class="danger" hidden>Afbreken</button>
+        <div class="progress" id="dupProgressWrap" hidden role="progressbar" aria-label="Voortgang van het zoeken" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div id="dupProgressBar"></div>
+        </div>
+        <p id="dupEta" class="eta-box" hidden><span>Resterende tijd</span><strong id="dupEtaValue"></strong></p>
+        <p id="dupProgressText" class="hint"></p>
+        <p id="dupSummary" class="hint"></p>
+        <textarea id="dupList" class="scan-list" readonly hidden></textarea>
+        <button type="button" id="extractDuplicates" class="secondary" hidden>Haal ze uit de bronmap</button>
+        <p id="dupHint" class="hint" hidden>De afwijkende opname verhuist naar de map dubbel in de bronmap. De andere opname blijft staan.</p>
       </section>
 
       <section class="panel" data-panel="perforation">

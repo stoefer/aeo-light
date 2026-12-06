@@ -460,3 +460,52 @@ def test_skipped_frames_can_be_added_after_the_detection_changes(tmp_path: Path)
         server.shutdown()
         server.server_close()
         reset_state()
+
+
+def test_a_shifted_duplicate_can_be_moved_out_of_the_folder(tmp_path: Path):
+    from playwright.sync_api import sync_playwright
+
+    source = tmp_path / "scans"
+    source.mkdir()
+    normal, _ = make_scan(shift=(0, 0))
+    again, _ = make_scan(shift=(0, 90))
+    other, _ = make_scan(shift=(0, 0))
+    other = other.copy()
+    other[300:700, 400:1000] = (20, 90, 210)
+    Image.fromarray(normal, mode="RGB").save(source / "a.png")
+    Image.fromarray(again, mode="RGB").save(source / "b.png")
+    Image.fromarray(normal, mode="RGB").save(source / "c.png")
+    Image.fromarray(other, mode="RGB").save(source / "d.png")
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                executable_path="/usr/bin/google-chrome",
+                headless=True,
+                args=["--no-sandbox", "--disable-dev-shm-usage"],
+            )
+            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            page.goto(base)
+            page.wait_for_function("() => window.__framesnede")
+            page.locator("#inputPath").fill(str(source))
+            page.locator("#openInput").click()
+            page.get_by_text("Perforatie gevonden").wait_for()
+            page.get_by_role("button", name="Zoek dubbele opnames").click()
+            page.locator("#dupSummary").get_by_text("1 afwijkende opname.").wait_for(timeout=20000)
+            assert "b.png" in page.locator("#dupList").input_value()
+            assert "lager" in page.locator("#dupList").input_value()
+            page.get_by_role("button", name="Haal die opname uit de bronmap").click()
+            page.locator("#status").get_by_text("1 opname verhuisd").wait_for()
+            page.locator("#inputCount").get_by_text("3 frames in deze map").wait_for()
+            assert not (source / "b.png").exists()
+            assert (source / "dubbel" / "b.png").is_file()
+            assert (source / "a.png").is_file()
+            browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()

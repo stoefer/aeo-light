@@ -10,6 +10,7 @@ const state = {
   sensitivity: 50,
   lastScan: null,
   previousScan: null,
+  duplicates: [],
   mode: "scan",
   sound: false,
   soundAttached: false,
@@ -63,6 +64,8 @@ function init() {
   el("sensitivity").addEventListener("input", onSensitivity);
   el("resetDetection").addEventListener("click", resetDetection);
   el("scanErrors").addEventListener("click", startScan);
+  el("findDuplicates").addEventListener("click", startDuplicates);
+  el("extractDuplicates").addEventListener("click", extractDuplicates);
   el("relock").addEventListener("click", () => {
     state.sideChoice = "auto";
     state.lockedSide = null;
@@ -142,6 +145,7 @@ function init() {
   el("projectList").addEventListener("change", paintChrome);
   el("cancel").addEventListener("click", abortJob);
   el("scanCancel").addEventListener("click", abortJob);
+  el("dupCancel").addEventListener("click", abortJob);
   el("outputPath").addEventListener("input", scheduleOutputCount);
   el("closeModal").addEventListener("click", closeModal);
   el("useDir").addEventListener("click", useDirectory);
@@ -272,6 +276,12 @@ function applyOpened(opened) {
   el("viewSound").classList.remove("active");
   el("scrub").max = String(Math.max(0, opened.count - 1));
   el("scrub").value = "0";
+  state.duplicates = [];
+  el("dupSummary").textContent = "";
+  el("dupList").hidden = true;
+  el("dupList").value = "";
+  el("extractDuplicates").hidden = true;
+  el("dupHint").hidden = true;
   paintCounts();
   closeModal();
   setStatus("");
@@ -665,6 +675,8 @@ function paintChrome() {
   if (!state.jobRunning) {
     el("process").disabled = !ready;
     el("scanErrors").disabled = !ready;
+    el("findDuplicates").disabled = !ready;
+    el("extractDuplicates").disabled = state.duplicates.length === 0;
   }
   const busy = state.jobRunning;
   el("saveProject").disabled = busy || !state.inputDir;
@@ -1579,25 +1591,37 @@ function beginJob(kind) {
   el("process").disabled = true;
   el("retrySkipped").disabled = true;
   el("scanErrors").disabled = true;
+  el("findDuplicates").disabled = true;
+  el("extractDuplicates").disabled = true;
   const scan = kind === "scan";
-  el("pause").hidden = scan;
+  const duplicates = kind === "duplicates";
+  const quiet = scan || duplicates;
+  el("pause").hidden = quiet;
   el("pause").disabled = true;
   el("pause").textContent = "Pauzeren";
   el("scanCancel").hidden = !scan;
+  el("dupCancel").hidden = !duplicates;
   el("scanProgressWrap").hidden = !scan;
+  el("dupProgressWrap").hidden = !duplicates;
   el("scanProgressBar").style.width = "0";
+  el("dupProgressBar").style.width = "0";
   el("scanProgressText").textContent = "";
+  el("dupProgressText").textContent = "";
   el("scanEta").hidden = !scan;
-  el("progressEta").hidden = scan;
+  el("dupEta").hidden = !duplicates;
+  el("progressEta").hidden = quiet;
   el("scanEtaValue").textContent = "resterende tijd berekenen…";
+  el("dupEtaValue").textContent = "resterende tijd berekenen…";
   el("progressEtaValue").textContent = "resterende tijd berekenen…";
-  el("cancel").hidden = scan;
+  el("cancel").hidden = quiet;
   el("cancel").disabled = false;
   el("scanCancel").disabled = false;
+  el("dupCancel").disabled = false;
   el("cancel").textContent = "Afbreken";
   el("scanCancel").textContent = "Afbreken";
-  el("progressWrap").hidden = scan;
-  if (!scan) el("progressBar").style.width = "0";
+  el("dupCancel").textContent = "Afbreken";
+  el("progressWrap").hidden = quiet;
+  if (!quiet) el("progressBar").style.width = "0";
 }
 
 function endJob() {
@@ -1609,13 +1633,19 @@ function endJob() {
   el("pause").textContent = "Pauzeren";
   el("cancel").hidden = true;
   el("scanCancel").hidden = true;
+  el("dupCancel").hidden = true;
   el("cancel").disabled = false;
   el("scanCancel").disabled = false;
+  el("dupCancel").disabled = false;
   el("cancel").textContent = "Afbreken";
   el("scanCancel").textContent = "Afbreken";
+  el("dupCancel").textContent = "Afbreken";
   el("scanProgressWrap").hidden = true;
+  el("dupProgressWrap").hidden = true;
   el("scanProgressText").textContent = "";
+  el("dupProgressText").textContent = "";
   el("scanEta").hidden = true;
+  el("dupEta").hidden = true;
   el("progressEta").hidden = true;
   paintChrome();
 }
@@ -1642,8 +1672,10 @@ async function abortJob() {
   state.pausing = false;
   el("cancel").disabled = true;
   el("scanCancel").disabled = true;
+  el("dupCancel").disabled = true;
   el("cancel").textContent = "Afbreken…";
   el("scanCancel").textContent = "Afbreken…";
+  el("dupCancel").textContent = "Afbreken…";
   try {
     await post("/api/cancel", {});
   } catch (error) {
@@ -1729,8 +1761,9 @@ function paintJobProgress(job) {
   const current = job.current || 0;
   const percent = total ? Math.min(100, Math.round((current / total) * 100)) : 0;
   const scan = job.kind === "scan";
-  const bar = scan ? el("scanProgressBar") : el("progressBar");
-  const text = scan ? el("scanProgressText") : el("progressText");
+  const duplicates = job.kind === "duplicates";
+  const bar = duplicates ? el("dupProgressBar") : scan ? el("scanProgressBar") : el("progressBar");
+  const text = duplicates ? el("dupProgressText") : scan ? el("scanProgressText") : el("progressText");
   bar.style.width = `${percent}%`;
   bar.parentElement.setAttribute("aria-valuenow", String(percent));
   const pausing = state.pausing || job.pausing;
@@ -1739,11 +1772,11 @@ function paintJobProgress(job) {
     : state.aborting || job.stopping
       ? "afbreken na dit frame"
       : etaText(current, total, state.jobStartedAt);
-  if (!scan && state.jobRunning) el("pause").disabled = state.pausing;
+  if (!scan && !duplicates && state.jobRunning) el("pause").disabled = state.pausing;
   const name = job.name ? ` · ${job.name}` : "";
   text.textContent = total ? `${current} / ${total} · ${percent}%${name}` : "";
-  const etaBox = scan ? el("scanEta") : el("progressEta");
-  const etaValue = scan ? el("scanEtaValue") : el("progressEtaValue");
+  const etaBox = duplicates ? el("dupEta") : scan ? el("scanEta") : el("progressEta");
+  const etaValue = duplicates ? el("dupEtaValue") : scan ? el("scanEtaValue") : el("progressEtaValue");
   etaBox.hidden = false;
   etaValue.textContent = eta;
   if (job.kind === "process") {
@@ -1919,7 +1952,7 @@ async function pollJob() {
     job = await getJson("/api/job", 4000);
     if (!state.jobRunning) return;
     paintJobProgress(job);
-    if (job.kind !== "scan") {
+    if (job.kind !== "scan" && job.kind !== "duplicates") {
       el("failures").replaceChildren(
         ...(job.failures || []).map((failure) => {
           const item = document.createElement("li");
@@ -1933,6 +1966,11 @@ async function pollJob() {
       el("scanSummary").textContent = job.total
         ? `Scannen… ${job.current} / ${job.total}. ${eta}`
         : "Map scannen…";
+    }
+    if (job.running && job.kind === "duplicates") {
+      el("dupSummary").textContent = job.total
+        ? `Dubbele opnames zoeken… ${job.current} / ${job.total}.`
+        : "Dubbele opnames zoeken…";
     }
     if (!job.running) {
       if (Array.isArray(job.skipped)) state.skipped = new Set(job.skipped);
@@ -1948,6 +1986,10 @@ async function pollJob() {
       if (job.kind === "process") refreshOutputCount();
       if (job.kind === "scan") {
         finishScan(job);
+        return;
+      }
+      if (job.kind === "duplicates") {
+        finishDuplicates(job);
         return;
       }
       const summary = job.retry
@@ -1990,6 +2032,94 @@ function retrySummary(job) {
   if (!still) return `${addedText}.`;
   const stillText = still === 1 ? "1 blijft over" : `${still} blijven over`;
   return `${addedText}, ${stillText}.`;
+}
+
+async function startDuplicates() {
+  if (!state.offsets || !state.inputDir) return;
+  const { side } = jobSettings();
+  if (!side) {
+    setStatus("Er is nog geen perforatie gevonden om de opnames te vergelijken.", true);
+    return;
+  }
+  state.duplicates = [];
+  el("dupList").hidden = true;
+  el("dupList").value = "";
+  el("extractDuplicates").hidden = true;
+  el("dupHint").hidden = true;
+  el("dupSummary").textContent = "Dubbele opnames zoeken…";
+  beginJob("duplicates");
+  try {
+    await post("/api/duplicates", {
+      side,
+      band: state.band,
+      sensitivity: state.sensitivity,
+    });
+    pollJob();
+  } catch (error) {
+    setStatus(error.message, true);
+    endJob();
+  }
+}
+
+function finishDuplicates(job) {
+  if (job.error) {
+    el("dupSummary").textContent = job.error;
+    setStatus(job.error, true);
+    return;
+  }
+  state.duplicates = job.duplicates || [];
+  const count = state.duplicates.length;
+  const stopped = job.cancelled ? "Gestopt. " : "";
+  if (!count) {
+    el("dupSummary").textContent = `${stopped}Geen dubbele opnames gevonden.`;
+    el("dupList").hidden = true;
+    el("extractDuplicates").hidden = true;
+    el("dupHint").hidden = true;
+    setStatus(el("dupSummary").textContent);
+    return;
+  }
+  el("dupSummary").textContent = count === 1
+    ? `${stopped}1 afwijkende opname.`
+    : `${stopped}${count} afwijkende opnames.`;
+  el("dupList").hidden = false;
+  el("dupList").value = state.duplicates.map((item) => item.message).join("\n");
+  el("extractDuplicates").hidden = false;
+  el("extractDuplicates").disabled = false;
+  el("extractDuplicates").textContent = count === 1
+    ? "Haal die opname uit de bronmap"
+    : "Haal ze uit de bronmap";
+  el("dupHint").hidden = false;
+  setStatus(el("dupSummary").textContent);
+}
+
+async function extractDuplicates() {
+  if (!state.duplicates.length || state.jobRunning) return;
+  el("extractDuplicates").disabled = true;
+  try {
+    const result = await post("/api/duplicates/extract", {
+      names: state.duplicates.map((item) => item.name),
+    });
+    const current = state.frames[state.index];
+    state.frames = result.frames || [];
+    state.duplicates = [];
+    el("dupList").hidden = true;
+    el("extractDuplicates").hidden = true;
+    el("dupHint").hidden = true;
+    const moved = (result.moved || []).length;
+    const folder = result.folder || "dubbel";
+    el("dupSummary").textContent = moved === 1
+      ? `1 opname verhuisd naar ${folder}. De andere opname blijft staan.`
+      : `${moved} opnames verhuisd naar ${folder}. De andere opnames blijven staan.`;
+    el("scrub").max = String(Math.max(0, state.frames.length - 1));
+    let index = state.frames.indexOf(current);
+    if (index < 0) index = Math.min(state.index, Math.max(0, state.frames.length - 1));
+    paintCounts();
+    setStatus(el("dupSummary").textContent);
+    loadFrame(index);
+  } catch (error) {
+    el("extractDuplicates").disabled = false;
+    setStatus(error.message, true);
+  }
 }
 
 function finishScan(job) {

@@ -24,6 +24,7 @@ from .crop import (
     suggest_soundtrack_box,
 )
 from .detect import DEFAULT_BAND, DEFAULT_SENSITIVITY, SIDES, find_perforations, pad_values
+from .duplicates import find_duplicate_frames, move_duplicates
 from .images import IMAGE_EXTENSIONS, entry_kind, list_frames, load_frame, to_rgb8
 from .picker import pick_folder, windows_drives
 from .synthetic import write_demo
@@ -58,6 +59,7 @@ def _idle_job() -> dict:
         "kind": None,
         "sensitivity": None,
         "band_fraction": None,
+        "duplicates": [],
     }
 
 
@@ -160,6 +162,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(200, _start_job(payload))
             elif parsed.path == "/api/scan":
                 self._send_json(200, _start_scan(payload))
+            elif parsed.path == "/api/duplicates":
+                self._send_json(200, _start_duplicates(payload))
+            elif parsed.path == "/api/duplicates/extract":
+                self._send_json(200, _extract_duplicates(payload))
             elif parsed.path == "/api/cancel":
                 STATE.cancel.set()
                 with STATE.lock:
@@ -331,9 +337,11 @@ def _job_payload() -> dict:
             "sensitivity": job["sensitivity"],
             "band_fraction": job["band_fraction"],
         }
+        duplicates = list(job.get("duplicates") or [])
     payload["failures"] = failures[-20:] if running else failures
     payload["completed"] = [] if running else list(job_completed)
     payload["skipped"] = [] if running else list(job_skipped)
+    payload["duplicates"] = [] if running else duplicates
     return payload
 
 
@@ -922,3 +930,82 @@ def _start_scan(payload: dict) -> dict:
 
     threading.Thread(target=run, daemon=True).start()
     return {"ok": True}
+
+
+def _start_duplicates(payload: dict) -> dict:
+    with STATE.lock:
+        if STATE.job["running"]:
+            raise ValueError("Er loopt al een verwerking.")
+        input_dir = STATE.input_dir
+        if input_dir is None:
+            raise ValueError("Open eerst een bronmap.")
+    side = payload.get("side")
+    if side not in SIDES:
+        raise ValueError("Zet eerst de kant van de perforatie vast.")
+    band = float(payload.get("band", DEFAULT_BAND))
+    sensitivity = float(payload.get("sensitivity", DEFAULT_SENSITIVITY))
+    STATE.cancel.clear()
+    with STATE.lock:
+        STATE.job = _idle_job()
+        STATE.job["running"] = True
+        STATE.job["kind"] = "duplicates"
+        STATE.job["sensitivity"] = sensitivity
+        STATE.job["band_fraction"] = band
+
+    def on_progress(current: int, total: int, name: str) -> None:
+        with STATE.lock:
+            STATE.job["current"] = current
+            STATE.job["total"] = total
+            STATE.job["name"] = name
+
+    def run() -> None:
+        try:
+            outcome = find_duplicate_frames(
+                input_dir,
+                side=side,
+                band_fraction=band,
+                sensitivity=sensitivity,
+                on_progress=on_progress,
+                should_cancel=STATE.cancel.is_set,
+            )
+            with STATE.lock:
+                STATE.job["running"] = False
+                STATE.job["done"] = True
+                STATE.job["cancelled"] = outcome.cancelled
+                STATE.job["total"] = outcome.total
+                STATE.job["current"] = outcome.total
+                STATE.job["duplicates"] = [item.to_dict() for item in outcome.duplicates]
+                STATE.job["failed"] = len(outcome.duplicates)
+        except Exception as error:
+            with STATE.lock:
+                STATE.job["running"] = False
+                STATE.job["done"] = True
+                STATE.job["error"] = str(error)
+
+    threading.Thread(target=run, daemon=True).start()
+    return {"ok": True}
+
+
+def _extract_duplicates(payload: dict) -> dict:
+    with STATE.lock:
+        if STATE.job["running"]:
+            raise ValueError("Wacht tot het zoeken klaar is.")
+        input_dir = STATE.input_dir
+        if input_dir is None:
+            raise ValueError("Open eerst een bronmap.")
+    names = payload.get("names") or []
+    if not isinstance(names, list) or not names:
+        raise ValueError("Er zijn geen dubbele opnames om uit de map te halen.")
+    moved, destination = move_duplicates(input_dir, [str(name) for name in names])
+    if not moved:
+        raise ValueError("Die bestanden staan niet meer in de bronmap.")
+    frames = list_frames(input_dir)
+    with STATE.lock:
+        if STATE.input_dir is not None and STATE.input_dir.resolve() == input_dir.resolve():
+            STATE.frames = frames
+    return {
+        "moved": moved,
+        "folder": str(destination),
+        "frames": [frame.name for frame in frames],
+        "count": len(frames),
+    }
