@@ -424,6 +424,49 @@ def test_batch_skips_a_frame_without_a_hole(tmp_path: Path):
     assert not (target / "b.png").exists()
 
 
+def test_retry_adds_only_the_skipped_frame(tmp_path: Path):
+    source = tmp_path / "in"
+    target = tmp_path / "out"
+    source.mkdir()
+    good, truth = make_scan()
+    pale, _ = make_scan(border=90)
+    other, _ = make_scan(width=1600, height=1200)
+    Image.fromarray(good, mode="RGB").save(source / "a.png")
+    Image.fromarray(pale, mode="RGB").save(source / "b.png")
+    Image.fromarray(other, mode="RGB").save(source / "c.png")
+    found = find_perforation(good)
+    picture = truth["picture"]
+    offsets = offsets_from_box(found, CropBox(*picture))
+    size = (good.shape[1], good.shape[0])
+    first = process_folder(source, target, offsets, side="left", reference_size=size, sensitivity=50)
+    assert first.succeeded == 1
+    assert first.failed == 2
+    kept = (target / "a.png").read_bytes()
+    report = json.loads((target / "framesnede-rapport.json").read_text(encoding="utf-8"))
+    assert report["skipped"] == ["b.png", "c.png"]
+    second = process_folder(
+        source,
+        target,
+        offsets,
+        side="left",
+        reference_size=size,
+        sensitivity=100,
+        only_names={"b.png", "c.png"},
+    )
+    assert second.succeeded == 1
+    assert second.failed == 1
+    assert "Andere afmeting" in next(item.message for item in second.frames if item.name == "c.png")
+    assert second.total == 2
+    assert (target / "a.png").read_bytes() == kept
+    assert (target / "b.png").is_file()
+    assert not (target / "c.png").exists()
+    report = json.loads((target / "framesnede-rapport.json").read_text(encoding="utf-8"))
+    assert report["skipped"] == ["c.png"]
+    assert report["succeeded"] == 2
+    names = [item["name"] for item in report["frames"]]
+    assert names == ["a.png", "b.png", "c.png"]
+
+
 def test_sixteen_bit_tiff_keeps_its_depth(tmp_path: Path):
     image, truth = make_scan()
     gray = image[:, :, 0].astype(np.uint16) * 200

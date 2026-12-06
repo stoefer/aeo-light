@@ -409,3 +409,54 @@ def test_project_panel_is_first_and_panels_collapse(tmp_path: Path):
         server.shutdown()
         server.server_close()
         reset_state()
+
+
+def test_skipped_frames_can_be_added_after_the_detection_changes(tmp_path: Path):
+    from playwright.sync_api import sync_playwright
+
+    source = tmp_path / "scans"
+    source.mkdir()
+    good, _ = make_scan()
+    pale, _ = make_scan(border=90)
+    Image.fromarray(good, mode="RGB").save(source / "a.png")
+    Image.fromarray(pale, mode="RGB").save(source / "b.png")
+    output = tmp_path / "uitsnede"
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                executable_path="/usr/bin/google-chrome",
+                headless=True,
+                args=["--no-sandbox", "--disable-dev-shm-usage"],
+            )
+            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            page.goto(base)
+            page.wait_for_function("() => window.__framesnede")
+            page.locator("#inputPath").fill(str(source))
+            page.locator("#openInput").click()
+            page.get_by_text("Perforatie gevonden").wait_for()
+            page.locator("#outputPath").fill(str(output))
+            page.get_by_role("button", name="Verwerk de map").click()
+            page.locator("#retrySkipped").wait_for(state="visible", timeout=20000)
+            assert page.locator("#retrySkipped").inner_text() == "Voeg het overgeslagen frame toe"
+            assert "perforatievenster" in page.locator("#retryHint").inner_text()
+            assert (output / "a.png").is_file()
+            kept = (output / "a.png").read_bytes()
+            assert not (output / "b.png").exists()
+            page.locator("#sensitivity").evaluate(
+                "(el) => { el.value = '100'; el.dispatchEvent(new Event('input', { bubbles: true })); }"
+            )
+            page.locator("#retrySkipped").click()
+            page.locator("#status").get_by_text("1 overgeslagen frame toegevoegd.").wait_for(timeout=20000)
+            assert page.locator("#retrySkipped").is_hidden()
+            assert (output / "a.png").read_bytes() == kept
+            assert (output / "b.png").is_file()
+            browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()

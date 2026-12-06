@@ -101,6 +101,7 @@ def process_folder(
     on_result: ResultFn | None = None,
     should_cancel: CancelFn | None = None,
     skip_names: set[str] | None = None,
+    only_names: set[str] | None = None,
     perf_pad: tuple[int, int, int, int] | dict | None = None,
 ) -> BatchResult:
     if side == "auto":
@@ -124,7 +125,17 @@ def process_folder(
 
     locked = offsets.normalized()
     pending = [path for path in frames if not skip_names or path.name not in skip_names]
-    if not pending:
+    if only_names is not None:
+        # Alleen de eerder overgeslagen namen. Een bestand dat intussen al
+        # in de doelmap staat, is toegevoegd en blijft onaangeroerd.
+        pending = [
+            path
+            for path in pending
+            if path.name in only_names and not (output_dir / path.name).is_file()
+        ]
+        if not pending:
+            raise ValueError("Er zijn geen overgeslagen frames om toe te voegen.")
+    elif not pending:
         raise ValueError("Alle bestanden zijn al verwerkt.")
     results: list[FrameResult] = []
     cancelled = False
@@ -150,6 +161,8 @@ def process_folder(
             on_result(outcome, index, len(pending))
 
     succeeded = sum(1 for item in results if item.ok)
+    report_path = output_dir / "framesnede-rapport.json"
+    merged = _merged_report_frames(report_path, frames, results)
     report = {
         "model": "zwarte-rand-lichte-perforatie",
         "side": side,
@@ -175,11 +188,11 @@ def process_folder(
         "total": len(frames),
         "processed": len(results),
         "skipped_done": len(frames) - len(pending),
-        "succeeded": succeeded,
-        "failed": len(results) - succeeded,
-        "frames": [item.to_dict() for item in results],
+        "succeeded": sum(1 for item in merged if item.get("ok")),
+        "failed": sum(1 for item in merged if not item.get("ok")),
+        "skipped": [str(item["name"]) for item in merged if not item.get("ok")],
+        "frames": merged,
     }
-    report_path = output_dir / "framesnede-rapport.json"
     report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return BatchResult(
         total=len(pending),
@@ -192,6 +205,57 @@ def process_folder(
         frames=results,
         skipped=len(frames) - len(pending),
     )
+
+
+def report_skipped(output_dir: Path) -> list[str]:
+    """Namen uit het rapport die geen uitgesneden beeld in de doelmap hebben."""
+
+    path = output_dir / "framesnede-rapport.json"
+    if not path.is_file():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    if not isinstance(data, dict):
+        return []
+    names = data.get("skipped")
+    if not isinstance(names, list):
+        names = [
+            item.get("name")
+            for item in data.get("frames") or []
+            if isinstance(item, dict) and not item.get("ok")
+        ]
+    skipped: list[str] = []
+    for name in names:
+        if not isinstance(name, str) or not name or name in skipped:
+            continue
+        if (output_dir / name).is_file():
+            continue
+        skipped.append(name)
+    return skipped
+
+
+def _merged_report_frames(
+    report_path: Path,
+    frames: list[Path],
+    results: list[FrameResult],
+) -> list[dict]:
+    """Houd eerdere frames in het rapport en vervang wat deze run deed."""
+
+    previous: dict[str, dict] = {}
+    if report_path.is_file():
+        try:
+            data = json.loads(report_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            data = None
+        if isinstance(data, dict):
+            for item in data.get("frames") or []:
+                if isinstance(item, dict) and item.get("name"):
+                    previous[str(item["name"])] = item
+    for item in results:
+        previous[item.name] = item.to_dict()
+    return [previous[path.name] for path in frames if path.name in previous]
 
 
 def scan_folder(

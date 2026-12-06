@@ -29,6 +29,7 @@ const state = {
   outputExists: false,
   outputCountToken: 0,
   completed: new Set(),
+  skipped: new Set(),
   projectName: "",
   restore: null,
   pendingOffsets: null,
@@ -133,6 +134,7 @@ function init() {
   });
   el("zoomOne").addEventListener("click", zoomOneToOne);
   el("process").addEventListener("click", startProcess);
+  el("retrySkipped").addEventListener("click", startRetry);
   el("pause").addEventListener("click", pauseJob);
   el("saveProject").addEventListener("click", saveProject);
   el("newProject").addEventListener("click", newProject);
@@ -234,6 +236,7 @@ function applyOpened(opened) {
   el("inputPath").value = opened.path;
   if (restore) {
     state.completed = new Set(restore.completed || []);
+    state.skipped = new Set(restore.skipped || []);
     state.projectName = restore.name || "";
     el("projectName").value = state.projectName;
     el("outputPath").value = restore.output_dir || "";
@@ -257,6 +260,7 @@ function applyOpened(opened) {
     scheduleOutputCount();
   } else {
     state.completed = new Set();
+    state.skipped = new Set();
     state.projectName = folderTitle(opened.path);
     state.perfPad = { left: 0, top: 0, right: 0, bottom: 0 };
     el("projectName").value = state.projectName;
@@ -669,6 +673,7 @@ function paintChrome() {
   el("projectList").disabled = busy;
   el("projectName").disabled = busy;
   paintProcessButton();
+  paintRetry();
   paintProjectHint();
   paintCounts();
   el("resetLines").disabled = !(info && info.perforation && info.suggestion);
@@ -1433,7 +1438,54 @@ async function startProcess() {
       offsets,
       reference_size: state.referenceSize,
       resume,
-      project: resume ? state.projectName || el("projectName").value.trim() : "",
+      project: state.projectName || el("projectName").value.trim(),
+      sound: state.sound,
+      sound_attached: state.soundAttached,
+      perf_pad: { ...state.perfPad },
+      skipped: [...state.skipped],
+    });
+    pollJob();
+  } catch (error) {
+    setStatus(error.message, true);
+    endJob();
+  }
+}
+
+async function startRetry() {
+  if (!state.offsets || !state.inputDir || !state.skipped.size) return;
+  const outputDir = el("outputPath").value.trim();
+  if (!outputDir) {
+    setStatus("Kies een doelmap.", true);
+    return;
+  }
+  if (outputDir === state.inputDir) {
+    setStatus("De doelmap moet een andere map zijn dan de bronmap.", true);
+    return;
+  }
+  const side = state.lockedSide || (state.info && state.info.perforation && state.info.perforation.side);
+  if (!side) {
+    setStatus("Er is nog geen perforatie gevonden om de lijnen aan vast te zetten.", true);
+    return;
+  }
+  el("failures").replaceChildren();
+  beginJob("process");
+  setStatus("Overgeslagen frames toevoegen…");
+  try {
+    const offsets = { ...state.offsets };
+    if (!state.sound || state.soundAttached) {
+      delete offsets.sound_left;
+      delete offsets.sound_right;
+    }
+    await post("/api/process", {
+      output_dir: outputDir,
+      side,
+      band: state.band,
+      sensitivity: state.sensitivity,
+      offsets,
+      reference_size: state.referenceSize,
+      retry_skipped: true,
+      skipped: [...state.skipped],
+      project: state.projectName || el("projectName").value.trim(),
       sound: state.sound,
       sound_attached: state.soundAttached,
       perf_pad: { ...state.perfPad },
@@ -1525,6 +1577,7 @@ function beginJob(kind) {
   state.outputBase = state.outputExists ? state.outputCount || 0 : 0;
   state.pausing = false;
   el("process").disabled = true;
+  el("retrySkipped").disabled = true;
   el("scanErrors").disabled = true;
   const scan = kind === "scan";
   el("pause").hidden = scan;
@@ -1619,6 +1672,23 @@ function paintProcessButton() {
   const left = remainingFrames();
   const resume = state.completed.size > 0 && left > 0 && left < state.frames.length;
   el("process").textContent = resume ? "Ga verder met de resterende bestanden" : "Verwerk de map";
+}
+
+function paintRetry() {
+  const names = [];
+  for (const name of state.skipped) {
+    if (!state.completed.has(name) && !names.includes(name)) names.push(name);
+  }
+  const button = el("retrySkipped");
+  const hint = el("retryHint");
+  button.hidden = names.length === 0;
+  hint.hidden = names.length === 0;
+  if (!state.jobRunning) button.disabled = !(state.offsets && state.inputDir);
+  if (!names.length) return;
+  button.textContent = names.length === 1
+    ? "Voeg het overgeslagen frame toe"
+    : `Voeg ${names.length} overgeslagen frames toe`;
+  hint.textContent = "Pas de gevoeligheid, de zoekzone of het perforatievenster aan. Deze knop probeert daarna alleen de overgeslagen frames. Frames die al klaar zijn blijven staan.";
 }
 
 function paintProjectHint() {
@@ -1771,6 +1841,7 @@ function projectPayload() {
     sound_attached: state.soundAttached,
     perf_pad: { ...state.perfPad },
     reference_size: state.referenceSize,
+    skipped: [...state.skipped],
   };
 }
 
@@ -1784,6 +1855,7 @@ async function saveProject() {
     state.projectName = saved.name;
     el("projectName").value = saved.name;
     state.completed = new Set(saved.completed || []);
+    state.skipped = new Set(saved.skipped || []);
     await refreshProjectList(saved.name);
     setStatus(saved.message);
     paintChrome();
@@ -1794,6 +1866,7 @@ async function saveProject() {
 
 function newProject() {
   state.completed = new Set();
+  state.skipped = new Set();
   state.projectName = state.inputDir ? folderTitle(state.inputDir) : "Project";
   el("projectName").value = state.projectName;
   el("projectList").value = "";
@@ -1862,7 +1935,10 @@ async function pollJob() {
         : "Map scannen…";
     }
     if (!job.running) {
-      if (job.completed && job.completed.length) state.completed = new Set(job.completed);
+      if (Array.isArray(job.skipped)) state.skipped = new Set(job.skipped);
+      if (Array.isArray(job.completed) && (job.project_name || job.retry || job.paused)) {
+        state.completed = new Set(job.completed);
+      }
       if (job.project_name) {
         state.projectName = job.project_name;
         el("projectName").value = job.project_name;
@@ -1874,9 +1950,11 @@ async function pollJob() {
         finishScan(job);
         return;
       }
-      const summary = job.geluid_dir
-        ? `${job.succeeded} frames uitgesneden, ${job.failed} overgeslagen. Geluid in ${job.geluid_dir}.`
-        : `${job.succeeded} frames uitgesneden, ${job.failed} overgeslagen.`;
+      const summary = job.retry
+        ? retrySummary(job)
+        : job.geluid_dir
+          ? `${job.succeeded} frames uitgesneden, ${job.failed} overgeslagen. Geluid in ${job.geluid_dir}.`
+          : `${job.succeeded} frames uitgesneden, ${job.failed} overgeslagen.`;
       el("progressText").textContent = job.report_path ? `${summary} Rapport: ${job.report_path}` : summary;
       if (job.error) {
         setStatus(job.error, true);
@@ -1903,6 +1981,15 @@ async function pollJob() {
     state.polling = false;
   }
   if (state.jobRunning) setTimeout(pollJob, 300);
+}
+
+function retrySummary(job) {
+  const added = job.succeeded || 0;
+  const still = (job.skipped || []).length;
+  const addedText = added === 1 ? "1 overgeslagen frame toegevoegd" : `${added} overgeslagen frames toegevoegd`;
+  if (!still) return `${addedText}.`;
+  const stillText = still === 1 ? "1 blijft over" : `${still} blijven over`;
+  return `${addedText}, ${stillText}.`;
 }
 
 function finishScan(job) {

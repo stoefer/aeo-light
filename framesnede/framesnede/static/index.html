@@ -94,6 +94,8 @@
           </div>
         </div>
         <button type="button" id="process" data-testid="process" disabled>Verwerk de map</button>
+        <button type="button" id="retrySkipped" class="secondary" hidden>Voeg overgeslagen frames toe</button>
+        <p id="retryHint" class="hint" hidden>Pas de gevoeligheid, de zoekzone of het perforatievenster aan. Deze knop probeert daarna alleen de overgeslagen frames. Frames die al klaar zijn blijven staan.</p>
         <button type="button" id="pause" class="secondary" hidden>Pauzeren</button>
         <button type="button" id="cancel" class="danger" hidden>Afbreken</button>
         <div class="progress" id="progressWrap" hidden role="progressbar" aria-label="Voortgang van de verwerking" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">

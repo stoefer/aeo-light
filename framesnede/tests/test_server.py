@@ -336,6 +336,81 @@ def test_pause_saves_the_project_and_resume_finishes_the_rest(tmp_path: Path, mo
         reset_state()
 
 
+def test_retry_skipped_uses_the_new_sensitivity(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("FRAMESNEDE_PROJECTS", str(tmp_path / "projecten"))
+    source = tmp_path / "scans"
+    source.mkdir()
+    good, _ = make_scan()
+    pale, _ = make_scan(border=90)
+    Image.fromarray(good, mode="RGB").save(source / "a.png")
+    Image.fromarray(pale, mode="RGB").save(source / "b.png")
+    output = tmp_path / "uit"
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+
+    def wait_job() -> dict:
+        deadline = time.time() + 30
+        job = {}
+        while time.time() < deadline:
+            job = _request(base, "/api/job")
+            if not job["running"]:
+                break
+            time.sleep(0.05)
+        return job
+
+    try:
+        _request(base, "/api/open", {"path": str(source)})
+        first = _request(base, "/api/frame?index=0&side=left&band=0.36&sensitivity=50")
+        perf = first["perforation"]
+        box = first["suggestion"]
+        offsets = {
+            "left": box["left"] - perf["anchor_x"],
+            "right": box["right"] - perf["anchor_x"],
+            "top": box["top"] - perf["anchor_y"],
+            "bottom": box["bottom"] - perf["anchor_y"],
+        }
+        body = {
+            "name": "scans",
+            "input_dir": str(source),
+            "output_dir": str(output),
+            "side": "left",
+            "band": 0.36,
+            "sensitivity": 50,
+            "offsets": offsets,
+            "reference_size": {"width": first["width"], "height": first["height"]},
+        }
+        _request(base, "/api/project", body)
+        _request(base, "/api/process", {**body, "project": "scans"})
+        job = wait_job()
+        assert job["failed"] == 1
+        assert job["skipped"] == ["b.png"]
+        assert (output / "a.png").is_file()
+        assert not (output / "b.png").exists()
+        kept = (output / "a.png").read_bytes()
+        _request(
+            base,
+            "/api/process",
+            {**body, "project": "scans", "sensitivity": 100, "retry_skipped": True, "skipped": ["b.png"]},
+        )
+        job = wait_job()
+        assert job["error"] is None
+        assert job["retry"] is True
+        assert job["succeeded"] == 1
+        assert job["skipped"] == []
+        assert (output / "a.png").read_bytes() == kept
+        assert (output / "b.png").is_file()
+        stored = _request(base, "/api/project?name=scans")
+        assert stored["skipped"] == []
+        assert stored["sensitivity"] == 100
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()
+
+
 def test_running_status_does_not_carry_the_whole_failure_list():
     from framesnede import server
 

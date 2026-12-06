@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import project as project_store
-from .batch import process_folder, scan_folder
+from .batch import process_folder, report_skipped, scan_folder
 from .crop import (
     ANCHOR_TEXT,
     SIDE_NL,
@@ -53,6 +53,8 @@ def _idle_job() -> dict:
         "output_dir": None,
         "geluid_dir": None,
         "failures": [],
+        "skipped": [],
+        "retry": False,
         "kind": None,
         "sensitivity": None,
         "band_fraction": None,
@@ -136,7 +138,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(200, {"projects": project_store.list_projects()})
             elif path == "/api/project":
                 name = query.get("name", [""])[0]
-                self._send_json(200, project_store.load_project(name))
+                self._send_json(200, _project_view(project_store.load_project(name)))
             else:
                 self._send_json(404, {"error": "Niet gevonden."})
         except Exception as error:
@@ -304,6 +306,7 @@ def _job_payload() -> dict:
         job = STATE.job
         failures = list(job["failures"])
         job_completed = list(job.get("completed") or [])
+        job_skipped = list(job.get("skipped") or [])
         running = bool(job["running"])
         payload = {
             "running": running,
@@ -323,12 +326,14 @@ def _job_payload() -> dict:
             "report_path": job["report_path"],
             "output_dir": job["output_dir"],
             "geluid_dir": job["geluid_dir"],
+            "retry": bool(job.get("retry")),
             "kind": job["kind"],
             "sensitivity": job["sensitivity"],
             "band_fraction": job["band_fraction"],
         }
     payload["failures"] = failures[-20:] if running else failures
     payload["completed"] = [] if running else list(job_completed)
+    payload["skipped"] = [] if running else list(job_skipped)
     return payload
 
 
@@ -551,6 +556,15 @@ def _save_project(payload: dict) -> dict:
     total = len(list_frames(input_dir))
     done = len(completed)
     remaining = total - done
+    skipped = _clean_skipped(payload.get("skipped"), set(completed))
+    if "skipped" not in payload:
+        try:
+            previous = project_store.load_project(name)
+        except ValueError:
+            previous = {}
+        skipped = _clean_skipped(previous.get("skipped"), set(completed))
+        if not skipped and output_dir.is_dir():
+            skipped = _clean_skipped(report_skipped(output_dir), set(completed))
     stored = {
         "version": 1,
         "name": name,
@@ -571,6 +585,7 @@ def _save_project(payload: dict) -> dict:
         },
         "reference_size": reference,
         "completed": completed,
+        "skipped": skipped,
         "done": done,
         "total": total,
         "remaining": remaining,
@@ -589,8 +604,52 @@ def _save_project(payload: dict) -> dict:
         "remaining": remaining,
         "total": total,
         "completed": completed,
+        "skipped": skipped,
         "message": message,
     }
+
+
+def _clean_skipped(names, done: set[str]) -> list[str]:
+    if not isinstance(names, list):
+        return []
+    skipped: list[str] = []
+    for name in names:
+        if not isinstance(name, str) or not name or name in done or name in skipped:
+            continue
+        skipped.append(name)
+    return skipped
+
+
+def _project_view(data: dict) -> dict:
+    view = dict(data)
+    output_raw = str(data.get("output_dir") or "").strip()
+    output_dir = Path(output_raw).expanduser() if output_raw else None
+    done = set(data.get("completed") or [])
+    if output_dir is not None and output_dir.is_dir():
+        done |= set(project_store.image_names(output_dir))
+    skipped = _clean_skipped(data.get("skipped"), done)
+    if not skipped and "skipped" not in data and output_dir is not None and output_dir.is_dir():
+        skipped = _clean_skipped(report_skipped(output_dir), done)
+    view["skipped"] = skipped
+    return view
+
+
+def _skipped_after(prior: list, frames, replace: bool) -> list[str]:
+    if replace:
+        return [frame.name for frame in frames if not frame.ok]
+    attempted = {frame.name: frame.ok for frame in frames}
+    kept: list[str] = []
+    seen: set[str] = set()
+    for name in _clean_skipped(prior, set()):
+        if attempted.get(name) is True or name in seen:
+            continue
+        kept.append(name)
+        seen.add(name)
+    for frame in frames:
+        if not frame.ok and frame.name not in seen:
+            kept.append(frame.name)
+            seen.add(frame.name)
+    return kept
 
 
 def _start_job(payload: dict) -> dict:
@@ -623,8 +682,26 @@ def _start_job(payload: dict) -> dict:
     if size:
         reference = (int(size["width"]), int(size["height"]))
     perf_pad = pad_values(payload.get("perf_pad"))
+    retry = bool(payload.get("retry_skipped"))
+    only_names: set[str] | None = None
     skip: set[str] = set()
-    if payload.get("resume"):
+    if retry:
+        names = _clean_skipped(payload.get("skipped"), set())
+        if not names and output_dir.is_dir():
+            names = report_skipped(output_dir)
+        if not names:
+            project_name = str(payload.get("project") or "").strip()
+            if project_name:
+                try:
+                    names = _clean_skipped(
+                        project_store.load_project(project_name).get("skipped"), set()
+                    )
+                except ValueError:
+                    names = []
+        if not names:
+            raise ValueError("Er zijn geen overgeslagen frames om toe te voegen.")
+        only_names = set(names)
+    elif payload.get("resume"):
         project_name = str(payload.get("project") or "").strip()
         if not project_name:
             raise ValueError("Kies een projectnaam om verder te gaan.")
@@ -664,6 +741,7 @@ def _start_job(payload: dict) -> dict:
         STATE.job = _idle_job()
         STATE.job["running"] = True
         STATE.job["kind"] = "process"
+        STATE.job["retry"] = retry
         STATE.job["output_dir"] = str(output_dir)
         STATE.job["sensitivity"] = sensitivity
         STATE.job["band_fraction"] = band
@@ -701,15 +779,27 @@ def _start_job(payload: dict) -> dict:
                 on_result=on_result,
                 should_cancel=STATE.cancel.is_set,
                 skip_names=skip,
+                only_names=only_names,
                 perf_pad=perf_pad,
             )
             with STATE.lock:
                 pause_payload = STATE.pause_request
+            replace = not outcome.cancelled and not retry and not payload.get("resume")
+            skipped = _skipped_after(payload.get("skipped"), outcome.frames, replace)
+            if output_dir.is_dir():
+                present = set(project_store.image_names(output_dir))
+                skipped = [name for name in skipped if name not in present]
             saved = None
             save_error = None
-            if pause_payload is not None or payload.get("resume"):
+            settings_name = str((pause_payload or resume_settings).get("name") or "").strip()
+            project_exists = bool(settings_name) and project_store.project_path(settings_name).is_file()
+            remember = pause_payload is not None or bool(payload.get("resume")) or retry or project_exists
+            if remember:
+                settings = dict(pause_payload or resume_settings)
+                settings["skipped"] = skipped
                 try:
-                    saved = _save_project(pause_payload or resume_settings)
+                    saved = _save_project(settings)
+                    skipped = list(saved["skipped"])
                 except Exception as error:
                     save_error = str(error)
             with STATE.lock:
@@ -722,6 +812,13 @@ def _start_job(payload: dict) -> dict:
                 STATE.job["report_path"] = outcome.report_path
                 STATE.job["output_dir"] = outcome.output_dir
                 STATE.job["geluid_dir"] = outcome.geluid_dir
+                STATE.job["retry"] = retry
+                STATE.job["skipped"] = skipped
+                STATE.job["failures"] = [
+                    {"name": frame.name, "message": frame.message}
+                    for frame in outcome.frames
+                    if not frame.ok
+                ]
                 if saved is not None:
                     STATE.job["paused"] = bool(outcome.cancelled and pause_payload is not None)
                     STATE.job["project_name"] = saved["name"]
