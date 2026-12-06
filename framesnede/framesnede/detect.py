@@ -133,7 +133,7 @@ def measure_edges(
     """Trek de rechte zijden van het gat strak, los van afgeronde hoeken.
 
     Het ruwe vlak mag een paar pixels afwijken. De meting volgt de plek waar
-    de helderheid halverwege zwart en het gat zit, en alleen de aaneengesloten
+    de helderheid dicht bij het gat zit, en alleen de aaneengesloten
     vlek die het ruwe vlak overlapt. Het filmbeeld ernaast telt daardoor niet mee.
     """
 
@@ -426,7 +426,9 @@ def _outer_bright_cores(
         return []
     # Dicht bij de top van het gat. Een lagere drempel trekt de lichte
     # filmrand en het kaderlijntje mee, en dan verdwijnt het gat in die vlek.
-    level = max(peak * 0.84, 150.0)
+    # Een dof gat (sneeuwfilm, gat rond 150) zakt anders onder een vaste
+    # vloer van 150 en blijft alleen als een te smalle kern over.
+    level = max(peak * 0.84, 128.0)
     span = _first_hot_run(profile >= level)
     if span is None:
         return []
@@ -816,7 +818,9 @@ def _bright_run(
     peak = float(profile[prefer_start : prefer_end + 1].max())
     if peak < background + 25.0:
         return None
-    level = background + 0.5 * (peak - background)
+    # Dicht bij het gat, niet halverwege zwart. Een sneeuwbeeld zit soms maar
+    # net onder een dof gat; halverwege telt dat beeld dan als gat mee.
+    level = background + 0.78 * (peak - background)
     hot = profile >= level
     best: tuple[int, int] | None = None
     best_overlap = 0

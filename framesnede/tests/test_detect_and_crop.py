@@ -175,6 +175,25 @@ def test_an_orange_edge_letter_beside_the_hole_is_ignored():
     assert 100 <= hole.w <= 140
 
 
+def test_a_dim_hole_beside_a_snowy_picture_is_still_found():
+    image = np.full((768, 1024, 3), 8, dtype=np.uint8)
+    # Het sneeuwbeeld zit net onder het doffe gat en raakt het zonder kier.
+    image[90:470, 164:900] = 108
+    image[566:740, 164:900] = 108
+    image[8:90, 48:164] = 152
+    image[484:566, 48:164] = 152
+    image[:, 930:1024] = 210
+    found = find_perforations(image, side="left")
+    assert len(found) >= 2, "beide doffe gaten moeten gevonden worden"
+    for hole in found[:2]:
+        assert hole.x < 70
+        assert 100 <= hole.w <= 140
+        assert 70 <= hole.h <= 100
+    auto = find_perforations(image)
+    assert auto and auto[0].side == "left"
+    assert len(auto) >= 2
+
+
 def test_a_hole_against_a_bright_frame_line_is_still_found():
     image = np.full((768, 1024, 3), 16, dtype=np.uint8)
     image[16:100, 48:168] = 246
