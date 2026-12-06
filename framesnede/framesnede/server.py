@@ -582,6 +582,7 @@ def _save_project(payload: dict) -> dict:
         "side": side,
         "band": band,
         "sensitivity": sensitivity,
+        "shift_pixels": _shift_pixels(payload),
         "offsets": offsets.to_dict(),
         "sound": bool(payload.get("sound")),
         "sound_attached": bool(payload.get("sound_attached")),
@@ -730,6 +731,7 @@ def _start_job(payload: dict) -> dict:
         "side": side,
         "band": band,
         "sensitivity": sensitivity,
+        "shift_pixels": _shift_pixels(payload),
         "offsets": offsets.to_dict(),
         "sound": bool(payload.get("sound")),
         "sound_attached": bool(payload.get("sound_attached")),
@@ -932,6 +934,19 @@ def _start_scan(payload: dict) -> dict:
     return {"ok": True}
 
 
+def _shift_pixels(payload: dict) -> int | None:
+    raw = payload.get("shift_pixels")
+    if raw in (None, "", 0, "0"):
+        return None
+    try:
+        value = int(round(float(raw)))
+    except (TypeError, ValueError):
+        raise ValueError("De verschuiving moet een aantal pixels zijn.") from None
+    if value < 1 or value > 4000:
+        raise ValueError("De verschuiving moet tussen 1 en 4000 pixels liggen.")
+    return value
+
+
 def _start_duplicates(payload: dict) -> dict:
     with STATE.lock:
         if STATE.job["running"]:
@@ -944,6 +959,7 @@ def _start_duplicates(payload: dict) -> dict:
         raise ValueError("Zet eerst de kant van de perforatie vast.")
     band = float(payload.get("band", DEFAULT_BAND))
     sensitivity = float(payload.get("sensitivity", DEFAULT_SENSITIVITY))
+    shift_pixels = _shift_pixels(payload)
     STATE.cancel.clear()
     with STATE.lock:
         STATE.job = _idle_job()
@@ -951,6 +967,7 @@ def _start_duplicates(payload: dict) -> dict:
         STATE.job["kind"] = "duplicates"
         STATE.job["sensitivity"] = sensitivity
         STATE.job["band_fraction"] = band
+        STATE.job["shift_pixels"] = shift_pixels
 
     def on_progress(current: int, total: int, name: str) -> None:
         with STATE.lock:
@@ -965,6 +982,7 @@ def _start_duplicates(payload: dict) -> dict:
                 side=side,
                 band_fraction=band,
                 sensitivity=sensitivity,
+                shift_pixels=shift_pixels,
                 on_progress=on_progress,
                 should_cancel=STATE.cancel.is_set,
             )

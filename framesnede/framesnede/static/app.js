@@ -65,6 +65,9 @@ function init() {
   el("resetDetection").addEventListener("click", resetDetection);
   el("scanErrors").addEventListener("click", startScan);
   el("findDuplicates").addEventListener("click", startDuplicates);
+  const storedShift = localStorage.getItem("framesnede-shift-pixels");
+  if (storedShift) applyShiftPixels(storedShift);
+  el("shiftPixels").addEventListener("input", rememberShiftPixels);
   el("extractDuplicates").addEventListener("click", extractDuplicates);
   el("relock").addEventListener("click", () => {
     state.sideChoice = "auto";
@@ -188,6 +191,7 @@ function init() {
       inputDir: state.inputDir,
       sensitivity: state.sensitivity,
       band: state.band,
+      shiftPixels: shiftPixelsValue(),
     }),
     etaText,
   };
@@ -261,6 +265,7 @@ function applyOpened(opened) {
     state.pendingOffsets = restore.offsets ? { ...restore.offsets } : null;
     state.pendingReference = restore.reference_size || null;
     state.perfPad = clampPad(restore.perf_pad);
+    if ("shift_pixels" in restore) applyShiftPixels(restore.shift_pixels);
     scheduleOutputCount();
   } else {
     state.completed = new Set();
@@ -677,6 +682,7 @@ function paintChrome() {
     el("scanErrors").disabled = !ready;
     el("findDuplicates").disabled = !ready;
     el("extractDuplicates").disabled = state.duplicates.length === 0;
+    el("shiftPixels").disabled = false;
   }
   const busy = state.jobRunning;
   el("saveProject").disabled = busy || !state.inputDir;
@@ -1455,6 +1461,7 @@ async function startProcess() {
       sound_attached: state.soundAttached,
       perf_pad: { ...state.perfPad },
       skipped: [...state.skipped],
+      shift_pixels: shiftPixelsValue(),
     });
     pollJob();
   } catch (error) {
@@ -1501,6 +1508,7 @@ async function startRetry() {
       sound: state.sound,
       sound_attached: state.soundAttached,
       perf_pad: { ...state.perfPad },
+      shift_pixels: shiftPixelsValue(),
     });
     pollJob();
   } catch (error) {
@@ -1593,6 +1601,7 @@ function beginJob(kind) {
   el("scanErrors").disabled = true;
   el("findDuplicates").disabled = true;
   el("extractDuplicates").disabled = true;
+  el("shiftPixels").disabled = true;
   const scan = kind === "scan";
   const duplicates = kind === "duplicates";
   const quiet = scan || duplicates;
@@ -1875,7 +1884,38 @@ function projectPayload() {
     perf_pad: { ...state.perfPad },
     reference_size: state.referenceSize,
     skipped: [...state.skipped],
+    shift_pixels: shiftPixelsValue(),
   };
+}
+
+function shiftPixelsValue() {
+  const raw = el("shiftPixels").value.trim();
+  if (!raw) return null;
+  const value = Math.round(Number(raw));
+  if (!Number.isFinite(value) || value < 1 || value > 4000) return null;
+  return value;
+}
+
+function applyShiftPixels(value) {
+  if (value == null || value === "") {
+    el("shiftPixels").value = "";
+    localStorage.removeItem("framesnede-shift-pixels");
+    return;
+  }
+  const number = Math.round(Number(value));
+  if (!Number.isFinite(number) || number < 1 || number > 4000) return;
+  el("shiftPixels").value = String(number);
+  localStorage.setItem("framesnede-shift-pixels", String(number));
+}
+
+function rememberShiftPixels() {
+  const raw = el("shiftPixels").value.trim();
+  if (!raw) {
+    localStorage.removeItem("framesnede-shift-pixels");
+    return;
+  }
+  const value = shiftPixelsValue();
+  if (value != null) localStorage.setItem("framesnede-shift-pixels", String(value));
 }
 
 async function saveProject() {
@@ -2041,6 +2081,12 @@ async function startDuplicates() {
     setStatus("Er is nog geen perforatie gevonden om de opnames te vergelijken.", true);
     return;
   }
+  const typed = el("shiftPixels").value.trim();
+  const shiftPixels = shiftPixelsValue();
+  if (typed && shiftPixels == null) {
+    setStatus("De verschuiving moet tussen 1 en 4000 pixels liggen.", true);
+    return;
+  }
   state.duplicates = [];
   el("dupList").hidden = true;
   el("dupList").value = "";
@@ -2053,6 +2099,7 @@ async function startDuplicates() {
       side,
       band: state.band,
       sensitivity: state.sensitivity,
+      shift_pixels: shiftPixels,
     });
     pollJob();
   } catch (error) {

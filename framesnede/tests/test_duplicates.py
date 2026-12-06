@@ -52,6 +52,20 @@ def test_a_different_picture_with_a_shifted_perforation_stays(tmp_path: Path):
     assert found.duplicates == []
 
 
+def test_the_entered_shift_distance_selects_that_photo(tmp_path: Path):
+    normal, _ = make_scan(shift=(0, 0))
+    again, _ = make_scan(shift=(0, 90))
+    _write(tmp_path, "a.png", normal)
+    _write(tmp_path, "b.png", again)
+    _write(tmp_path, "c.png", normal)
+
+    near = find_duplicate_frames(tmp_path, side="left", shift_pixels=90)
+    assert [item.name for item in near.duplicates] == ["b.png"]
+
+    far = find_duplicate_frames(tmp_path, side="left", shift_pixels=400)
+    assert far.duplicates == []
+
+
 def test_two_copies_in_the_same_place_stay(tmp_path: Path):
     normal, _ = make_scan(shift=(0, 0))
     _write(tmp_path, "a.png", normal)

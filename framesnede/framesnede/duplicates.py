@@ -72,10 +72,15 @@ def find_duplicate_frames(
     side: str,
     band_fraction: float = 0.36,
     sensitivity: float = 50,
+    shift_pixels: int | None = None,
     on_progress: ProgressFn | None = None,
     should_cancel: CancelFn | None = None,
 ) -> DuplicateScan:
-    """Afwijkende tweede opnames, op volgorde van de bestandsnaam."""
+    """Afwijkende tweede opnames, op volgorde van de bestandsnaam.
+
+    shift_pixels is de verschuiving die de gebruiker invult. Leeg zoekt
+    elke duidelijke verschuiving. Een getal zoekt ongeveer die afstand.
+    """
 
     frames = list_frames(folder)
     total = len(frames)
@@ -110,8 +115,7 @@ def find_duplicate_frames(
     known = [value for value in positions if value is not None]
     if len(known) < 2 or span <= 0:
         return DuplicateScan(total, False, [])
-    minimum = max(28, int(round(span * _MIN_FRACTION)))
-    maximum = max(minimum + 1, int(round(span * _MAX_FRACTION)))
+    minimum, maximum = _shift_window(span, shift_pixels)
     median = float(np.median(np.asarray(known, dtype=np.float32)))
     pairs: list[tuple[int, int]] = []
     for index in range(total - 1):
@@ -181,6 +185,27 @@ def _free_target(destination: Path, name: str) -> Path:
         if not candidate.exists():
             return candidate
         number += 1
+
+
+def _shift_window(span: int, shift_pixels: int | None) -> tuple[int, int]:
+    """Minimale en maximale perforatieverschuiving, in pixels.
+
+    Zonder ingevulde afstand telt elke verschuiving van een klein stuk tot
+    minder dan een volgend filmbeeld. Met een getal telt een marge van een
+    kwart, minstens 16 pixels. Een gewoon volgend frame blijft erbuiten.
+    """
+
+    floor = max(28, int(round(span * _MIN_FRACTION)))
+    ceiling = max(floor + 1, int(round(span * _MAX_FRACTION)))
+    if shift_pixels is None or int(shift_pixels) <= 0:
+        return floor, ceiling
+    target = int(shift_pixels)
+    tolerance = max(16, int(round(target * 0.25)))
+    minimum = max(8, target - tolerance)
+    maximum = min(target + tolerance, ceiling)
+    if minimum >= maximum:
+        return ceiling + 1, ceiling
+    return minimum, maximum
 
 
 def _centers(holes, vertical: bool) -> list[int]:

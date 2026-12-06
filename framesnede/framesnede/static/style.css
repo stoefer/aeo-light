@@ -231,6 +231,7 @@ input[type="text"], input[type="number"], select {
   color: var(--ink);
   padding: 8px 10px;
 }
+#shiftPixels { width: 100%; text-align: left; }
 input[type="number"], .spin input {
   width: 7.2em;
   text-align: right;
