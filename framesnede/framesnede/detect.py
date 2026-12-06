@@ -185,7 +185,9 @@ def measure_edges(
         return x, y, w, h
     area = nw * nh
     rough = w * h
-    if area > rough * 2.4 or area < rough * 0.35:
+    # Een beschadigd gat (een haar, een schaduw) laat de meting anders
+    # inkrimpen tot een hoek van het gat. Dan blijft het ruwe vlak gelden.
+    if area > rough * 2.4 or area < rough * 0.62:
         return x, y, w, h
     return nx, ny, nw, nh
 
@@ -200,8 +202,10 @@ def _detect_hits(
     for candidate_side in sides:
         for hit in _hits_in_band(gray, minimum, candidate_side, fraction, sensitivity):
             x, y, w, h = measure_edges(gray, hit.x, hit.y, hit.w, hit.h)
-            # De meting kan een vlek oprekken tot het echte gat. Een gat aan
-            # de zijkant dat zo in de bovenstrook valt, valt dan af.
+            # Een beschadigd gat of een kaderlijntje trekt de meting soms
+            # scheef. Dan blijft het vlak dat al als perforatie gold.
+            if not _matches_perf_shape(w, h, candidate_side):
+                x, y, w, h = hit.x, hit.y, hit.w, hit.h
             if not _matches_perf_shape(w, h, candidate_side):
                 continue
             measured.append(_Hit(x, y, w, h, candidate_side, hit.score, hit.confidence))
@@ -420,7 +424,9 @@ def _outer_bright_cores(
     peak = float(profile.max())
     if peak < 150.0:
         return []
-    level = max(peak * 0.62, 160.0)
+    # Dicht bij de top van het gat. Een lagere drempel trekt de lichte
+    # filmrand en het kaderlijntje mee, en dan verdwijnt het gat in die vlek.
+    level = max(peak * 0.84, 150.0)
     span = _first_hot_run(profile >= level)
     if span is None:
         return []
@@ -768,13 +774,21 @@ def _border_is_dark(
             )
         )
     if side in ("left", "right"):
-        samples = (above, below, outer)
+        along = (above, below)
     else:
-        samples = (left, right, outer)
-    present = [sample for sample in samples if sample is not None]
-    if len(present) < 2:
+        along = (left, right)
+    along_present = [sample for sample in along if sample is not None]
+    if outer is not None and outer < limit:
+        # Het gat ligt in de zwarte rand. Langs de film mag één kant licht
+        # zijn: het kaderlijntje of het beeld komt daar tot tegen het gat.
+        if not along_present:
+            return True
+        return any(sample < limit for sample in along_present)
+    if outer is not None:
         return False
-    return all(sample < limit for sample in present)
+    if len(along_present) < 2:
+        return False
+    return all(sample < limit for sample in along_present)
 
 
 def _bright_run(

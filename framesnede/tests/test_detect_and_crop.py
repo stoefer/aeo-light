@@ -175,6 +175,24 @@ def test_an_orange_edge_letter_beside_the_hole_is_ignored():
     assert 100 <= hole.w <= 140
 
 
+def test_a_hole_against_a_bright_frame_line_is_still_found():
+    image = np.full((768, 1024, 3), 16, dtype=np.uint8)
+    image[16:100, 48:168] = 246
+    image[496:578, 48:168] = 246
+    # Het beeld onder het gat loopt tot in de kolommen van de perforatie.
+    image[578:700, 40:700] = 150
+    image[200:470, 190:800] = (40, 46, 38)
+    # Een donkere vlek in het gat mag het vlak niet tot een hoek krimpen.
+    image[520:560, 48:100] = 18
+    found = find_perforations(image, side="left")
+    assert len(found) >= 2
+    lower = max(found, key=lambda hole: hole.y)
+    assert abs(lower.x - 48) <= 8
+    assert abs(lower.y - 496) <= 12
+    assert lower.w >= 100
+    assert lower.h >= 70
+
+
 def test_a_square_hole_on_the_frame_line_is_still_found():
     image = np.full((720, 960, 3), 14, dtype=np.uint8)
     image[400:680, 150:820] = (36, 78, 48)
