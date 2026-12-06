@@ -254,6 +254,10 @@ def _centered_picture_box(perf: Perforation) -> CropBox:
     else:
         along = perf.w
         across = perf.h
+    # Een smal hoog gat volgt de steek in de lengte, maar niet de breedte
+    # van een gewoon 16mm-gat. Het eerste kader wordt dan uit de lengte afgeleid.
+    if along > across * 1.8:
+        across = along * (_PERF_ACROSS_MM / _PERF_ALONG_MM)
     frame_along = max(1, int(round(along * FRAME_ALONG_PER_PERF)))
     frame_across = max(1, int(round(across * FRAME_ACROSS_PER_PERF)))
     gap = int(round(across * GAP_PER_PERF))

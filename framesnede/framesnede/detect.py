@@ -211,15 +211,22 @@ def _detect_hits(
             measured.append(_Hit(x, y, w, h, candidate_side, hit.score, hit.confidence))
     if not measured:
         return []
-    # Een klein licht vlekje in het beeld mag de echte perforatie niet
-    # verslaan, ook niet als het toevallig dicht bij de scanrand zit.
-    largest = max(hit.w if hit.side in ("left", "right") else hit.h for hit in measured)
-    floor = largest * 0.55
-    measured = [
-        hit
-        for hit in measured
-        if (hit.w if hit.side in ("left", "right") else hit.h) >= floor
-    ]
+    # Een klein licht vlekje mag de echte perforatie aan dezelfde kant niet
+    # verslaan. De vergelijking blijft per kant: een smal gat links verdwijnt
+    # anders achter een grotere vlek boven of onder.
+    kept: list[_Hit] = []
+    for candidate_side in SIDES:
+        hits = [hit for hit in measured if hit.side == candidate_side]
+        if not hits:
+            continue
+        largest = max(hit.w if candidate_side in ("left", "right") else hit.h for hit in hits)
+        floor = largest * 0.55
+        kept.extend(
+            hit
+            for hit in hits
+            if (hit.w if candidate_side in ("left", "right") else hit.h) >= floor
+        )
+    measured = kept
     if side != "auto":
         measured.sort(key=lambda hit: hit.score, reverse=True)
         return measured
@@ -280,13 +287,16 @@ def _hits_in_band(
         # Een echt gat is soms bijna vierkant zolang de rand nog niet strak is.
         # Loopt het vast aan het beeld, dan wordt de vlek breder, ijler, of
         # raakt ze de binnenkant van de zoekstrook. Een te grote vlek kan
-        # dat gat nog bevatten.
+        # dat gat nog bevatten. Een smal hoog gat is zelf al de perforatie
+        # en wordt niet opengebroken; een brede vlek wel.
+        along_size = h if side in ("left", "right") else w
+        tall_hole = _matches_perf_shape(w, h, side) and along_size > across_size * 1.8
         joined = (
-            aspect > 1.9
-            or fill < 0.62
+            fill < 0.62
             or inner_gap < 2
             or across_size > 150
             or area > max_area
+            or (aspect > 1.9 and not tall_hole)
         )
         # De lichte filmrand plakt beide gaten soms aan elkaar tot één hoge
         # vlek. Elk gat daarin blijft een eigen anker; anders centreert het
@@ -499,10 +509,12 @@ def _pitch_bonus(hits: list[_Hit]) -> float:
 
 
 def _matches_perf_shape(w: int, h: int, side: str) -> bool:
-    """Een 16mm-gat is breder dwars op de film dan erlangs.
+    """Het gat hoort bij de perforatierij, niet bij een streep of een vlek.
 
-    Zo wordt een gat aan de linkerrand niet aangezien voor een perforatie
-    aan de boven- of onderrand, alleen omdat het in die zoekstrook valt.
+    Een gewoon 16mm-gat is breder dwars op de film dan erlangs, ongeveer
+    1,4. Op een deel van de scans is het gat smal en hoog, ongeveer 0,35:
+    de opening blijft een afgeronde rechthoek in de zwarte rand. Een
+    haarlijn of een kaderstreep is nog smaller en valt erbuiten.
     """
 
     if side in ("left", "right"):
@@ -512,7 +524,11 @@ def _matches_perf_shape(w: int, h: int, side: str) -> bool:
     if along < 8 or across < 8:
         return False
     ratio = across / float(along)
-    return 0.85 <= ratio <= 2.6
+    # 0,85–2,6 is het gewone gat, breder dan hoog. 0,28–0,46 is het smalle
+    # hoge gat op een deel van de scans, ongeveer drie keer zo hoog als breed.
+    # Daartussen blijft een afgesneden rest van een gewoon gat buiten de meting,
+    # en ook een korte heldere streep van het filmbeeld.
+    return 0.85 <= ratio <= 2.6 or 0.28 <= ratio <= 0.46
 
 
 def _include_outer_shoulder(

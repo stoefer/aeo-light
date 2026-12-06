@@ -246,6 +246,29 @@ def test_a_square_hole_on_the_frame_line_is_still_found():
     assert found.w > 80 and found.h > 70
 
 
+def test_a_tall_narrow_cyan_hole_is_the_perforation():
+    """Sommige scans hebben een cyan gat dat hoger is dan breed."""
+
+    image = np.full((768, 1024, 3), 8, dtype=np.uint8)
+    image[40:720, 220:980] = (120, 48, 32)
+    image[300:420, 500:680] = (230, 230, 220)
+    image[91:179, 126:158] = (150, 235, 220)
+    image[599:687, 126:158] = (150, 235, 220)
+    found = find_perforations(image, side="left")
+    assert len(found) >= 2
+    for hole in found[:2]:
+        assert 110 <= hole.x <= 145
+        assert 20 <= hole.w <= 50
+        assert hole.h > hole.w * 2
+    box = nominal_picture_box(found[0], found)
+    assert 160 < box.top < 220
+    assert 560 < box.bottom < 640
+    assert box.left > found[0].x + found[0].w
+    assert box.width > 400
+    auto = find_perforations(image)
+    assert auto and auto[0].side == "left"
+
+
 def test_suggestion_lands_on_the_picture():
     image, truth = make_scan()
     found = find_perforation(image)
