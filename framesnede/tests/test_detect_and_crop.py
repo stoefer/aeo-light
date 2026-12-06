@@ -175,6 +175,21 @@ def test_an_orange_edge_letter_beside_the_hole_is_ignored():
     assert 100 <= hole.w <= 140
 
 
+def test_a_faded_hole_joined_underneath_is_still_found():
+    image = np.full((768, 1024, 3), 8, dtype=np.uint8)
+    image[8:90, 48:164] = 145
+    image[486:568, 48:164] = 145
+    # De vlek onder het gat maakt de component langer en ijler.
+    image[560:640, 90:210] = 112
+    found = find_perforations(image, side="left")
+    assert len(found) >= 2, "het verschoten gat onderaan moet ook gevonden worden"
+    lower = max(found, key=lambda hole: hole.y)
+    assert abs(lower.x - 48) <= 8
+    assert abs(lower.y - 486) <= 12
+    assert 100 <= lower.w <= 140
+    assert 70 <= lower.h <= 100
+
+
 def test_a_dim_hole_beside_a_snowy_picture_is_still_found():
     image = np.full((768, 1024, 3), 8, dtype=np.uint8)
     # Het sneeuwbeeld zit net onder het doffe gat en raakt het zonder kier.

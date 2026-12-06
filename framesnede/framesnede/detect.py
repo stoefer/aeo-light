@@ -422,7 +422,9 @@ def _outer_bright_cores(
     if side in ("right", "bottom"):
         profile = profile[::-1]
     peak = float(profile.max())
-    if peak < 150.0:
+    # Een verschoten gat haalt soms maar 140. Lager dan dat is de filmrand
+    # of het beeld, geen perforatie.
+    if peak < 138.0:
         return []
     # Dicht bij de top van het gat. Een lagere drempel trekt de lichte
     # filmrand en het kaderlijntje mee, en dan verdwijnt het gat in die vlek.
