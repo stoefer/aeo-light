@@ -84,7 +84,7 @@ def test_lines_stay_locked_while_browsing_and_the_folder_is_cut(tmp_path: Path):
             assert second["perforation"]["anchor_x"] - moved["perforation"]["anchor_x"] == DEMO_SHIFTS[1][0]
             assert second["perforation"]["anchor_y"] - moved["perforation"]["anchor_y"] == DEMO_SHIFTS[1][1]
 
-            page.get_by_role("button", name="Uitsnede").click()
+            page.get_by_role("button", name="Uitsnede", exact=True).click()
             page.wait_for_function(
                 "() => window.__framesnede.state().mode === 'crop' "
                 "&& document.getElementById('world').style.clipPath.includes('inset')"
@@ -265,7 +265,7 @@ def test_a_project_reloads_and_pause_continues_the_rest(tmp_path: Path, monkeypa
             page = browser.new_page(viewport={"width": 1280, "height": 900})
             page.goto(base)
             page.wait_for_function("() => window.__framesnede")
-            page.locator("h2", has_text="Bewaar map").wait_for()
+            page.locator("h2", has_text="Project").wait_for()
             page.locator("#loadDemo").click()
             page.get_by_text("Perforatie gevonden").wait_for()
             assert page.locator("#projectName").input_value() == "voorbeeld"
@@ -353,6 +353,57 @@ def test_the_perforation_window_can_be_typed_and_dragged(tmp_path: Path):
                 "(width) => window.__framesnede.state().perforation.width === width",
                 arg=before["perforation"]["width"],
             )
+            browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()
+
+
+def test_project_panel_is_first_and_panels_collapse(tmp_path: Path):
+    from playwright.sync_api import sync_playwright
+
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                executable_path="/usr/bin/google-chrome",
+                headless=True,
+                args=["--no-sandbox", "--disable-dev-shm-usage"],
+            )
+            page = browser.new_page(viewport={"width": 1400, "height": 900})
+            page.goto(base)
+            page.wait_for_function("() => window.__framesnede")
+            titles = page.locator("aside h2").all_inner_texts()
+            assert [title.split()[-1] for title in titles] == [
+                "Project",
+                "Bronmap",
+                "Perforatie",
+                "Uitsnedelijnen",
+            ]
+            assert page.locator("#projectName").is_visible()
+            page.locator("aside > section[data-panel='project'] .panel-toggle").click()
+            page.wait_for_function(
+                "() => document.querySelector(\"[data-panel='project']\").classList.contains('collapsed')"
+            )
+            assert page.locator("#projectName").is_hidden()
+            page.locator("aside > section[data-panel='project'] .panel-toggle").click()
+            page.wait_for_function(
+                "() => !document.querySelector(\"[data-panel='project']\").classList.contains('collapsed')"
+            )
+            assert page.locator("#projectName").is_visible()
+            page.reload()
+            page.wait_for_function("() => window.__framesnede")
+            assert page.locator("#projectName").is_visible()
+            page.locator("aside > section[data-panel='lines'] .panel-toggle").click()
+            page.reload()
+            page.wait_for_function("() => window.__framesnede")
+            assert page.locator("#offLeft").is_hidden()
+            assert page.locator("#projectName").is_visible()
             browser.close()
     finally:
         server.shutdown()

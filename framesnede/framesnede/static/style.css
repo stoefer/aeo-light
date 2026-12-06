@@ -133,12 +133,25 @@ main {
 
 aside {
   overflow: auto;
-  padding: 8px 16px 28px;
-  background: var(--panel);
+  padding: 10px 12px 24px;
+  background: #141311;
   border-left: 1px solid var(--line);
 }
 
 section { padding: 12px 0; border-bottom: 1px solid var(--line); }
+aside > section {
+  margin: 10px 0 0;
+  padding: 4px 12px 12px;
+  border: 1px solid #524c44;
+  border-radius: 12px;
+  background: #312d28;
+}
+aside > section.collapsed {
+  padding-bottom: 4px;
+}
+aside > section.collapsed > :not(h2) {
+  display: none;
+}
 section h2 {
   display: flex;
   align-items: center;
@@ -146,15 +159,45 @@ section h2 {
   margin: 0 0 10px;
   font-size: 15px;
 }
-section h2 span {
+aside > section h2 { margin: 0 0 6px; }
+aside > section.collapsed h2 { margin: 0; }
+button.panel-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 8px 4px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 650;
+  text-align: left;
+}
+button.panel-toggle:hover { background: rgba(255, 248, 236, 0.06); }
+section h2 .num {
   display: grid;
   place-items: center;
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: #2a2418;
+  background: #1a1814;
   color: var(--gold);
   font-size: 12px;
+  flex: none;
+}
+.chevron {
+  width: 8px;
+  height: 8px;
+  margin-left: auto;
+  border-right: 2px solid var(--gold);
+  border-bottom: 2px solid var(--gold);
+  transform: rotate(45deg) translate(-1px, -1px);
+  flex: none;
+}
+aside > section.collapsed .chevron {
+  transform: rotate(-45deg) translate(-1px, 1px);
 }
 
 .hint, .summary, .status, .crop-size, .footnote {

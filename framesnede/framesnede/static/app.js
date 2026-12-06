@@ -163,6 +163,7 @@ function init() {
   new ResizeObserver(() => {
     if (state.info) layout();
   }).observe(stage);
+  bindPanels();
   refreshProjectList();
 
   window.__framesnede = {
@@ -1482,7 +1483,42 @@ async function startScan() {
   }
 }
 
+function bindPanels() {
+  const saved = readPanels();
+  for (const section of document.querySelectorAll("aside > section[data-panel]")) {
+    setPanel(section, saved[section.dataset.panel] !== false, false);
+    section.querySelector(".panel-toggle").addEventListener("click", () => {
+      setPanel(section, section.classList.contains("collapsed"), true);
+    });
+  }
+}
+
+function readPanels() {
+  try {
+    const raw = JSON.parse(localStorage.getItem("framesnede-panels") || "{}");
+    return raw && typeof raw === "object" ? raw : {};
+  } catch (error) {
+    return {};
+  }
+}
+
+function setPanel(section, open, store) {
+  section.classList.toggle("collapsed", !open);
+  const button = section.querySelector(".panel-toggle");
+  if (button) button.setAttribute("aria-expanded", open ? "true" : "false");
+  if (!store) return;
+  const saved = readPanels();
+  saved[section.dataset.panel] = open;
+  localStorage.setItem("framesnede-panels", JSON.stringify(saved));
+}
+
+function openPanel(name) {
+  const section = document.querySelector(`aside > section[data-panel="${name}"]`);
+  if (section && section.classList.contains("collapsed")) setPanel(section, true, true);
+}
+
 function beginJob(kind) {
+  openPanel("project");
   state.jobRunning = true;
   state.jobStartedAt = performance.now();
   state.aborting = false;
