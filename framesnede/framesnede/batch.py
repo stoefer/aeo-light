@@ -1,0 +1,452 @@
+"""Verwerk een hele map met dezelfde afstanden tot de perforatierand."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+from .crop import ANCHOR_TEXT, SIDE_NL, CropOffsets, resolve_crop, resolve_soundtrack
+
+_OPPOSITE_SIDE = {"left": "right", "right": "left", "top": "bottom", "bottom": "top"}
+from .detect import (
+    DEFAULT_SENSITIVITY,
+    adjust_perforation,
+    find_perforations,
+    manual_perforation,
+    pad_values,
+)
+from .images import list_frames, load_frame, save_frame, to_rgb8
+
+ProgressFn = Callable[[int, int, str], None]
+ResultFn = Callable[["FrameResult", int, int], None]
+CancelFn = Callable[[], bool]
+
+
+@dataclass
+class FrameResult:
+    name: str
+    ok: bool
+    message: str
+    perforation: dict | None = None
+    crop: dict | None = None
+    soundtrack: dict | None = None
+
+    def to_dict(self) -> dict:
+        data = {
+            "name": self.name,
+            "ok": self.ok,
+            "message": self.message,
+            "perforation": self.perforation,
+            "crop": self.crop,
+        }
+        if self.soundtrack is not None:
+            data["soundtrack"] = self.soundtrack
+        return data
+
+
+@dataclass
+class ScanResult:
+    total: int
+    succeeded: int
+    failed: int
+    cancelled: bool
+    sensitivity: float
+    band_fraction: float
+    failures: list[FrameResult] = field(default_factory=list)
+
+    def to_dict(self) -> dict:
+        return {
+            "total": self.total,
+            "succeeded": self.succeeded,
+            "failed": self.failed,
+            "cancelled": self.cancelled,
+            "sensitivity": self.sensitivity,
+            "band_fraction": self.band_fraction,
+            "failures": [
+                {"name": item.name, "message": item.message} for item in self.failures
+            ],
+        }
+
+
+@dataclass
+class BatchResult:
+    total: int
+    succeeded: int
+    failed: int
+    cancelled: bool
+    output_dir: str
+    report_path: str
+    geluid_dir: str | None = None
+    frames: list[FrameResult] = field(default_factory=list)
+    skipped: int = 0
+
+    def to_dict(self) -> dict:
+        return {
+            "total": self.total,
+            "succeeded": self.succeeded,
+            "failed": self.failed,
+            "cancelled": self.cancelled,
+            "output_dir": self.output_dir,
+            "report_path": self.report_path,
+            "frames": [frame.to_dict() for frame in self.frames],
+        }
+
+
+def process_folder(
+    input_dir: Path,
+    output_dir: Path,
+    offsets: CropOffsets,
+    *,
+    side: str,
+    band_fraction: float = 0.36,
+    sensitivity: float = DEFAULT_SENSITIVITY,
+    reference_size: tuple[int, int] | None = None,
+    on_progress: ProgressFn | None = None,
+    on_result: ResultFn | None = None,
+    should_cancel: CancelFn | None = None,
+    skip_names: set[str] | None = None,
+    only_names: set[str] | None = None,
+    perf_pad: tuple[int, int, int, int] | dict | None = None,
+    manual_window: bool = False,
+) -> BatchResult:
+    if side == "auto":
+        raise ValueError("Zet de kant vast voordat de map verwerkt wordt.")
+    input_dir = input_dir.resolve()
+    output_dir = output_dir.resolve()
+    if input_dir == output_dir:
+        raise ValueError("De doelmap moet een andere map zijn dan de bronmap.")
+    if not input_dir.is_dir():
+        raise ValueError("De bronmap bestaat niet.")
+
+    frames = list_frames(input_dir)
+    if not frames:
+        raise ValueError("De bronmap bevat geen beelden.")
+    if offsets.has_soundtrack and (offsets.sound_left is None or offsets.sound_right is None):
+        raise ValueError("Zet beide lijnen van de geluidstrack.")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    geluid_dir = output_dir / "geluid" if offsets.has_soundtrack else None
+    if geluid_dir is not None:
+        geluid_dir.mkdir(parents=True, exist_ok=True)
+
+    locked = offsets.normalized()
+    pending = [path for path in frames if not skip_names or path.name not in skip_names]
+    if only_names is not None:
+        # Alleen de eerder overgeslagen namen. Een bestand dat intussen al
+        # in de doelmap staat, is toegevoegd en blijft onaangeroerd.
+        pending = [
+            path
+            for path in pending
+            if path.name in only_names and not (output_dir / path.name).is_file()
+        ]
+        if not pending:
+            raise ValueError("Er zijn geen overgeslagen frames om toe te voegen.")
+    elif not pending:
+        raise ValueError("Alle bestanden zijn al verwerkt.")
+    results: list[FrameResult] = []
+    cancelled = False
+    for index, path in enumerate(pending, start=1):
+        if should_cancel and should_cancel():
+            cancelled = True
+            break
+        if on_progress:
+            on_progress(index, len(pending), path.name)
+        outcome = _process_one(
+            path,
+            output_dir / path.name,
+            locked,
+            side=side,
+            band_fraction=band_fraction,
+            sensitivity=sensitivity,
+            reference_size=reference_size,
+            geluid_dir=geluid_dir,
+            perf_pad=perf_pad,
+            manual_window=manual_window,
+        )
+        results.append(outcome)
+        if on_result:
+            on_result(outcome, index, len(pending))
+
+    succeeded = sum(1 for item in results if item.ok)
+    report_path = output_dir / "framesnede-rapport.json"
+    merged = _merged_report_frames(report_path, frames, results)
+    report = {
+        "model": "zwarte-rand-lichte-perforatie",
+        "side": side,
+        "side_label": SIDE_NL.get(side, side),
+        "anchor": ANCHOR_TEXT.get(side, ""),
+        "band_fraction": band_fraction,
+        "sensitivity": sensitivity,
+        "perf_pad": {
+            "left": pad_values(perf_pad)[0],
+            "top": pad_values(perf_pad)[1],
+            "right": pad_values(perf_pad)[2],
+            "bottom": pad_values(perf_pad)[3],
+        },
+        "offsets": locked.to_dict(),
+        "soundtrack": locked.has_soundtrack,
+        "geluid_dir": str(geluid_dir) if geluid_dir is not None else None,
+        "reference_size": (
+            {"width": reference_size[0], "height": reference_size[1]}
+            if reference_size
+            else None
+        ),
+        "cancelled": cancelled,
+        "total": len(frames),
+        "processed": len(results),
+        "skipped_done": len(frames) - len(pending),
+        "succeeded": sum(1 for item in merged if item.get("ok")),
+        "failed": sum(1 for item in merged if not item.get("ok")),
+        "skipped": [str(item["name"]) for item in merged if not item.get("ok")],
+        "frames": merged,
+    }
+    report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return BatchResult(
+        total=len(pending),
+        succeeded=succeeded,
+        failed=len(results) - succeeded,
+        cancelled=cancelled,
+        output_dir=str(output_dir),
+        report_path=str(report_path),
+        geluid_dir=str(geluid_dir) if geluid_dir is not None else None,
+        frames=results,
+        skipped=len(frames) - len(pending),
+    )
+
+
+def report_skipped(output_dir: Path) -> list[str]:
+    """Namen uit het rapport die geen uitgesneden beeld in de doelmap hebben."""
+
+    path = output_dir / "framesnede-rapport.json"
+    if not path.is_file():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    if not isinstance(data, dict):
+        return []
+    names = data.get("skipped")
+    if not isinstance(names, list):
+        names = [
+            item.get("name")
+            for item in data.get("frames") or []
+            if isinstance(item, dict) and not item.get("ok")
+        ]
+    skipped: list[str] = []
+    for name in names:
+        if not isinstance(name, str) or not name or name in skipped:
+            continue
+        if (output_dir / name).is_file():
+            continue
+        skipped.append(name)
+    return skipped
+
+
+def _merged_report_frames(
+    report_path: Path,
+    frames: list[Path],
+    results: list[FrameResult],
+) -> list[dict]:
+    """Houd eerdere frames in het rapport en vervang wat deze run deed."""
+
+    previous: dict[str, dict] = {}
+    if report_path.is_file():
+        try:
+            data = json.loads(report_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            data = None
+        if isinstance(data, dict):
+            for item in data.get("frames") or []:
+                if isinstance(item, dict) and item.get("name"):
+                    previous[str(item["name"])] = item
+    for item in results:
+        previous[item.name] = item.to_dict()
+    return [previous[path.name] for path in frames if path.name in previous]
+
+
+def scan_folder(
+    input_dir: Path,
+    offsets: CropOffsets,
+    *,
+    side: str,
+    band_fraction: float = 0.36,
+    sensitivity: float = DEFAULT_SENSITIVITY,
+    reference_size: tuple[int, int] | None = None,
+    on_progress: ProgressFn | None = None,
+    on_result: ResultFn | None = None,
+    should_cancel: CancelFn | None = None,
+    perf_pad: tuple[int, int, int, int] | dict | None = None,
+) -> ScanResult:
+    """Zelfde oordeel als de verwerking, zonder beelden weg te schrijven."""
+
+    if side == "auto":
+        raise ValueError("Zet de kant vast voordat de map verwerkt wordt.")
+    input_dir = input_dir.resolve()
+    if not input_dir.is_dir():
+        raise ValueError("De bronmap bestaat niet.")
+    frames = list_frames(input_dir)
+    if not frames:
+        raise ValueError("De bronmap bevat geen beelden.")
+    if offsets.has_soundtrack and (offsets.sound_left is None or offsets.sound_right is None):
+        raise ValueError("Zet beide lijnen van de geluidstrack.")
+
+    locked = offsets.normalized()
+    geluid_dir = Path("geluid") if locked.has_soundtrack else None
+    failures: list[FrameResult] = []
+    succeeded = 0
+    cancelled = False
+    for index, path in enumerate(frames, start=1):
+        if should_cancel and should_cancel():
+            cancelled = True
+            break
+        if on_progress:
+            on_progress(index, len(frames), path.name)
+        outcome = _process_one(
+            path,
+            path,
+            locked,
+            side=side,
+            band_fraction=band_fraction,
+            sensitivity=sensitivity,
+            reference_size=reference_size,
+            geluid_dir=geluid_dir,
+            save=False,
+            perf_pad=perf_pad,
+        )
+        if outcome.ok:
+            succeeded += 1
+        else:
+            failures.append(outcome)
+        if on_result:
+            on_result(outcome, index, len(frames))
+    return ScanResult(
+        total=len(frames),
+        succeeded=succeeded,
+        failed=len(failures),
+        cancelled=cancelled,
+        sensitivity=float(sensitivity),
+        band_fraction=float(band_fraction),
+        failures=failures,
+    )
+
+
+def _process_one(
+    source: Path,
+    dest: Path,
+    offsets: CropOffsets,
+    *,
+    side: str,
+    band_fraction: float,
+    sensitivity: float = DEFAULT_SENSITIVITY,
+    reference_size: tuple[int, int] | None = None,
+    geluid_dir: Path | None = None,
+    save: bool = True,
+    perf_pad: tuple[int, int, int, int] | dict | None = None,
+    manual_window: bool = False,
+) -> FrameResult:
+    try:
+        image = load_frame(source)
+    except Exception as error:  # een kapot bestand mag de rest niet stoppen
+        return FrameResult(source.name, False, f"Kan het beeld niet openen: {error}")
+
+    width, height = image.size
+    if reference_size and (width, height) != reference_size:
+        return FrameResult(
+            source.name,
+            False,
+            f"Andere afmeting ({width}×{height}) dan het referentieframe "
+            f"({reference_size[0]}×{reference_size[1]}).",
+        )
+    try:
+        rgb = to_rgb8(image)
+        holes = [
+            hole
+            for hole in find_perforations(
+                rgb,
+                side=side,
+                band_fraction=band_fraction,
+                sensitivity=sensitivity,
+            )
+            if hole.side == side
+        ]
+        opposite = find_perforations(
+            rgb,
+            side=_OPPOSITE_SIDE[side],
+            band_fraction=band_fraction,
+            sensitivity=sensitivity,
+        )
+    except Exception as error:
+        return FrameResult(source.name, False, f"Detectie mislukt: {error}")
+    if not holes:
+        if not manual_window:
+            return FrameResult(
+                source.name,
+                False,
+                "Geen lichte perforatie in de donkere rand gevonden.",
+            )
+        holes = [manual_perforation(width, height, side)]
+    holes = [adjust_perforation(hole, perf_pad, width, height) for hole in holes]
+
+    # Het best scorende gat staat vooraan. Een afgesneden gat aan de rand
+    # mag het kader niet buiten beeld duwen als een volgend gat wel past.
+    perforation = holes[0]
+    box, problem = resolve_crop(perforation, offsets, width, height, opposite)
+    sound_box = None
+    for hole in holes:
+        candidate, candidate_problem = resolve_crop(hole, offsets, width, height, opposite)
+        candidate_sound = None
+        sound_problem = None
+        if candidate_problem is None and geluid_dir is not None:
+            candidate_sound, sound_problem = resolve_soundtrack(hole, offsets, candidate, width, height)
+        if candidate_problem is None and sound_problem is None:
+            perforation = hole
+            box = candidate
+            problem = None
+            sound_box = candidate_sound
+            break
+        if hole is holes[0]:
+            problem = candidate_problem or sound_problem
+            box = candidate
+            sound_box = candidate_sound
+    if problem:
+        return FrameResult(
+            source.name,
+            False,
+            problem,
+            perforation=perforation.to_dict(),
+            crop=box.to_dict(),
+            soundtrack=None if sound_box is None else sound_box.to_dict(),
+        )
+    if not save:
+        return FrameResult(
+            source.name,
+            True,
+            "Bruikbaar.",
+            perforation=perforation.to_dict(),
+            crop=box.to_dict(),
+            soundtrack=None if sound_box is None else sound_box.to_dict(),
+        )
+    cropped = image.crop((box.left, box.top, box.right, box.bottom))
+    sound = None
+    if sound_box is not None:
+        sound = image.crop((sound_box.left, sound_box.top, sound_box.right, sound_box.bottom))
+    try:
+        if sound is not None and geluid_dir is not None:
+            save_frame(sound, geluid_dir / source.name)
+        save_frame(cropped, dest)
+    except Exception as error:
+        if geluid_dir is not None:
+            leftover = geluid_dir / source.name
+            if leftover.exists() and not dest.exists():
+                leftover.unlink()
+        return FrameResult(source.name, False, f"Opslaan mislukt: {error}")
+    return FrameResult(
+        source.name,
+        True,
+        "Uitgesneden, met geluidstrack." if sound is not None else "Uitgesneden.",
+        perforation=perforation.to_dict(),
+        crop=box.to_dict(),
+        soundtrack=None if sound_box is None else sound_box.to_dict(),
+    )

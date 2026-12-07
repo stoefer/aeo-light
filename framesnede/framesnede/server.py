@@ -1,0 +1,1051 @@
+"""Lokale bediening. De server luistert alleen op deze computer."""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+import traceback
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from . import project as project_store
+from .batch import process_folder, report_skipped, scan_folder
+from .crop import (
+    ANCHOR_TEXT,
+    SIDE_NL,
+    CropBox,
+    CropOffsets,
+    attach_picture_to_soundtrack,
+    clamp_box,
+    nominal_picture_box,
+    separate_picture_from_soundtrack,
+    suggest_soundtrack_box,
+)
+from .detect import (
+    DEFAULT_BAND,
+    DEFAULT_SENSITIVITY,
+    SIDES,
+    find_perforations,
+    manual_perforation,
+    pad_values,
+)
+from .duplicates import find_duplicate_frames, move_duplicates
+from .images import IMAGE_EXTENSIONS, entry_kind, list_frames, load_frame, to_rgb8
+from .picker import pick_folder, windows_drives
+from .synthetic import write_demo
+
+STATIC = Path(__file__).resolve().parent / "static"
+_MAX_BODY = 1_000_000
+
+
+def _idle_job() -> dict:
+    return {
+        "running": False,
+        "done": False,
+        "current": 0,
+        "total": 0,
+        "name": "",
+        "succeeded": 0,
+        "failed": 0,
+        "cancelled": False,
+        "stopping": False,
+        "pausing": False,
+        "paused": False,
+        "project_name": None,
+        "remaining": None,
+        "completed": [],
+        "error": None,
+        "report_path": None,
+        "output_dir": None,
+        "geluid_dir": None,
+        "failures": [],
+        "skipped": [],
+        "retry": False,
+        "kind": None,
+        "sensitivity": None,
+        "band_fraction": None,
+        "duplicates": [],
+    }
+
+
+class State:
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.token = 0
+        self.input_dir: Path | None = None
+        self.frames: list[Path] = []
+        self.cache: dict = {}
+        self.job = _idle_job()
+        self.cancel = threading.Event()
+        self.pause_request: dict | None = None
+
+
+STATE = State()
+
+
+def reset_state() -> None:
+    global STATE
+    STATE = State()
+
+
+def serve(port: int = 8765) -> ThreadingHTTPServer:
+    ThreadingHTTPServer.allow_reuse_address = True
+    last_error: OSError | None = None
+    for candidate in range(port, port + 20):
+        try:
+            server = ThreadingHTTPServer(("127.0.0.1", candidate), Handler)
+            break
+        except OSError as error:
+            last_error = error
+    else:
+        raise last_error or OSError("Geen vrije poort")
+    server.daemon_threads = True
+    return server
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, fmt: str, *args) -> None:
+        return
+
+    def do_GET(self) -> None:
+        try:
+            parsed = urlparse(self.path)
+            path = parsed.path
+            query = parse_qs(parsed.query)
+            if path in ("/", "/index.html"):
+                self._send_file(STATIC / "index.html", "text/html; charset=utf-8")
+            elif path == "/static/style.css":
+                self._send_file(STATIC / "style.css", "text/css; charset=utf-8")
+            elif path == "/static/app.js":
+                self._send_file(STATIC / "app.js", "text/javascript; charset=utf-8")
+            elif path == "/favicon.ico":
+                self.send_response(204)
+                self.end_headers()
+            elif path == "/api/browse":
+                raw = query.get("path", [str(Path.home())])[0]
+                self._send_json(200, _browse(raw))
+            elif path == "/api/count":
+                raw = query.get("path", [""])[0]
+                self._send_json(200, _count(raw))
+            elif path == "/api/frame":
+                index = int(query.get("index", ["0"])[0])
+                side = query.get("side", ["auto"])[0]
+                band = float(query.get("band", [str(DEFAULT_BAND)])[0])
+                sensitivity = float(query.get("sensitivity", [str(DEFAULT_SENSITIVITY)])[0])
+                self._send_json(200, _frame(index, side, band, sensitivity))
+            elif path.startswith("/api/preview/"):
+                index = int(path.removeprefix("/api/preview/").removesuffix(".jpg"))
+                side = query.get("side", ["auto"])[0]
+                band = float(query.get("band", [str(DEFAULT_BAND)])[0])
+                sensitivity = float(query.get("sensitivity", [str(DEFAULT_SENSITIVITY)])[0])
+                self._send_bytes(200, _preview(index, side, band, sensitivity), "image/jpeg")
+            elif path == "/api/job":
+                self._send_json(200, _job_payload())
+            elif path == "/api/projects":
+                self._send_json(200, {"projects": project_store.list_projects()})
+            elif path == "/api/project":
+                name = query.get("name", [""])[0]
+                self._send_json(200, _project_view(project_store.load_project(name)))
+            else:
+                self._send_json(404, {"error": "Niet gevonden."})
+        except Exception as error:
+            self._send_error(error)
+
+    def do_POST(self) -> None:
+        try:
+            parsed = urlparse(self.path)
+            payload = self._read_json()
+            if parsed.path == "/api/open":
+                self._send_json(200, _open_folder(payload.get("path", "")))
+            elif parsed.path == "/api/pick-folder":
+                self._send_json(200, _pick_folder(payload))
+            elif parsed.path == "/api/demo":
+                folder = Path.home() / ".cache" / "framesnede" / "voorbeeld"
+                write_demo(folder)
+                self._send_json(200, _open_folder(str(folder)))
+            elif parsed.path == "/api/process":
+                self._send_json(200, _start_job(payload))
+            elif parsed.path == "/api/scan":
+                self._send_json(200, _start_scan(payload))
+            elif parsed.path == "/api/duplicates":
+                self._send_json(200, _start_duplicates(payload))
+            elif parsed.path == "/api/duplicates/extract":
+                self._send_json(200, _extract_duplicates(payload))
+            elif parsed.path == "/api/cancel":
+                STATE.cancel.set()
+                with STATE.lock:
+                    if STATE.job["running"]:
+                        STATE.job["stopping"] = True
+                        STATE.job["pausing"] = False
+                    STATE.pause_request = None
+                self._send_json(200, {"ok": True})
+            elif parsed.path == "/api/pause":
+                self._send_json(200, _pause_job(payload))
+            elif parsed.path == "/api/project":
+                self._send_json(200, _save_project(payload))
+            else:
+                self._send_json(404, {"error": "Niet gevonden."})
+        except Exception as error:
+            self._send_error(error)
+
+    def _read_json(self) -> dict:
+        length = int(self.headers.get("Content-Length", "0"))
+        if length > _MAX_BODY:
+            raise ValueError("Het verzoek is te groot.")
+        raw = self.rfile.read(length) if length else b"{}"
+        data = json.loads(raw.decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("Ongeldig verzoek.")
+        return data
+
+    def _send_error(self, error: Exception) -> None:
+        if isinstance(error, (ValueError, FileNotFoundError, NotADirectoryError)):
+            self._send_json(400, {"error": str(error)})
+            return
+        traceback.print_exc()
+        self._send_json(500, {"error": "Er ging iets mis bij het verwerken."})
+
+    def _send_json(self, status: int, payload: dict) -> None:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self._send_bytes(status, body, "application/json; charset=utf-8")
+
+    def _send_file(self, path: Path, content_type: str) -> None:
+        if not path.is_file():
+            self._send_json(404, {"error": "Bestand ontbreekt."})
+            return
+        self._send_bytes(200, path.read_bytes(), content_type)
+
+    def _send_bytes(self, status: int, body: bytes, content_type: str) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def _browse(raw: str) -> dict:
+    if not str(raw).strip():
+        raw = str(Path.home())
+    path = Path(raw).expanduser()
+    if not path.exists():
+        raise FileNotFoundError("Die map bestaat niet.")
+    path = path.resolve()
+    if not path.is_dir():
+        raise NotADirectoryError("Dat is geen map.")
+    directories: list[str] = []
+    images = 0
+    truncated = False
+    try:
+        entries = sorted(path.iterdir(), key=lambda item: item.name.lower())
+    except OSError as error:
+        drives = windows_drives()
+        if not drives:
+            raise ValueError("Geen toegang tot die map.") from error
+        parent = None if path.parent == path else str(path.parent)
+        return {
+            "path": str(path),
+            "parent": parent,
+            "directories": [],
+            "images": 0,
+            "truncated": False,
+            "drives": drives,
+            "notice": "Geen toegang tot die map. Kies een schijf.",
+        }
+    for entry in entries:
+        kind = entry_kind(entry)
+        if kind == "dir":
+            if len(directories) < 400:
+                directories.append(entry.name)
+            else:
+                truncated = True
+        elif kind == "image":
+            images += 1
+    parent = None if path.parent == path else str(path.parent)
+    return {
+        "path": str(path),
+        "parent": parent,
+        "directories": directories,
+        "images": images,
+        "truncated": truncated,
+        "drives": windows_drives(),
+    }
+
+
+def _count(raw: str) -> dict:
+    text = str(raw).strip()
+    if not text:
+        return {"exists": False, "images": 0}
+    path = Path(text).expanduser()
+    if not path.exists() or not path.is_dir():
+        return {"exists": False, "images": 0}
+    return {"exists": True, "images": _count_images(path)}
+
+
+def _count_images(path: Path) -> int:
+    """Tel beelden zonder voor elk bestand een extra schijfaanroep.
+
+    Een volledige telling tijdens het uitsnijden liep op Windows vast zodra
+    de map groot werd: de pagina bleef op het laatste getal staan terwijl
+    de verwerking doorging.
+    """
+
+    total = 0
+    try:
+        with os.scandir(path) as entries:
+            for entry in entries:
+                name = entry.name
+                if not name or name.startswith("."):
+                    continue
+                dot = name.rfind(".")
+                if dot <= 0 or name[dot:].lower() not in IMAGE_EXTENSIONS:
+                    continue
+                try:
+                    if entry.is_file(follow_symlinks=False):
+                        total += 1
+                except OSError:
+                    continue
+    except OSError:
+        return 0
+    return total
+
+
+def _job_payload() -> dict:
+    """Kleine momentopname. De lange foutenlijst gaat pas mee als het werk klaar is."""
+
+    with STATE.lock:
+        job = STATE.job
+        failures = list(job["failures"])
+        job_completed = list(job.get("completed") or [])
+        job_skipped = list(job.get("skipped") or [])
+        running = bool(job["running"])
+        payload = {
+            "running": running,
+            "done": job["done"],
+            "current": job["current"],
+            "total": job["total"],
+            "name": job["name"],
+            "succeeded": job["succeeded"],
+            "failed": job["failed"],
+            "cancelled": job["cancelled"],
+            "stopping": job["stopping"],
+            "pausing": job.get("pausing", False),
+            "paused": job.get("paused", False),
+            "project_name": job.get("project_name"),
+            "remaining": job.get("remaining"),
+            "error": job["error"],
+            "report_path": job["report_path"],
+            "output_dir": job["output_dir"],
+            "geluid_dir": job["geluid_dir"],
+            "retry": bool(job.get("retry")),
+            "kind": job["kind"],
+            "sensitivity": job["sensitivity"],
+            "band_fraction": job["band_fraction"],
+        }
+        duplicates = list(job.get("duplicates") or [])
+    payload["failures"] = failures[-20:] if running else failures
+    payload["completed"] = [] if running else list(job_completed)
+    payload["skipped"] = [] if running else list(job_skipped)
+    payload["duplicates"] = [] if running else duplicates
+    return payload
+
+
+def _pick_folder(payload: dict) -> dict:
+    if os.name != "nt":
+        return {"available": False}
+    purpose = str(payload.get("purpose") or "input")
+    title = "Doelmap kiezen" if purpose == "output" else "Bronmap kiezen"
+    initial = str(payload.get("initial") or "").strip()
+    try:
+        chosen = pick_folder(title, initial or None)
+    except Exception:
+        traceback.print_exc()
+        return {"available": False}
+    if not chosen:
+        return {"available": True, "cancelled": True}
+    path = Path(chosen)
+    if not path.is_dir():
+        raise NotADirectoryError("Dat is geen map.")
+    return {
+        "available": True,
+        "cancelled": False,
+        "path": str(path.resolve()),
+        "images": _count_images(path),
+    }
+
+
+def _open_folder(raw: str) -> dict:
+    if not str(raw).strip():
+        raise ValueError("Kies een map.")
+    with STATE.lock:
+        if STATE.job["running"]:
+            raise ValueError("Wacht tot de lopende verwerking klaar is.")
+    path = Path(raw).expanduser()
+    if not path.exists() or not path.is_dir():
+        raise FileNotFoundError("Die map bestaat niet.")
+    path = path.resolve()
+    frames = list_frames(path)
+    if not frames:
+        raise ValueError("Die map bevat geen JPG, PNG, TIFF, BMP of WebP.")
+    with STATE.lock:
+        STATE.token += 1
+        STATE.input_dir = path
+        STATE.frames = frames
+        STATE.cache.clear()
+        token = STATE.token
+    return {
+        "path": str(path),
+        "token": token,
+        "count": len(frames),
+        "frames": [frame.name for frame in frames],
+    }
+
+
+def _frame(index: int, side: str, band: float, sensitivity: float) -> dict:
+    record = _record(index, side, band, sensitivity)
+    return {key: value for key, value in record.items() if key != "preview_bytes"}
+
+
+def _preview(index: int, side: str, band: float, sensitivity: float) -> bytes:
+    return _record(index, side, band, sensitivity)["preview_bytes"]
+
+
+def _record(index: int, side: str, band: float, sensitivity: float) -> dict:
+    if side not in ("auto",) + SIDES:
+        raise ValueError("Onbekende kant.")
+    band = float(min(0.5, max(0.08, band)))
+    sensitivity = float(min(100.0, max(0.0, sensitivity)))
+    path, token = _frame_path(index)
+    key = (token, index, side, round(band, 3), round(sensitivity), path.stat().st_mtime_ns)
+    with STATE.lock:
+        cached = STATE.cache.get(key)
+    if cached is None:
+        cached = _inspect(path, side, band, sensitivity, token, index)
+        with STATE.lock:
+            if len(STATE.cache) > 32:
+                STATE.cache.clear()
+            STATE.cache[key] = cached
+    return cached
+
+
+def _inspect(
+    path: Path, side: str, band: float, sensitivity: float, token: int, index: int
+) -> dict:
+    image = load_frame(path)
+    width, height = image.size
+    preview_bytes, preview_width, preview_height = _jpeg_preview(image)
+    rgb = to_rgb8(image)
+    holes = find_perforations(
+        rgb, side=side, band_fraction=band, sensitivity=sensitivity
+    )
+    perforation = holes[0] if holes else None
+    suggestion = None
+    soundtrack = None
+    attached_suggestion = None
+    manual = None
+    manual_suggestion = None
+    if perforation is None:
+        message = "Geen lichte perforatie in een donkere rand gevonden."
+        anchor_text = (
+            "Zet het groene venster op het zichtbare stuk van het gat. "
+            "Je kunt het over het hele beeld schuiven."
+        )
+        found = None
+        chosen = side if side in SIDES else "left"
+        manual_hole = manual_perforation(width, height, chosen)
+        manual = manual_hole.to_dict()
+        manual_suggestion = clamp_box(nominal_picture_box(manual_hole), width, height).to_dict()
+    else:
+        opposite_side = {"left": "right", "right": "left", "top": "bottom", "bottom": "top"}[
+            perforation.side
+        ]
+        opposite = find_perforations(
+            rgb, side=opposite_side, band_fraction=band, sensitivity=sensitivity
+        )
+        picture = nominal_picture_box(perforation, holes, opposite)
+        soundtrack_box = suggest_soundtrack_box(rgb, perforation)
+        if perforation.side in ("left", "right"):
+            soundtrack_box = CropBox(
+                soundtrack_box.left, picture.top, soundtrack_box.right, picture.bottom
+            )
+        else:
+            soundtrack_box = CropBox(
+                picture.left, soundtrack_box.top, picture.right, soundtrack_box.bottom
+            )
+        box = separate_picture_from_soundtrack(picture, soundtrack_box, perforation)
+        box = clamp_box(box, width, height)
+        attached = clamp_box(
+            attach_picture_to_soundtrack(box, soundtrack_box, perforation),
+            width,
+            height,
+        )
+        suggestion = box.to_dict()
+        soundtrack = soundtrack_box.to_dict()
+        attached_suggestion = attached.to_dict()
+        found = perforation.to_dict()
+        message = f"Perforatie gevonden, {SIDE_NL[perforation.side]}."
+        anchor_text = ANCHOR_TEXT[perforation.side]
+    return {
+        "index": index,
+        "name": path.name,
+        "token": token,
+        "width": width,
+        "height": height,
+        "preview_width": preview_width,
+        "preview_height": preview_height,
+        "preview_url": (
+            f"/api/preview/{index}.jpg?s={token}&side={side}&band={band}"
+            f"&sensitivity={sensitivity}"
+        ),
+        "perforation": found,
+        "manual_perforation": manual,
+        "manual_suggestion": manual_suggestion,
+        "suggestion": suggestion,
+        "attached": attached_suggestion,
+        "soundtrack": soundtrack,
+        "anchor_text": anchor_text,
+        "message": message,
+        "preview_bytes": preview_bytes,
+    }
+
+
+def _jpeg_preview(image, max_edge: int = 1500) -> tuple[bytes, int, int]:
+    import io
+
+    from PIL import Image
+
+    preview = image.copy()
+    preview.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
+    if preview.mode != "RGB":
+        preview = preview.convert("RGB")
+    buffer = io.BytesIO()
+    preview.save(buffer, format="JPEG", quality=86)
+    return buffer.getvalue(), preview.size[0], preview.size[1]
+
+
+def _frame_path(index: int) -> tuple[Path, int]:
+    with STATE.lock:
+        frames = list(STATE.frames)
+        token = STATE.token
+    if not frames:
+        raise ValueError("Open eerst een map.")
+    if index < 0 or index >= len(frames):
+        raise ValueError("Dat frame bestaat niet.")
+    return frames[index], token
+
+
+def _pause_job(payload: dict) -> dict:
+    with STATE.lock:
+        if not STATE.job["running"] or STATE.job.get("kind") != "process":
+            raise ValueError("Er loopt geen verwerking om te pauzeren.")
+        request = dict(payload)
+        if STATE.job.get("output_dir"):
+            request["output_dir"] = STATE.job["output_dir"]
+        STATE.pause_request = request
+        STATE.job["stopping"] = True
+        STATE.job["pausing"] = True
+    STATE.cancel.set()
+    return {"ok": True, "pausing": True}
+
+
+def _save_project(payload: dict) -> dict:
+    input_raw = str(payload.get("input_dir") or "").strip()
+    if not input_raw:
+        raise ValueError("Open eerst een bronmap.")
+    input_dir = Path(input_raw).expanduser()
+    if not input_dir.is_dir():
+        raise ValueError("De bronmap bestaat niet.")
+    input_dir = input_dir.resolve()
+    output_raw = str(payload.get("output_dir") or "").strip()
+    if not output_raw:
+        raise ValueError("Kies een doelmap.")
+    output_dir = Path(output_raw).expanduser()
+    side = payload.get("side")
+    if side not in SIDES:
+        raise ValueError("Zet eerst de kant van de perforatie vast.")
+    offsets = CropOffsets.from_dict(payload.get("offsets") or {}).normalized()
+    if offsets.right - offsets.left < 8 or offsets.bottom - offsets.top < 8:
+        raise ValueError("Zet eerst de uitsnedelijnen.")
+    if offsets.has_soundtrack and offsets.sound_right - offsets.sound_left < 4:
+        raise ValueError("De geluidstrack is te smal.")
+    name = str(payload.get("name") or "").strip() or project_store.default_project_name(str(input_dir))
+    name = project_store.safe_name(name)
+    band = float(payload.get("band", DEFAULT_BAND))
+    sensitivity = float(payload.get("sensitivity", DEFAULT_SENSITIVITY))
+    size = payload.get("reference_size") or None
+    reference = None
+    if isinstance(size, dict) and size.get("width") and size.get("height"):
+        reference = {"width": int(size["width"]), "height": int(size["height"])}
+    completed = project_store.finished_names(input_dir, output_dir if output_dir.is_dir() else None)
+    total = len(list_frames(input_dir))
+    done = len(completed)
+    remaining = total - done
+    skipped = _clean_skipped(payload.get("skipped"), set(completed))
+    if "skipped" not in payload:
+        try:
+            previous = project_store.load_project(name)
+        except ValueError:
+            previous = {}
+        skipped = _clean_skipped(previous.get("skipped"), set(completed))
+        if not skipped and output_dir.is_dir():
+            skipped = _clean_skipped(report_skipped(output_dir), set(completed))
+    stored = {
+        "version": 1,
+        "name": name,
+        "saved_at": project_store.stamp(),
+        "input_dir": str(input_dir),
+        "output_dir": str(output_dir),
+        "side": side,
+        "band": band,
+        "sensitivity": sensitivity,
+        "shift_pixels": _shift_pixels(payload),
+        "manual_window": bool(payload.get("manual_window")),
+        "offsets": offsets.to_dict(),
+        "sound": bool(payload.get("sound")),
+        "sound_attached": bool(payload.get("sound_attached")),
+        "perf_pad": {
+            "left": pad_values(payload.get("perf_pad"))[0],
+            "top": pad_values(payload.get("perf_pad"))[1],
+            "right": pad_values(payload.get("perf_pad"))[2],
+            "bottom": pad_values(payload.get("perf_pad"))[3],
+        },
+        "reference_size": reference,
+        "completed": completed,
+        "skipped": skipped,
+        "done": done,
+        "total": total,
+        "remaining": remaining,
+    }
+    project_store.write_project(stored)
+    if remaining == 0 and done:
+        message = f"Project {name} bewaard. Alle {done} bestanden zijn klaar."
+    elif done:
+        message = f"Project {name} bewaard. {done} bestanden zijn klaar, nog {remaining}."
+    else:
+        message = f"Project {name} bewaard."
+    return {
+        "ok": True,
+        "name": name,
+        "done": done,
+        "remaining": remaining,
+        "total": total,
+        "completed": completed,
+        "skipped": skipped,
+        "message": message,
+    }
+
+
+def _clean_skipped(names, done: set[str]) -> list[str]:
+    if not isinstance(names, list):
+        return []
+    skipped: list[str] = []
+    for name in names:
+        if not isinstance(name, str) or not name or name in done or name in skipped:
+            continue
+        skipped.append(name)
+    return skipped
+
+
+def _project_view(data: dict) -> dict:
+    view = dict(data)
+    output_raw = str(data.get("output_dir") or "").strip()
+    output_dir = Path(output_raw).expanduser() if output_raw else None
+    done = set(data.get("completed") or [])
+    if output_dir is not None and output_dir.is_dir():
+        done |= set(project_store.image_names(output_dir))
+    skipped = _clean_skipped(data.get("skipped"), done)
+    if not skipped and "skipped" not in data and output_dir is not None and output_dir.is_dir():
+        skipped = _clean_skipped(report_skipped(output_dir), done)
+    view["skipped"] = skipped
+    return view
+
+
+def _skipped_after(prior: list, frames, replace: bool) -> list[str]:
+    if replace:
+        return [frame.name for frame in frames if not frame.ok]
+    attempted = {frame.name: frame.ok for frame in frames}
+    kept: list[str] = []
+    seen: set[str] = set()
+    for name in _clean_skipped(prior, set()):
+        if attempted.get(name) is True or name in seen:
+            continue
+        kept.append(name)
+        seen.add(name)
+    for frame in frames:
+        if not frame.ok and frame.name not in seen:
+            kept.append(frame.name)
+            seen.add(frame.name)
+    return kept
+
+
+def _start_job(payload: dict) -> dict:
+    with STATE.lock:
+        if STATE.job["running"]:
+            raise ValueError("Er loopt al een verwerking.")
+        input_dir = STATE.input_dir
+        if input_dir is None:
+            raise ValueError("Open eerst een bronmap.")
+    output_raw = str(payload.get("output_dir", "")).strip()
+    if not output_raw:
+        raise ValueError("Kies een doelmap.")
+    output_dir = Path(output_raw).expanduser()
+    side = payload.get("side")
+    if side not in SIDES:
+        raise ValueError("Zet eerst de kant van de perforatie vast.")
+    offsets = CropOffsets.from_dict(payload.get("offsets") or {}).normalized()
+    if offsets.right - offsets.left < 8:
+        raise ValueError("De uitsnede is te smal.")
+    if offsets.bottom - offsets.top < 8:
+        raise ValueError("De uitsnede is te laag.")
+    if offsets.has_soundtrack and (offsets.sound_left is None or offsets.sound_right is None):
+        raise ValueError("Zet beide lijnen van de geluidstrack.")
+    if offsets.has_soundtrack and offsets.sound_right - offsets.sound_left < 4:
+        raise ValueError("De geluidstrack is te smal.")
+    band = float(payload.get("band", DEFAULT_BAND))
+    sensitivity = float(payload.get("sensitivity", DEFAULT_SENSITIVITY))
+    size = payload.get("reference_size") or {}
+    reference = None
+    if size:
+        reference = (int(size["width"]), int(size["height"]))
+    perf_pad = pad_values(payload.get("perf_pad"))
+    manual_window = bool(payload.get("manual_window"))
+    retry = bool(payload.get("retry_skipped"))
+    only_names: set[str] | None = None
+    skip: set[str] = set()
+    if retry:
+        names = _clean_skipped(payload.get("skipped"), set())
+        if not names and output_dir.is_dir():
+            names = report_skipped(output_dir)
+        if not names:
+            project_name = str(payload.get("project") or "").strip()
+            if project_name:
+                try:
+                    names = _clean_skipped(
+                        project_store.load_project(project_name).get("skipped"), set()
+                    )
+                except ValueError:
+                    names = []
+        if not names:
+            raise ValueError("Er zijn geen overgeslagen frames om toe te voegen.")
+        only_names = set(names)
+    elif payload.get("resume"):
+        project_name = str(payload.get("project") or "").strip()
+        if not project_name:
+            raise ValueError("Kies een projectnaam om verder te gaan.")
+        stored = project_store.load_project(project_name)
+        stored_input = Path(str(stored.get("input_dir") or "")).expanduser()
+        if stored_input.exists():
+            stored_input = stored_input.resolve()
+        if str(stored_input) != str(input_dir.resolve()):
+            raise ValueError("Dit project hoort bij een andere bronmap.")
+        recorded = set(stored.get("completed") or [])
+        if output_dir.is_dir():
+            recorded &= set(project_store.image_names(output_dir))
+        skip = recorded
+    resume_settings = {
+        "name": str(payload.get("project") or "").strip(),
+        "input_dir": str(input_dir),
+        "output_dir": str(output_dir),
+        "side": side,
+        "band": band,
+        "sensitivity": sensitivity,
+        "shift_pixels": _shift_pixels(payload),
+        "manual_window": manual_window,
+        "offsets": offsets.to_dict(),
+        "sound": bool(payload.get("sound")),
+        "sound_attached": bool(payload.get("sound_attached")),
+        "perf_pad": {
+            "left": pad_values(payload.get("perf_pad"))[0],
+            "top": pad_values(payload.get("perf_pad"))[1],
+            "right": pad_values(payload.get("perf_pad"))[2],
+            "bottom": pad_values(payload.get("perf_pad"))[3],
+        },
+        "reference_size": (
+            {"width": reference[0], "height": reference[1]} if reference else None
+        ),
+    }
+    STATE.cancel.clear()
+    STATE.pause_request = None
+    with STATE.lock:
+        STATE.job = _idle_job()
+        STATE.job["running"] = True
+        STATE.job["kind"] = "process"
+        STATE.job["retry"] = retry
+        STATE.job["output_dir"] = str(output_dir)
+        STATE.job["sensitivity"] = sensitivity
+        STATE.job["band_fraction"] = band
+
+    def on_progress(current: int, total: int, name: str) -> None:
+        with STATE.lock:
+            STATE.job["current"] = current
+            STATE.job["total"] = total
+            STATE.job["name"] = name
+
+    def on_result(result, current: int, total: int) -> None:
+        with STATE.lock:
+            STATE.job["current"] = current
+            STATE.job["total"] = total
+            if result.ok:
+                STATE.job["succeeded"] += 1
+            else:
+                STATE.job["failed"] += 1
+                if len(STATE.job["failures"]) < 20:
+                    STATE.job["failures"].append(
+                        {"name": result.name, "message": result.message}
+                    )
+
+    def run() -> None:
+        try:
+            outcome = process_folder(
+                input_dir,
+                output_dir,
+                offsets,
+                side=side,
+                band_fraction=band,
+                sensitivity=sensitivity,
+                reference_size=reference,
+                on_progress=on_progress,
+                on_result=on_result,
+                should_cancel=STATE.cancel.is_set,
+                skip_names=skip,
+                only_names=only_names,
+                perf_pad=perf_pad,
+                manual_window=manual_window,
+            )
+            with STATE.lock:
+                pause_payload = STATE.pause_request
+            replace = not outcome.cancelled and not retry and not payload.get("resume")
+            skipped = _skipped_after(payload.get("skipped"), outcome.frames, replace)
+            if output_dir.is_dir():
+                present = set(project_store.image_names(output_dir))
+                skipped = [name for name in skipped if name not in present]
+            saved = None
+            save_error = None
+            settings_name = str((pause_payload or resume_settings).get("name") or "").strip()
+            project_exists = bool(settings_name) and project_store.project_path(settings_name).is_file()
+            remember = pause_payload is not None or bool(payload.get("resume")) or retry or project_exists
+            if remember:
+                settings = dict(pause_payload or resume_settings)
+                settings["skipped"] = skipped
+                try:
+                    saved = _save_project(settings)
+                    skipped = list(saved["skipped"])
+                except Exception as error:
+                    save_error = str(error)
+            with STATE.lock:
+                STATE.job["running"] = False
+                STATE.job["done"] = True
+                STATE.job["cancelled"] = outcome.cancelled
+                STATE.job["succeeded"] = outcome.succeeded
+                STATE.job["failed"] = outcome.failed
+                STATE.job["total"] = outcome.total
+                STATE.job["report_path"] = outcome.report_path
+                STATE.job["output_dir"] = outcome.output_dir
+                STATE.job["geluid_dir"] = outcome.geluid_dir
+                STATE.job["retry"] = retry
+                STATE.job["skipped"] = skipped
+                STATE.job["failures"] = [
+                    {"name": frame.name, "message": frame.message}
+                    for frame in outcome.frames
+                    if not frame.ok
+                ]
+                if saved is not None:
+                    STATE.job["paused"] = bool(outcome.cancelled and pause_payload is not None)
+                    STATE.job["project_name"] = saved["name"]
+                    STATE.job["remaining"] = saved["remaining"]
+                    STATE.job["completed"] = saved["completed"]
+                if save_error:
+                    STATE.job["error"] = save_error
+            STATE.pause_request = None
+        except Exception as error:
+            with STATE.lock:
+                STATE.job["running"] = False
+                STATE.job["done"] = True
+                STATE.job["error"] = str(error)
+            STATE.pause_request = None
+
+    threading.Thread(target=run, daemon=True).start()
+    return {"ok": True}
+
+
+def _start_scan(payload: dict) -> dict:
+    with STATE.lock:
+        if STATE.job["running"]:
+            raise ValueError("Er loopt al een verwerking.")
+        input_dir = STATE.input_dir
+        if input_dir is None:
+            raise ValueError("Open eerst een bronmap.")
+    side = payload.get("side")
+    if side not in SIDES:
+        raise ValueError("Zet eerst de kant van de perforatie vast.")
+    offsets = CropOffsets.from_dict(payload.get("offsets") or {}).normalized()
+    if offsets.right - offsets.left < 8:
+        raise ValueError("De uitsnede is te smal.")
+    if offsets.bottom - offsets.top < 8:
+        raise ValueError("De uitsnede is te laag.")
+    if offsets.has_soundtrack and (offsets.sound_left is None or offsets.sound_right is None):
+        raise ValueError("Zet beide lijnen van de geluidstrack.")
+    if offsets.has_soundtrack and offsets.sound_right - offsets.sound_left < 4:
+        raise ValueError("De geluidstrack is te smal.")
+    band = float(payload.get("band", DEFAULT_BAND))
+    sensitivity = float(payload.get("sensitivity", DEFAULT_SENSITIVITY))
+    size = payload.get("reference_size") or {}
+    reference = None
+    if size:
+        reference = (int(size["width"]), int(size["height"]))
+    perf_pad = pad_values(payload.get("perf_pad"))
+    STATE.cancel.clear()
+    with STATE.lock:
+        STATE.job = _idle_job()
+        STATE.job["running"] = True
+        STATE.job["kind"] = "scan"
+        STATE.job["sensitivity"] = sensitivity
+        STATE.job["band_fraction"] = band
+
+    def on_progress(current: int, total: int, name: str) -> None:
+        with STATE.lock:
+            STATE.job["current"] = current
+            STATE.job["total"] = total
+            STATE.job["name"] = name
+
+    def on_result(result, current: int, total: int) -> None:
+        with STATE.lock:
+            STATE.job["current"] = current
+            STATE.job["total"] = total
+            if result.ok:
+                STATE.job["succeeded"] += 1
+            else:
+                STATE.job["failed"] += 1
+                STATE.job["failures"].append(
+                    {"name": result.name, "message": result.message}
+                )
+
+    def run() -> None:
+        try:
+            outcome = scan_folder(
+                input_dir,
+                offsets,
+                side=side,
+                band_fraction=band,
+                sensitivity=sensitivity,
+                reference_size=reference,
+                on_progress=on_progress,
+                on_result=on_result,
+                should_cancel=STATE.cancel.is_set,
+                perf_pad=perf_pad,
+            )
+            with STATE.lock:
+                STATE.job["running"] = False
+                STATE.job["done"] = True
+                STATE.job["cancelled"] = outcome.cancelled
+                STATE.job["succeeded"] = outcome.succeeded
+                STATE.job["failed"] = outcome.failed
+                STATE.job["total"] = outcome.total
+                STATE.job["failures"] = outcome.to_dict()["failures"]
+                STATE.job["sensitivity"] = outcome.sensitivity
+                STATE.job["band_fraction"] = outcome.band_fraction
+        except Exception as error:
+            with STATE.lock:
+                STATE.job["running"] = False
+                STATE.job["done"] = True
+                STATE.job["error"] = str(error)
+
+    threading.Thread(target=run, daemon=True).start()
+    return {"ok": True}
+
+
+def _shift_pixels(payload: dict) -> int | None:
+    raw = payload.get("shift_pixels")
+    if raw in (None, "", 0, "0"):
+        return None
+    try:
+        value = int(round(float(raw)))
+    except (TypeError, ValueError):
+        raise ValueError("De verschuiving moet een aantal pixels zijn.") from None
+    if value < 1 or value > 4000:
+        raise ValueError("De verschuiving moet tussen 1 en 4000 pixels liggen.")
+    return value
+
+
+def _start_duplicates(payload: dict) -> dict:
+    with STATE.lock:
+        if STATE.job["running"]:
+            raise ValueError("Er loopt al een verwerking.")
+        input_dir = STATE.input_dir
+        if input_dir is None:
+            raise ValueError("Open eerst een bronmap.")
+    side = payload.get("side")
+    if side not in SIDES:
+        raise ValueError("Zet eerst de kant van de perforatie vast.")
+    band = float(payload.get("band", DEFAULT_BAND))
+    sensitivity = float(payload.get("sensitivity", DEFAULT_SENSITIVITY))
+    shift_pixels = _shift_pixels(payload)
+    STATE.cancel.clear()
+    with STATE.lock:
+        STATE.job = _idle_job()
+        STATE.job["running"] = True
+        STATE.job["kind"] = "duplicates"
+        STATE.job["sensitivity"] = sensitivity
+        STATE.job["band_fraction"] = band
+        STATE.job["shift_pixels"] = shift_pixels
+
+    def on_progress(current: int, total: int, name: str) -> None:
+        with STATE.lock:
+            STATE.job["current"] = current
+            STATE.job["total"] = total
+            STATE.job["name"] = name
+
+    def run() -> None:
+        try:
+            outcome = find_duplicate_frames(
+                input_dir,
+                side=side,
+                band_fraction=band,
+                sensitivity=sensitivity,
+                shift_pixels=shift_pixels,
+                on_progress=on_progress,
+                should_cancel=STATE.cancel.is_set,
+            )
+            with STATE.lock:
+                STATE.job["running"] = False
+                STATE.job["done"] = True
+                STATE.job["cancelled"] = outcome.cancelled
+                STATE.job["total"] = outcome.total
+                STATE.job["current"] = outcome.total
+                STATE.job["duplicates"] = [item.to_dict() for item in outcome.duplicates]
+                STATE.job["failed"] = len(outcome.duplicates)
+        except Exception as error:
+            with STATE.lock:
+                STATE.job["running"] = False
+                STATE.job["done"] = True
+                STATE.job["error"] = str(error)
+
+    threading.Thread(target=run, daemon=True).start()
+    return {"ok": True}
+
+
+def _extract_duplicates(payload: dict) -> dict:
+    with STATE.lock:
+        if STATE.job["running"]:
+            raise ValueError("Wacht tot het zoeken klaar is.")
+        input_dir = STATE.input_dir
+        if input_dir is None:
+            raise ValueError("Open eerst een bronmap.")
+    names = payload.get("names") or []
+    if not isinstance(names, list) or not names:
+        raise ValueError("Er zijn geen dubbele opnames om uit de map te halen.")
+    moved, destination = move_duplicates(input_dir, [str(name) for name in names])
+    if not moved:
+        raise ValueError("Die bestanden staan niet meer in de bronmap.")
+    frames = list_frames(input_dir)
+    with STATE.lock:
+        if STATE.input_dir is not None and STATE.input_dir.resolve() == input_dir.resolve():
+            STATE.frames = frames
+    return {
+        "moved": moved,
+        "folder": str(destination),
+        "frames": [frame.name for frame in frames],
+        "count": len(frames),
+    }
