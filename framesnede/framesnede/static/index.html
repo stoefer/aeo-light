@@ -68,15 +68,15 @@
           <input id="projectName" type="text" maxlength="80" spellcheck="false" placeholder="Naam, of leeg voor de mapnaam" aria-label="Projectnaam">
         </label>
         <div class="button-row">
-          <button type="button" id="saveProject">Bewaar project</button>
-          <button type="button" id="newProject">Nieuw</button>
+          <button type="button" id="saveProject" class="save">Bewaar project</button>
+          <button type="button" id="newProject" class="fresh">Nieuw</button>
         </div>
         <label class="field">Opgeslagen
           <select id="projectList" aria-label="Opgeslagen projecten">
             <option value="">Kies een project…</option>
           </select>
         </label>
-        <button type="button" id="loadProject">Open project</button>
+        <button type="button" id="loadProject" class="open">Open project</button>
         <p id="projectHint" class="hint">Bewaar de bronmap, de doelmap en de lijnen onder een naam. Zonder naam gebruikt FrameSnede de naam van de bronmap. Bewaren vervangt een project met dezelfde naam.</p>
         <div class="path-row">
           <input id="outputPath" type="text" spellcheck="false" placeholder="/pad/naar/uitsnede" aria-label="Doelmap">
@@ -93,11 +93,15 @@
             <strong id="outputFolderCount">Doelmap: niet gekozen</strong>
           </div>
         </div>
-        <button type="button" id="process" data-testid="process" disabled>Verwerk de map</button>
-        <button type="button" id="retrySkipped" hidden>Voeg overgeslagen frames toe</button>
+        <div class="button-row">
+          <button type="button" id="process" data-testid="process" disabled>Verwerk de map</button>
+          <button type="button" id="retrySkipped" hidden>Voeg overgeslagen frames toe</button>
+        </div>
         <p id="retryHint" class="hint" hidden>Pas de gevoeligheid, de zoekzone of het perforatievenster aan. Deze knop probeert daarna alleen de overgeslagen frames. Frames die al klaar zijn blijven staan.</p>
-        <button type="button" id="pause" hidden>Pauzeren</button>
-        <button type="button" id="cancel" class="danger" hidden>Afbreken</button>
+        <div class="button-row">
+          <button type="button" id="pause" hidden>Pauzeren</button>
+          <button type="button" id="cancel" class="danger" hidden>Afbreken</button>
+        </div>
         <div class="progress" id="progressWrap" hidden role="progressbar" aria-label="Voortgang van de verwerking" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
           <div id="progressBar"></div>
         </div>
@@ -118,7 +122,7 @@
           <input id="inputPath" type="text" spellcheck="false" placeholder="/pad/naar/scans" aria-label="Bronmap">
           <button type="button" id="browseInput">Kies</button>
         </div>
-        <button type="button" id="openInput">Open map</button>
+        <button type="button" id="openInput" class="open">Open map</button>
         <p id="inputCount" class="hint">Geen map geopend.</p>
         <button type="button" id="loadDemo">Voorbeeldframes</button>
         <p class="hint">Soms wordt hetzelfde filmbeeld tweemaal gefotografeerd. De perforatie staat dan een stuk hoger of lager dan bij de andere frames. Die afwijkende opname kun je uit de bronmap halen.</p>
@@ -126,8 +130,10 @@
           <input id="shiftPixels" type="number" inputmode="numeric" min="1" max="4000" step="1" placeholder="automatisch" aria-label="Verschuiving in pixels">
         </label>
         <p class="hint">Laat het veld leeg om elke duidelijke verschuiving te zoeken. Vul het aantal pixels in om alleen ongeveer die afstand te zoeken. Een afwijking van een kwart telt nog mee.</p>
-        <button type="button" id="findDuplicates" disabled>Zoek dubbele opnames</button>
-        <button type="button" id="dupCancel" class="danger" hidden>Afbreken</button>
+        <div class="button-row">
+          <button type="button" id="findDuplicates" disabled>Zoek dubbele opnames</button>
+          <button type="button" id="dupCancel" class="danger" hidden>Afbreken</button>
+        </div>
         <div class="progress" id="dupProgressWrap" hidden role="progressbar" aria-label="Voortgang van het zoeken" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
           <div id="dupProgressBar"></div>
         </div>
@@ -201,11 +207,14 @@
           </div>
         </div>
         <p id="perfWindowSize" class="crop-size">Nog geen venster</p>
-        <div class="button-row stack">
+        <div class="button-row">
           <button type="button" id="resetDetection">Standaardwaarden</button>
           <button type="button" id="resetPerf">Venster op de meting</button>
         </div>
-        <button type="button" id="scanErrors" disabled>Toon foute frames</button>
+        <div class="button-row">
+          <button type="button" id="scanErrors" disabled>Toon foute frames</button>
+          <button type="button" id="relock">Zoek de kant opnieuw</button>
+        </div>
         <button type="button" id="scanCancel" class="danger" hidden>Afbreken</button>
         <div class="progress" id="scanProgressWrap" hidden role="progressbar" aria-label="Voortgang van de scan" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
           <div id="scanProgressBar"></div>
@@ -217,7 +226,6 @@
         <textarea id="scanList" class="scan-list" readonly hidden></textarea>
         <p id="scanPreviousLabel" class="hint" hidden>Vorige scan</p>
         <textarea id="scanPrevious" class="scan-list" readonly hidden></textarea>
-        <button type="button" id="relock">Zoek de kant opnieuw</button>
       </section>
 
       <section class="panel" data-panel="lines">

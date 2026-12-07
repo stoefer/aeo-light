@@ -257,7 +257,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 button.secondary { background: #2e291f; color: var(--ink); }
 button.ghost { background: transparent; color: var(--muted); padding-left: 0; padding-right: 0; }
 button.danger { background: #8a3a2a; color: #fff8f4; }
-#cancel, #scanCancel, #pause, #loadProject { width: 100%; margin-top: 8px; }
+button.open { background: #6fce8c; color: #082114; }
+button.save { background: #e15b4c; color: #2a0906; }
+button.fresh { background: #8eb6ff; color: #071426; }
+#scanCancel, #loadProject { width: 100%; margin-top: 8px; }
 .count-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -293,11 +296,18 @@ button.danger { background: #8a3a2a; color: #fff8f4; }
 .segment button { background: transparent; color: var(--muted); }
 .segment button.active { background: #2e291f; color: var(--ink); }
 
-#openInput, #process, #retrySkipped, #resetLines, #loadDemo, #relock, #scanErrors, #cancel, #scanCancel, #pause, #loadProject, #findDuplicates, #extractDuplicates, #dupCancel { width: 100%; }
-.button-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
-.button-row button { flex: 1 1 9.5em; }
-.button-row.stack { flex-direction: column; }
-.button-row.stack button { flex: none; width: 100%; }
+#openInput, #resetLines, #loadDemo, #loadProject, #extractDuplicates, #scanCancel { width: 100%; }
+.button-row { display: flex; flex-wrap: nowrap; gap: 8px; margin: 8px 0; }
+.button-row:not(:has(button:not([hidden]))) { display: none; }
+.button-row > button {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  margin-top: 0;
+  white-space: normal;
+  line-height: 1.2;
+  text-align: center;
+}
 .scan-list {
   width: 100%;
   min-height: 7em;
@@ -310,7 +320,7 @@ button.danger { background: #8a3a2a; color: #fff8f4; }
   font: 12px/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace;
   padding: 8px;
 }
-#loadDemo, #relock { margin-top: 4px; }
+#loadDemo { margin-top: 4px; }
 
 .offsets { display: grid; gap: 8px; }
 .offset {
