@@ -269,6 +269,27 @@ def test_a_tall_narrow_cyan_hole_is_the_perforation():
     assert auto and auto[0].side == "left"
 
 
+def test_a_wide_blob_does_not_replace_the_sprocket_row():
+    """Een breder vlekje in het beeld mag de smalle perforatierij niet wissen."""
+
+    image = np.full((768, 1024, 3), 8, dtype=np.uint8)
+    image[40:720, 220:980] = (120, 48, 32)
+    image[370:490, 250:390] = 10
+    image[400:450, 280:356] = (240, 240, 230)
+    image[91:179, 126:158] = (150, 235, 220)
+    image[599:687, 126:158] = (150, 235, 220)
+    found = find_perforations(image, side="left")
+    assert len(found) >= 2
+    assert found[0].x < 160
+    assert found[0].h > found[0].w * 2
+    box = nominal_picture_box(found[0], found)
+    resolved, problem = resolve_crop(
+        found[0], offsets_from_box(found[0], box), image.shape[1], image.shape[0]
+    )
+    assert problem is None
+    assert resolved.bottom <= image.shape[0]
+
+
 def test_suggestion_lands_on_the_picture():
     image, truth = make_scan()
     found = find_perforation(image)

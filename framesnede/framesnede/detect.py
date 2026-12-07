@@ -212,23 +212,39 @@ def _detect_hits(
     if not measured:
         return []
     # Een klein licht vlekje mag de echte perforatie aan dezelfde kant niet
-    # verslaan. De vergelijking blijft per kant: een smal gat links verdwijnt
-    # anders achter een grotere vlek boven of onder.
+    # verslaan. De maat wordt genomen aan de buitenrand: een breder vlekje
+    # verder in het beeld mag een smalle perforatierij daar niet wissen.
+    height, width = rgb.shape[:2]
     kept: list[_Hit] = []
+    paired_ids: set[int] = set()
     for candidate_side in SIDES:
         hits = [hit for hit in measured if hit.side == candidate_side]
         if not hits:
             continue
-        largest = max(hit.w if candidate_side in ("left", "right") else hit.h for hit in hits)
-        floor = largest * 0.55
-        kept.extend(
+        paired = {id(hit) for pair in _pitch_pairs(hits) for hit in pair}
+        nearest = min(_outer_distance(hit, width, height) for hit in hits)
+        row = [
             hit
             for hit in hits
-            if (hit.w if candidate_side in ("left", "right") else hit.h) >= floor
-        )
+            if _outer_distance(hit, width, height) <= nearest + max(40, _across_size(hit))
+        ]
+        basis = row or hits
+        largest = max(_across_size(hit) for hit in basis)
+        floor = largest * 0.55
+        for hit in hits:
+            if id(hit) in paired or _across_size(hit) >= floor:
+                kept.append(hit)
+                if id(hit) in paired:
+                    paired_ids.add(id(hit))
     measured = kept
+
+    def rank(hit: _Hit) -> tuple[int, float]:
+        # Twee gaten op de steek zijn de perforatierij, ook als een vlek
+        # in het beeld een hogere losse score heeft.
+        return (1 if id(hit) in paired_ids else 0, hit.score)
+
     if side != "auto":
-        measured.sort(key=lambda hit: hit.score, reverse=True)
+        measured.sort(key=rank, reverse=True)
         return measured
     # Twee gaten op de juiste steek zijn een perforatierij. Eén licht vlekje
     # in het beeld, hoe hoog zijn score ook, is dat niet.
@@ -238,12 +254,12 @@ def _detect_hits(
         hits = [hit for hit in measured if hit.side == candidate_side]
         if not hits:
             continue
-        rank = max(hit.score for hit in hits) + _pitch_bonus(hits)
-        if rank > best_rank:
-            best_rank = rank
+        side_rank = max(hit.score for hit in hits) + _pitch_bonus(hits)
+        if side_rank > best_rank:
+            best_rank = side_rank
             chosen_side = candidate_side
     chosen = [hit for hit in measured if hit.side == chosen_side]
-    chosen.sort(key=lambda hit: hit.score, reverse=True)
+    chosen.sort(key=rank, reverse=True)
     return chosen
 
 
@@ -486,26 +502,60 @@ def _outer_bright_cores(
 _PITCH_PER_HOLE = 7.490 / 1.270
 
 
+def _pitch_pairs(hits: list[_Hit]) -> list[tuple[_Hit, _Hit]]:
+    """Paren die één filmbeeld uit elkaar liggen.
+
+    Een vlek tussen de twee gaten telt niet mee: de gaten van een paar zijn
+    ongeveer even groot, en de stap klopt ook als er iets tussenin zit.
+    """
+
+    if len(hits) < 2:
+        return []
+    vertical = hits[0].side in ("left", "right")
+    found: list[tuple[float, _Hit, _Hit]] = []
+    for index, upper in enumerate(hits):
+        for lower in hits[index + 1 :]:
+            if vertical:
+                first, second = (upper, lower) if upper.y <= lower.y else (lower, upper)
+                along_a, along_b = first.h, second.h
+                pitch = (second.y + second.h / 2.0) - (first.y + first.h / 2.0)
+            else:
+                first, second = (upper, lower) if upper.x <= lower.x else (lower, upper)
+                along_a, along_b = first.w, second.w
+                pitch = (second.x + second.w / 2.0) - (first.x + first.w / 2.0)
+            if along_a < 8 or along_b < 8 or pitch <= 0:
+                continue
+            if max(along_a, along_b) / min(along_a, along_b) > 1.4:
+                continue
+            along = (along_a + along_b) / 2.0
+            expected = along * _PITCH_PER_HOLE
+            error = abs(pitch - expected) / expected
+            if error <= 0.35:
+                found.append((error, first, second))
+    if not found:
+        return []
+    best = min(item[0] for item in found)
+    return [(first, second) for error, first, second in found if error <= best + 0.08]
+
+
 def _pitch_bonus(hits: list[_Hit]) -> float:
     """Extra gewicht als twee gaten één filmbeeld uit elkaar liggen."""
 
-    if len(hits) < 2:
-        return 0.0
-    vertical = hits[0].side in ("left", "right")
-    ordered = sorted(hits, key=lambda hit: hit.y if vertical else hit.x)
-    for upper, lower in zip(ordered, ordered[1:]):
-        if vertical:
-            along = (upper.h + lower.h) / 2.0
-            pitch = (lower.y + lower.h / 2.0) - (upper.y + upper.h / 2.0)
-        else:
-            along = (upper.w + lower.w) / 2.0
-            pitch = (lower.x + lower.w / 2.0) - (upper.x + upper.w / 2.0)
-        if along <= 0 or pitch <= 0:
-            continue
-        expected = along * _PITCH_PER_HOLE
-        if abs(pitch - expected) / expected <= 0.35:
-            return 0.25
-    return 0.0
+    return 0.25 if _pitch_pairs(hits) else 0.0
+
+
+def _across_size(hit: _Hit) -> int:
+    return hit.w if hit.side in ("left", "right") else hit.h
+
+
+def _outer_distance(hit: _Hit, width: int, height: int) -> int:
+    if hit.side == "left":
+        return hit.x
+    if hit.side == "right":
+        return max(0, width - (hit.x + hit.w))
+    if hit.side == "top":
+        return hit.y
+    return max(0, height - (hit.y + hit.h))
 
 
 def _matches_perf_shape(w: int, h: int, side: str) -> bool:

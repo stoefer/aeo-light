@@ -289,35 +289,45 @@ def _picture_between_holes(
     perf: Perforation,
     holes: Sequence[Perforation],
 ) -> CropBox | None:
-    """Kader tussen twee opeenvolgende perforaties, als de stap een beeld is."""
+    """Kader tussen twee perforaties, als de stap één filmbeeld is.
+
+    Een vlek tussen de gaten verbreekt dat paar niet. De twee gaten zijn
+    ongeveer even groot.
+    """
 
     same = [hole for hole in holes if hole.side == perf.side]
     if len(same) < 2:
         return None
     vertical = perf.side in ("left", "right")
-    same.sort(key=lambda hole: (hole.y if vertical else hole.x, hole.x if vertical else hole.y))
     along = max(1, perf.h if vertical else perf.w)
     expected = along * FRAME_ALONG_PER_PERF
     best: tuple[float, float, int, int] | None = None
-    for upper, lower in zip(same, same[1:]):
-        if vertical:
-            pitch = (lower.y + lower.h / 2.0) - (upper.y + upper.h / 2.0)
-            start = upper.y + upper.h
-            end = lower.y
-        else:
-            pitch = (lower.x + lower.w / 2.0) - (upper.x + upper.w / 2.0)
-            start = upper.x + upper.w
-            end = lower.x
-        if pitch <= 0 or end - start < along * 2:
-            continue
-        error = abs(pitch - expected) / expected
-        if error > 0.35:
-            continue
-        anchor = perf.anchor_y if vertical else perf.anchor_x
-        mid = (start + end) / 2.0
-        rank = (error, abs(mid - anchor))
-        if best is None or rank < best[:2]:
-            best = (rank[0], rank[1], start, end)
+    for index, first in enumerate(same):
+        for second in same[index + 1 :]:
+            if vertical:
+                upper, lower = (first, second) if first.y <= second.y else (second, first)
+                size_a, size_b = upper.h, lower.h
+                pitch = (lower.y + lower.h / 2.0) - (upper.y + upper.h / 2.0)
+                start = upper.y + upper.h
+                end = lower.y
+            else:
+                upper, lower = (first, second) if first.x <= second.x else (second, first)
+                size_a, size_b = upper.w, lower.w
+                pitch = (lower.x + lower.w / 2.0) - (upper.x + upper.w / 2.0)
+                start = upper.x + upper.w
+                end = lower.x
+            if min(size_a, size_b) < 8 or max(size_a, size_b) / min(size_a, size_b) > 1.4:
+                continue
+            if pitch <= 0 or end - start < along * 2:
+                continue
+            error = abs(pitch - expected) / expected
+            if error > 0.35:
+                continue
+            anchor = perf.anchor_y if vertical else perf.anchor_x
+            mid = (start + end) / 2.0
+            rank = (error, abs(mid - anchor))
+            if best is None or rank < best[:2]:
+                best = (rank[0], rank[1], start, end)
     if best is None:
         return None
     start = best[2]
