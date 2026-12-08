@@ -47,6 +47,7 @@ header {
 
 .brand { display: flex; align-items: center; gap: 12px; }
 .brand h1 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: 0.01em; }
+.version { margin-left: 8px; color: var(--muted); font-size: 14px; font-weight: 650; letter-spacing: 0; }
 .brand p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
 
 .sprocket {
@@ -260,7 +261,7 @@ button.danger { background: #8a3a2a; color: #fff8f4; }
 button.open { background: #6fce8c; color: #082114; }
 button.save { background: #e15b4c; color: #2a0906; }
 button.fresh { background: #8eb6ff; color: #071426; }
-#scanCancel, #loadProject { width: 100%; margin-top: 8px; }
+#scanCancel { width: 100%; margin-top: 8px; }
 #browseOutput { width: 100%; margin: 8px 0; }
 .count-row {
   display: grid;
@@ -297,7 +298,7 @@ button.fresh { background: #8eb6ff; color: #071426; }
 .segment button { background: transparent; color: var(--muted); }
 .segment button.active { background: #2e291f; color: var(--ink); }
 
-#resetLines, #loadDemo, #loadProject, #extractDuplicates, #scanCancel { width: 100%; }
+#resetLines, #loadDemo, #extractDuplicates, #scanCancel { width: 100%; }
 .button-row { display: flex; flex-wrap: nowrap; gap: 8px; margin: 8px 0; }
 .button-row:not(:has(button:not([hidden]))) { display: none; }
 .button-row > button {

@@ -11,7 +11,7 @@
     <div class="brand">
       <span class="sprocket" aria-hidden="true"></span>
       <div>
-        <h1>FrameSnede</h1>
+        <h1>FrameSnede <span id="appVersion" class="version">__FRAMESNEDE_VERSION__</span></h1>
         <p>16mm uitsnijden op de perforatie</p>
       </div>
     </div>
@@ -76,7 +76,10 @@
             <option value="">Kies een project…</option>
           </select>
         </label>
-        <button type="button" id="loadProject" class="open">Open project</button>
+        <div class="button-row">
+          <button type="button" id="loadProject" class="open">Open project</button>
+          <button type="button" id="closeProject" class="fresh">Close project</button>
+        </div>
         <p id="projectHint" class="hint">Bewaar de bronmap, de doelmap en de lijnen onder een naam. Zonder naam gebruikt FrameSnede de naam van de bronmap. Bewaren vervangt een project met dezelfde naam.</p>
         <input id="outputPath" type="text" spellcheck="false" placeholder="/pad/naar/uitsnede" aria-label="Doelmap">
         <button type="button" id="browseOutput">Output folder</button>
@@ -234,7 +237,7 @@
             <span class="chevron" aria-hidden="true"></span>
           </button>
         </h2>
-        <p class="hint">Sleep de twee verticale en de twee horizontale lijnen. De getallen zijn de afstand tot de ankerhoek van de perforatie. Die afstand blijft voor elk volgend frame gelijk.</p>
+        <p id="lineHint" class="hint">Sleep de twee verticale en de twee horizontale lijnen. De getallen zijn de afstand tot de ankerhoek van de perforatie. Die afstand blijft voor elk volgend frame gelijk.</p>
         <div class="offsets">
           <div class="offset" data-line="left">
             <label for="offLeft">Verticale lijn links</label>
@@ -270,7 +273,12 @@
           </div>
         </div>
         <p id="cropSize" class="crop-size">Nog geen kader</p>
-        <p class="hint">Positief is rechts of omlaag vanaf de ankerhoek. Pijltjes verplaatsen de gekozen lijn met 1 px, Shift met 10.</p>
+        <label class="check">
+          <input id="cropLock" type="checkbox">
+          Zet de maat vast
+        </label>
+        <p id="cropLockHint" class="hint" hidden>De lijnen schuiven niet meer los van elkaar. Sleep het kader om het te verplaatsen. De maat blijft gelijk, en het kader blijft aan de perforatie hangen.</p>
+        <p id="nudgeHint" class="hint">Positief is rechts of omlaag vanaf de ankerhoek. Pijltjes verplaatsen de gekozen lijn met 1 px, Shift met 10.</p>
         <button type="button" id="resetLines">Zet lijnen op het standaard filmkader</button>
 
         <label class="check">

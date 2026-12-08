@@ -580,3 +580,73 @@ def test_the_perforation_window_can_move_onto_a_cut_off_hole(tmp_path: Path):
         server.shutdown()
         server.server_close()
         reset_state()
+
+
+def test_close_project_and_a_locked_crop_stays_on_the_perforation(tmp_path: Path):
+    from playwright.sync_api import sync_playwright
+
+    from framesnede import __version__
+
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                executable_path="/usr/bin/google-chrome",
+                headless=True,
+                args=["--no-sandbox", "--disable-dev-shm-usage"],
+            )
+            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            page.goto(base)
+            page.wait_for_function("() => window.__framesnede")
+            assert page.locator("#appVersion").inner_text() == __version__
+            title = page.locator("h1").bounding_box()
+            version = page.locator("#appVersion").bounding_box()
+            assert version["x"] > title["x"]
+            assert version["x"] < title["x"] + title["width"]
+            page.locator("#closeProject").scroll_into_view_if_needed()
+            opened = page.locator("#loadProject").bounding_box()
+            closed = page.locator("#closeProject").bounding_box()
+            assert abs(opened["y"] - closed["y"]) < 4
+            assert closed["x"] > opened["x"]
+            assert page.locator("#closeProject").inner_text() == "Close project"
+            color = page.locator("#closeProject").evaluate(
+                "node => getComputedStyle(node).backgroundColor"
+            )
+            assert color == "rgb(142, 182, 255)"
+            page.locator("#loadDemo").click()
+            page.get_by_text("Perforatie gevonden").wait_for()
+            before = page.evaluate("() => window.__framesnede.state()")
+            page.locator('.offset[data-line="left"] label').click()
+            page.locator("#cropLock").check()
+            page.locator("#stage").press("ArrowRight")
+            page.locator("#stage").press("ArrowDown")
+            moved = page.evaluate("() => window.__framesnede.state()")
+            assert moved["cropLocked"] is True
+            assert moved["offsets"]["right"] - moved["offsets"]["left"] == before["offsets"]["right"] - before["offsets"]["left"]
+            assert moved["offsets"]["bottom"] - moved["offsets"]["top"] == before["offsets"]["bottom"] - before["offsets"]["top"]
+            assert moved["offsets"]["left"] == before["offsets"]["left"] + 1
+            assert moved["offsets"]["top"] == before["offsets"]["top"] + 1
+            page.locator("#next").click()
+            page.wait_for_function(
+                "(anchor) => { const state = window.__framesnede.state(); return state.perforation && state.perforation.anchor_x !== anchor; }",
+                arg=before["perforation"]["anchor_x"],
+            )
+            later = page.evaluate("() => window.__framesnede.state()")
+            assert later["offsets"]["left"] == moved["offsets"]["left"]
+            assert later["offsets"]["top"] == moved["offsets"]["top"]
+            assert later["perforation"]["anchor_x"] - before["perforation"]["anchor_x"] == DEMO_SHIFTS[1][0]
+            assert later["perforation"]["anchor_y"] - before["perforation"]["anchor_y"] == DEMO_SHIFTS[1][1]
+            page.locator("#closeProject").click()
+            page.locator("#status").get_by_text("Project gesloten.").wait_for()
+            assert page.locator("#empty").is_visible()
+            assert page.locator("#inputPath").input_value() == ""
+            assert page.evaluate("() => window.__framesnede.state().inputDir") == ""
+            browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()

@@ -40,6 +40,7 @@ const state = {
   fallback: false,
   perfPad: { left: 0, top: 0, right: 0, bottom: 0 },
   useManualWindow: false,
+  cropLocked: false,
 };
 
 const el = (id) => document.getElementById(id);
@@ -146,6 +147,15 @@ function init() {
   el("saveProject").addEventListener("click", saveProject);
   el("newProject").addEventListener("click", newProject);
   el("loadProject").addEventListener("click", openSavedProject);
+  el("closeProject").addEventListener("click", closeProject);
+  el("cropLock").addEventListener("change", () => {
+    state.cropLocked = el("cropLock").checked;
+    setStatus(state.cropLocked
+      ? "De maat staat vast. Sleep het kader om het te verplaatsen. Het blijft aan de perforatie hangen."
+      : "");
+    paintChrome();
+    draw();
+  });
   el("projectList").addEventListener("change", paintChrome);
   el("cancel").addEventListener("click", abortJob);
   el("scanCancel").addEventListener("click", abortJob);
@@ -193,6 +203,7 @@ function init() {
       sensitivity: state.sensitivity,
       band: state.band,
       shiftPixels: shiftPixelsValue(),
+      cropLocked: state.cropLocked,
     }),
     etaText,
   };
@@ -267,6 +278,8 @@ function applyOpened(opened) {
     state.pendingReference = restore.reference_size || null;
     state.perfPad = clampPad(restore.perf_pad);
     state.useManualWindow = Boolean(restore.manual_window);
+    state.cropLocked = Boolean(restore.crop_locked);
+    el("cropLock").checked = state.cropLocked;
     if ("shift_pixels" in restore) applyShiftPixels(restore.shift_pixels);
     scheduleOutputCount();
   } else {
@@ -275,6 +288,8 @@ function applyOpened(opened) {
     state.projectName = folderTitle(opened.path);
     state.perfPad = { left: 0, top: 0, right: 0, bottom: 0 };
     state.useManualWindow = false;
+    state.cropLocked = false;
+    el("cropLock").checked = false;
     el("projectName").value = state.projectName;
   }
   world.hidden = true;
@@ -624,8 +639,33 @@ function commitFields() {
   layout();
 }
 
+function shiftCrop(dx, dy) {
+  if (!state.offsets) return;
+  state.offsets = {
+    ...state.offsets,
+    left: state.offsets.left + dx,
+    right: state.offsets.right + dx,
+    top: state.offsets.top + dy,
+    bottom: state.offsets.bottom + dy,
+  };
+  state.fallback = false;
+  paintChrome();
+  draw();
+}
+
+function pictureLine(line) {
+  return line === "left" || line === "right" || line === "top" || line === "bottom";
+}
+
 function nudge(line, stepPx) {
   if (!state.offsets) return;
+  if (state.cropLocked && pictureLine(line)) {
+    state.selected = line;
+    if (line === "left" || line === "right") shiftCrop(stepPx, 0);
+    else shiftCrop(0, stepPx);
+    stage.focus();
+    return;
+  }
   state.selected = line;
   const next = { ...state.offsets, [line]: state.offsets[line] + stepPx };
   if (next.right - next.left < 8 || next.bottom - next.top < 8) return;
@@ -704,6 +744,7 @@ function paintChrome() {
   el("saveProject").disabled = busy || !state.inputDir;
   el("newProject").disabled = busy;
   el("loadProject").disabled = busy || !el("projectList").value;
+  el("closeProject").disabled = busy || !state.inputDir;
   el("projectList").disabled = busy;
   el("projectName").disabled = busy;
   paintProcessButton();
@@ -722,7 +763,7 @@ function syncFields() {
     ["offBottom", "bottom"],
   ]) {
     const input = el(id);
-    input.disabled = !state.info;
+    input.disabled = !state.info || state.cropLocked;
     if (document.activeElement === input) continue;
     if (offsets) input.value = String(offsets[key]);
   }
@@ -745,6 +786,16 @@ function syncFields() {
   el("cropSize").textContent = offsets
     ? `Uitsnede ${offsets.right - offsets.left} × ${offsets.bottom - offsets.top} px. Die maat blijft gelijk.${withTrack}`
     : "Nog geen kader";
+  el("cropLockHint").hidden = !state.cropLocked;
+  el("lineHint").textContent = state.cropLocked
+    ? "De maat staat vast. Sleep het kader om het te verplaatsen. Het blijft aan de perforatie hangen, zodat het op elk volgend frame op dezelfde plaats staat."
+    : "Sleep de twee verticale en de twee horizontale lijnen. De getallen zijn de afstand tot de ankerhoek van de perforatie. Die afstand blijft voor elk volgend frame gelijk.";
+  el("nudgeHint").textContent = state.cropLocked
+    ? "Pijltjes verplaatsen het hele kader. Shift verplaatst 10 pixels. De afstand tot de perforatie blijft daarna gelijk."
+    : "Positief is rechts of omlaag vanaf de ankerhoek. Pijltjes verplaatsen de gekozen lijn met 1 px, Shift met 10.";
+  for (const button of document.querySelectorAll("[data-nudge]")) {
+    if (pictureLine(button.dataset.nudge)) button.disabled = state.cropLocked || !state.info;
+  }
   const soundSpan = offsets && offsets.sound_right != null ? offsets.sound_right - offsets.sound_left : 0;
   el("soundSize").textContent = state.sound && offsets && offsets.sound_right != null
     ? soundIsVertical()
@@ -1015,6 +1066,18 @@ function onPointerDown(event) {
     draw();
     return;
   }
+  if (target && target.kind === "crop") {
+    state.drag = {
+      kind: "crop",
+      axis: target.axis,
+      x: event.clientX,
+      y: event.clientY,
+      offsets: { ...state.offsets },
+    };
+    stage.classList.add("dragging");
+    stage.setPointerCapture(event.pointerId);
+    return;
+  }
   const line = target && target.kind === "line" ? target.line : null;
   if (line) {
     state.selected = line;
@@ -1036,6 +1099,7 @@ function onPointerMove(event) {
   if (!state.drag) {
     const target = hitTarget(event);
     if (!target) stage.style.cursor = "grab";
+    else if (target.kind === "crop") stage.style.cursor = "move";
     else if (target.kind === "line") stage.style.cursor = lineIsVertical(target.line) ? "ew-resize" : "ns-resize";
     else if (target.edge === "move") stage.style.cursor = "move";
     else stage.style.cursor = target.edge === "left" || target.edge === "right" ? "ew-resize" : "ns-resize";
@@ -1043,6 +1107,10 @@ function onPointerMove(event) {
   }
   if (state.drag.kind === "perf") {
     movePerf(event);
+    return;
+  }
+  if (state.drag.kind === "crop") {
+    moveCrop(event);
     return;
   }
   if (state.drag.kind === "pan") {
@@ -1108,9 +1176,22 @@ function hitTarget(event) {
   if (perf && perf.edge !== "move" && (!line || perf.dist <= line.dist)) {
     return { kind: "perf", edge: perf.edge, dist: perf.dist };
   }
+  if (line && state.cropLocked && pictureLine(line.name)) {
+    const axis = line.name === "left" || line.name === "right" ? "x" : "y";
+    return { kind: "crop", axis };
+  }
   if (line) return { kind: "line", line: line.name, dist: line.dist };
+  if (state.cropLocked && pointInsideCrop(point) && !(perf && perf.edge === "move")) {
+    return { kind: "crop", axis: "both" };
+  }
   if (perf && perf.edge === "move") return { kind: "perf", edge: "move", dist: perf.dist };
   return null;
+}
+
+function pointInsideCrop(point) {
+  const crop = cropOnPreview();
+  if (!crop) return false;
+  return point.x >= crop.left && point.x <= crop.right && point.y >= crop.top && point.y <= crop.bottom;
 }
 
 function closestLine(point, thresh) {
@@ -1205,6 +1286,28 @@ function screenToPreview(clientX, clientY) {
     x: ((clientX - rect.left) / rect.width) * state.info.preview_width,
     y: ((clientY - rect.top) / rect.height) * state.info.preview_height,
   };
+}
+
+function moveCrop(event) {
+  const info = state.info;
+  const point = screenToPreview(event.clientX, event.clientY);
+  const origin = screenToPreview(state.drag.x, state.drag.y);
+  if (!info || !point || !origin || !state.drag.offsets) return;
+  let dx = Math.round(point.x * info.width / info.preview_width) - Math.round(origin.x * info.width / info.preview_width);
+  let dy = Math.round(point.y * info.height / info.preview_height) - Math.round(origin.y * info.height / info.preview_height);
+  if (state.drag.axis === "x") dy = 0;
+  if (state.drag.axis === "y") dx = 0;
+  const base = state.drag.offsets;
+  state.offsets = {
+    ...base,
+    left: base.left + dx,
+    right: base.right + dx,
+    top: base.top + dy,
+    bottom: base.bottom + dy,
+  };
+  state.fallback = false;
+  syncFields();
+  draw();
 }
 
 function moveLine(line, event) {
@@ -1428,6 +1531,15 @@ function onKeyDown(event) {
   if (!state.offsets || !state.selected) return;
   const stepPx = event.shiftKey ? 10 : 1;
   const line = state.selected;
+  if (state.cropLocked && pictureLine(line)) {
+    if (event.key === "ArrowLeft") shiftCrop(-stepPx, 0);
+    else if (event.key === "ArrowRight") shiftCrop(stepPx, 0);
+    else if (event.key === "ArrowUp") shiftCrop(0, -stepPx);
+    else if (event.key === "ArrowDown") shiftCrop(0, stepPx);
+    else return;
+    event.preventDefault();
+    return;
+  }
   const horizontalKeys = event.key === "ArrowLeft" || event.key === "ArrowRight";
   const verticalKeys = event.key === "ArrowUp" || event.key === "ArrowDown";
   if (lineIsVertical(line) && horizontalKeys) {
@@ -1488,6 +1600,7 @@ async function startProcess() {
       skipped: [...state.skipped],
       shift_pixels: shiftPixelsValue(),
       manual_window: state.useManualWindow,
+      crop_locked: state.cropLocked,
     });
     pollJob();
   } catch (error) {
@@ -1536,6 +1649,7 @@ async function startRetry() {
       perf_pad: { ...state.perfPad },
       shift_pixels: shiftPixelsValue(),
       manual_window: state.useManualWindow,
+      crop_locked: state.cropLocked,
     });
     pollJob();
   } catch (error) {
@@ -1913,6 +2027,7 @@ function projectPayload() {
     skipped: [...state.skipped],
     shift_pixels: shiftPixelsValue(),
     manual_window: state.useManualWindow,
+    crop_locked: state.cropLocked,
   };
 }
 
@@ -1963,6 +2078,72 @@ async function saveProject() {
   } catch (error) {
     setStatus(error.message, true);
   }
+}
+
+async function closeProject() {
+  if (state.jobRunning) return;
+  if (!state.inputDir) {
+    setStatus("Er is geen project geopend.", true);
+    return;
+  }
+  state.token += 1;
+  try {
+    await post("/api/close", {});
+  } catch (error) {
+    setStatus(error.message, true);
+    return;
+  }
+  state.inputDir = "";
+  state.frames = [];
+  state.index = 0;
+  state.info = null;
+  state.offsets = null;
+  state.anchorMode = "hole";
+  state.fallback = false;
+  state.lockedSide = null;
+  state.sideChoice = "auto";
+  state.referenceSize = null;
+  state.mode = "scan";
+  state.sound = false;
+  state.soundAttached = false;
+  state.pendingOffsets = null;
+  state.pendingReference = null;
+  state.projectName = "";
+  state.completed = new Set();
+  state.skipped = new Set();
+  state.restore = null;
+  state.perfPad = { left: 0, top: 0, right: 0, bottom: 0 };
+  state.useManualWindow = false;
+  state.cropLocked = false;
+  state.duplicates = [];
+  state.outputCount = null;
+  state.outputExists = false;
+  el("cropLock").checked = false;
+  el("projectName").value = "";
+  el("projectList").value = "";
+  el("inputPath").value = "";
+  el("outputPath").value = "";
+  el("side").value = "auto";
+  el("soundEnabled").checked = false;
+  el("soundSeparate").checked = true;
+  el("soundAttached").checked = false;
+  el("viewScan").classList.add("active");
+  el("viewCrop").classList.remove("active");
+  el("viewSound").classList.remove("active");
+  world.hidden = true;
+  el("empty").hidden = false;
+  frame.removeAttribute("src");
+  overlay.replaceChildren();
+  el("scrub").max = "0";
+  el("scrub").value = "0";
+  el("dupSummary").textContent = "";
+  el("dupList").hidden = true;
+  el("dupList").value = "";
+  el("extractDuplicates").hidden = true;
+  el("dupHint").hidden = true;
+  paintChrome();
+  paintCounts();
+  setStatus("Project gesloten.");
 }
 
 function newProject() {
