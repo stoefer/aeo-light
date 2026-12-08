@@ -429,3 +429,37 @@ def test_running_status_does_not_carry_the_whole_failure_list():
     server.STATE.job["running"] = False
     finished = server._job_payload()
     assert len(finished["failures"]) == 80
+
+
+def test_close_drops_the_open_folder_and_the_version_is_shown(tmp_path: Path):
+    import urllib.error
+
+    from framesnede import __version__
+
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        with urllib.request.urlopen(base + "/") as response:
+            html = response.read().decode("utf-8")
+        assert f"FrameSnede <span id=\"appVersion\" class=\"version\">{__version__}</span>" in html
+        source = tmp_path / "scans"
+        source.mkdir()
+        image, _ = make_scan()
+        Image.fromarray(image, mode="RGB").save(source / "a.png")
+        opened = _request(base, "/api/open", {"path": str(source)})
+        assert opened["count"] == 1
+        closed = _request(base, "/api/close", {})
+        assert closed["ok"] is True
+        try:
+            _request(base, "/api/frame?index=0&side=auto&band=0.36")
+        except urllib.error.HTTPError as error:
+            assert error.code == 400
+        else:
+            raise AssertionError("een gesloten project mag geen frame meer geven")
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()

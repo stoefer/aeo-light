@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from . import __version__
 from . import project as project_store
 from .batch import process_folder, report_skipped, scan_folder
 from .crop import (
@@ -115,7 +116,9 @@ class Handler(BaseHTTPRequestHandler):
             path = parsed.path
             query = parse_qs(parsed.query)
             if path in ("/", "/index.html"):
-                self._send_file(STATIC / "index.html", "text/html; charset=utf-8")
+                html = (STATIC / "index.html").read_text(encoding="utf-8")
+                html = html.replace("__FRAMESNEDE_VERSION__", __version__)
+                self._send_bytes(200, html.encode("utf-8"), "text/html; charset=utf-8")
             elif path == "/static/style.css":
                 self._send_file(STATIC / "style.css", "text/css; charset=utf-8")
             elif path == "/static/app.js":
@@ -159,6 +162,8 @@ class Handler(BaseHTTPRequestHandler):
             payload = self._read_json()
             if parsed.path == "/api/open":
                 self._send_json(200, _open_folder(payload.get("path", "")))
+            elif parsed.path == "/api/close":
+                self._send_json(200, _close_folder())
             elif parsed.path == "/api/pick-folder":
                 self._send_json(200, _pick_folder(payload))
             elif parsed.path == "/api/demo":
@@ -403,6 +408,17 @@ def _open_folder(raw: str) -> dict:
     }
 
 
+def _close_folder() -> dict:
+    with STATE.lock:
+        if STATE.job["running"]:
+            raise ValueError("Wacht tot de lopende verwerking klaar is.")
+        STATE.token += 1
+        STATE.input_dir = None
+        STATE.frames = []
+        STATE.cache.clear()
+    return {"ok": True}
+
+
 def _frame(index: int, side: str, band: float, sensitivity: float) -> dict:
     record = _record(index, side, band, sensitivity)
     return {key: value for key, value in record.items() if key != "preview_bytes"}
@@ -605,6 +621,7 @@ def _save_project(payload: dict) -> dict:
         "offsets": offsets.to_dict(),
         "sound": bool(payload.get("sound")),
         "sound_attached": bool(payload.get("sound_attached")),
+        "crop_locked": bool(payload.get("crop_locked")),
         "perf_pad": {
             "left": pad_values(payload.get("perf_pad"))[0],
             "top": pad_values(payload.get("perf_pad"))[1],
@@ -756,6 +773,7 @@ def _start_job(payload: dict) -> dict:
         "offsets": offsets.to_dict(),
         "sound": bool(payload.get("sound")),
         "sound_attached": bool(payload.get("sound_attached")),
+        "crop_locked": bool(payload.get("crop_locked")),
         "perf_pad": {
             "left": pad_values(payload.get("perf_pad"))[0],
             "top": pad_values(payload.get("perf_pad"))[1],
