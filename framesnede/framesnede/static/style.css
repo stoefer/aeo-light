@@ -261,6 +261,7 @@ button.open { background: #6fce8c; color: #082114; }
 button.save { background: #e15b4c; color: #2a0906; }
 button.fresh { background: #8eb6ff; color: #071426; }
 #scanCancel, #loadProject { width: 100%; margin-top: 8px; }
+#browseOutput { width: 100%; margin: 8px 0; }
 .count-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -296,7 +297,7 @@ button.fresh { background: #8eb6ff; color: #071426; }
 .segment button { background: transparent; color: var(--muted); }
 .segment button.active { background: #2e291f; color: var(--ink); }
 
-#openInput, #resetLines, #loadDemo, #loadProject, #extractDuplicates, #scanCancel { width: 100%; }
+#resetLines, #loadDemo, #loadProject, #extractDuplicates, #scanCancel { width: 100%; }
 .button-row { display: flex; flex-wrap: nowrap; gap: 8px; margin: 8px 0; }
 .button-row:not(:has(button:not([hidden]))) { display: none; }
 .button-row > button {

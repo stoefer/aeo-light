@@ -78,10 +78,8 @@
         </label>
         <button type="button" id="loadProject" class="open">Open project</button>
         <p id="projectHint" class="hint">Bewaar de bronmap, de doelmap en de lijnen onder een naam. Zonder naam gebruikt FrameSnede de naam van de bronmap. Bewaren vervangt een project met dezelfde naam.</p>
-        <div class="path-row">
-          <input id="outputPath" type="text" spellcheck="false" placeholder="/pad/naar/uitsnede" aria-label="Doelmap">
-          <button type="button" id="browseOutput">Kies</button>
-        </div>
+        <input id="outputPath" type="text" spellcheck="false" placeholder="/pad/naar/uitsnede" aria-label="Doelmap">
+        <button type="button" id="browseOutput">Output folder</button>
         <p class="hint">De beelden komen hierin, met dezelfde bestandsnaam. Een aparte geluidstrook komt in de submap geluid. Houd je het spoor bij het beeld, dan zit het in het frame zelf. De bronmap blijft onaangeroerd.</p>
         <div id="folderCounts" class="count-row">
           <div class="count-card count-in">
@@ -118,11 +116,11 @@
             <span class="chevron" aria-hidden="true"></span>
           </button>
         </h2>
-        <div class="path-row">
-          <input id="inputPath" type="text" spellcheck="false" placeholder="/pad/naar/scans" aria-label="Bronmap">
+        <input id="inputPath" type="text" spellcheck="false" placeholder="/pad/naar/scans" aria-label="Bronmap">
+        <div class="button-row">
           <button type="button" id="browseInput">Kies</button>
+          <button type="button" id="openInput" class="open">Open map</button>
         </div>
-        <button type="button" id="openInput" class="open">Open map</button>
         <p id="inputCount" class="hint">Geen map geopend.</p>
         <button type="button" id="loadDemo">Voorbeeldframes</button>
         <p class="hint">Soms wordt hetzelfde filmbeeld tweemaal gefotografeerd. De perforatie staat dan een stuk hoger of lager dan bij de andere frames. Die afwijkende opname kun je uit de bronmap halen.</p>

@@ -13,7 +13,7 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Op Windows pakt de testrelease uit en start je `starten.bat`. Die zoekt Python 3.10 of nieuwer via `py -3`, installeert de bibliotheken en opent de bediening. **Kies** opent daarna het gewone Windows-mapvenster, ook voor een schijf zoals `D:`.
+Op Windows pakt de testrelease uit en start je `starten.bat`. Die zoekt Python 3.10 of nieuwer via `py -3`, installeert de bibliotheken en opent de bediening. *Output folder* en *Kies* openen daarna het gewone Windows-mapvenster, ook voor een schijf zoals `D:`. *Output folder* staat onder het pad van de doelmap. Bij de bronmap staan *Kies* en *Open map* naast elkaar onder het pad.
 
 ```powershell
 cd "D:\pad\naar\framesnede"

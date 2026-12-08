@@ -41,6 +41,24 @@ def test_lines_stay_locked_while_browsing_and_the_folder_is_cut(tmp_path: Path):
             assert page.evaluate(
                 "() => window.__framesnede.etaText(11, 100, performance.now() - 10000)"
             ).startswith("nog 1 min")
+            page.locator("#browseOutput").scroll_into_view_if_needed()
+            output_box = page.locator("#outputPath").bounding_box()
+            output_button = page.locator("#browseOutput").bounding_box()
+            assert page.locator("#browseOutput").inner_text() == "Output folder"
+            assert output_button["y"] >= output_box["y"] + output_box["height"] - 1
+            assert abs(output_button["x"] - output_box["x"]) < 4
+            page.locator("#openInput").scroll_into_view_if_needed()
+            input_box = page.locator("#inputPath").bounding_box()
+            choose = page.locator("#browseInput").bounding_box()
+            open_map = page.locator("#openInput").bounding_box()
+            assert page.locator("#browseInput").inner_text() == "Kies"
+            assert choose["y"] >= input_box["y"] + input_box["height"] - 1
+            assert abs(choose["y"] - open_map["y"]) < 4
+            assert open_map["x"] > choose["x"] + choose["width"] - 4
+            page.locator("#browseOutput").click()
+            page.locator("#modal").wait_for(state="visible")
+            page.locator("#closeModal").click()
+            page.locator("#modal").wait_for(state="hidden")
             page.locator("#browseInput").click()
             page.locator("#modal").wait_for(state="visible")
             page.locator("#dirList button").first.wait_for()
