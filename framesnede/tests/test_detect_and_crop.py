@@ -290,6 +290,27 @@ def test_a_wide_blob_does_not_replace_the_sprocket_row():
     assert resolved.bottom <= image.shape[0]
 
 
+def test_a_sprocket_pair_beats_a_bright_patch_on_another_edge():
+    """Een lichte vlek aan een andere rand mag de perforatierij niet verdringen."""
+
+    image = np.full((768, 1024, 3), 8, dtype=np.uint8)
+    image[40:720, 220:980] = (120, 48, 32)
+    image[0:50, 460:570] = (245, 245, 235)
+    image[91:179, 126:158] = (150, 235, 220)
+    image[599:687, 126:158] = (150, 235, 220)
+    found = find_perforations(image)
+    assert found
+    assert found[0].side == "left"
+    assert len(found) >= 2
+    assert found[0].x < 160
+    box = nominal_picture_box(found[0], found)
+    resolved, problem = resolve_crop(
+        found[0], offsets_from_box(found[0], box), image.shape[1], image.shape[0]
+    )
+    assert problem is None
+    assert resolved.width > 400
+
+
 def test_suggestion_lands_on_the_picture():
     image, truth = make_scan()
     found = find_perforation(image)
