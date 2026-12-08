@@ -247,16 +247,16 @@ def _detect_hits(
         measured.sort(key=rank, reverse=True)
         return measured
     # Twee gaten op de juiste steek zijn een perforatierij. Eén licht vlekje
-    # in het beeld, hoe hoog zijn score ook, is dat niet.
-    best_rank = -1.0
+    # aan een andere rand, hoe hoog zijn score ook, is dat niet.
+    best_key: tuple[int, float] | None = None
     chosen_side = measured[0].side
     for candidate_side in SIDES:
         hits = [hit for hit in measured if hit.side == candidate_side]
         if not hits:
             continue
-        side_rank = max(hit.score for hit in hits) + _pitch_bonus(hits)
-        if side_rank > best_rank:
-            best_rank = side_rank
+        side_key = (1 if _pitch_pairs(hits) else 0, max(hit.score for hit in hits))
+        if best_key is None or side_key > best_key:
+            best_key = side_key
             chosen_side = candidate_side
     chosen = [hit for hit in measured if hit.side == chosen_side]
     chosen.sort(key=rank, reverse=True)
@@ -536,12 +536,6 @@ def _pitch_pairs(hits: list[_Hit]) -> list[tuple[_Hit, _Hit]]:
         return []
     best = min(item[0] for item in found)
     return [(first, second) for error, first, second in found if error <= best + 0.08]
-
-
-def _pitch_bonus(hits: list[_Hit]) -> float:
-    """Extra gewicht als twee gaten één filmbeeld uit elkaar liggen."""
-
-    return 0.25 if _pitch_pairs(hits) else 0.0
 
 
 def _across_size(hit: _Hit) -> int:
