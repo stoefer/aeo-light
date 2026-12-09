@@ -71,6 +71,7 @@
           <button type="button" id="saveProject" class="save">Bewaar project</button>
           <button type="button" id="newProject" class="fresh">Nieuw</button>
         </div>
+        <p id="projectResult" class="action-result" hidden></p>
         <label class="field">Opgeslagen
           <select id="projectList" aria-label="Opgeslagen projecten">
             <option value="">Kies een project…</option>
@@ -126,6 +127,7 @@
         </div>
         <p id="inputCount" class="hint">Geen map geopend.</p>
         <button type="button" id="loadDemo">Voorbeeldframes</button>
+        <p id="sourceResult" class="action-result" hidden></p>
         <p class="hint">Soms wordt hetzelfde filmbeeld tweemaal gefotografeerd. De perforatie staat dan een stuk hoger of lager dan bij de andere frames. Die afwijkende opname kun je uit de bronmap halen.</p>
         <label class="field">Verschuiving in pixels
           <input id="shiftPixels" type="number" inputmode="numeric" min="1" max="4000" step="1" placeholder="automatisch" aria-label="Verschuiving in pixels">
@@ -216,6 +218,7 @@
           <button type="button" id="scanErrors" disabled>Toon foute frames</button>
           <button type="button" id="relock">Zoek de kant opnieuw</button>
         </div>
+        <p id="perfResult" class="action-result" hidden></p>
         <button type="button" id="scanCancel" class="danger" hidden>Afbreken</button>
         <div class="progress" id="scanProgressWrap" hidden role="progressbar" aria-label="Voortgang van de scan" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
           <div id="scanProgressBar"></div>
@@ -280,6 +283,7 @@
         <p id="cropLockHint" class="hint" hidden>De lijnen schuiven niet meer los van elkaar. Sleep het kader om het te verplaatsen. De maat blijft gelijk, en het kader blijft aan de perforatie hangen.</p>
         <p id="nudgeHint" class="hint">Positief is rechts of omlaag vanaf de ankerhoek. Pijltjes verplaatsen de gekozen lijn met 1 px, Shift met 10.</p>
         <button type="button" id="resetLines">Zet lijnen op het standaard filmkader</button>
+        <p id="linesResult" class="action-result" hidden></p>
 
         <label class="check">
           <input id="soundEnabled" type="checkbox">

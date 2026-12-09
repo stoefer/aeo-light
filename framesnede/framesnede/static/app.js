@@ -76,10 +76,14 @@ function init() {
     state.lockedSide = null;
     el("side").value = "auto";
     state.perfPad = { left: 0, top: 0, right: 0, bottom: 0 };
+    confirmAction(el("relock"), "Klaar", "De kant wordt opnieuw gezocht.");
     loadFrame(state.index);
   });
   el("resetLines").addEventListener("click", resetLines);
-  el("resetPerf").addEventListener("click", () => setPerfPad({ left: 0, top: 0, right: 0, bottom: 0 }));
+  el("resetPerf").addEventListener("click", () => {
+    setPerfPad({ left: 0, top: 0, right: 0, bottom: 0 });
+    confirmAction(el("resetPerf"), "Terug", "Het venster volgt weer de meting.");
+  });
   for (const input of [el("perfLeft"), el("perfRight"), el("perfTop"), el("perfBottom")]) {
     input.addEventListener("change", commitPerfPad);
     input.addEventListener("keydown", (event) => {
@@ -461,6 +465,7 @@ function resetDetection() {
   el("bandLabel").textContent = "36%";
   el("sensitivity").value = "50";
   el("sensitivityLabel").textContent = "50";
+  confirmAction(el("resetDetection"), "Terug", "Standaardwaarden gezet: gevoeligheid 50, zoekzone 36%.");
   loadFrame(state.index);
 }
 
@@ -471,7 +476,7 @@ function step(delta) {
 function resetLines() {
   const info = state.info;
   if (!info || !info.perforation || !info.suggestion) {
-    setStatus("Er is geen perforatie om het kader op te zetten.", true);
+    confirmAction(el("resetLines"), "", "Er is geen perforatie om het kader op te zetten.", true);
     return;
   }
   state.offsets = offsetsFromBox(info.suggestion, info.perforation);
@@ -481,7 +486,7 @@ function resetLines() {
   if (!state.referenceSize) {
     state.referenceSize = { width: info.width, height: info.height };
   }
-  setStatus("");
+  confirmAction(el("resetLines"), "Gezet", "De lijnen staan op het standaard filmkader.");
   paintChrome();
   layout();
 }
@@ -2063,7 +2068,7 @@ function rememberShiftPixels() {
 
 async function saveProject() {
   if (!state.inputDir) {
-    setStatus("Open eerst een bronmap.", true);
+    confirmAction(el("saveProject"), "", "Open eerst een bronmap.", true);
     return;
   }
   try {
@@ -2073,17 +2078,17 @@ async function saveProject() {
     state.completed = new Set(saved.completed || []);
     state.skipped = new Set(saved.skipped || []);
     await refreshProjectList(saved.name);
-    setStatus(saved.message);
+    confirmAction(el("saveProject"), "Bewaard", saved.message);
     paintChrome();
   } catch (error) {
-    setStatus(error.message, true);
+    confirmAction(el("saveProject"), "", error.message, true);
   }
 }
 
 async function closeProject() {
   if (state.jobRunning) return;
   if (!state.inputDir) {
-    setStatus("Er is geen project geopend.", true);
+    confirmAction(el("closeProject"), "", "Er is geen project geopend.", true);
     return;
   }
   state.token += 1;
@@ -2141,6 +2146,9 @@ async function closeProject() {
   el("dupList").value = "";
   el("extractDuplicates").hidden = true;
   el("dupHint").hidden = true;
+  const projectResult = el("projectResult");
+  projectResult.hidden = true;
+  projectResult.textContent = "";
   paintChrome();
   paintCounts();
   setStatus("Project gesloten.");
@@ -2153,13 +2161,17 @@ function newProject() {
   el("projectName").value = state.projectName;
   el("projectList").value = "";
   paintChrome();
-  setStatus(`Nieuw project. De naam is ${state.projectName}. Pas die aan of bewaar hem zo.`);
+  confirmAction(
+    el("newProject"),
+    "Klaar",
+    `Nieuw project. De naam is ${state.projectName}. Pas die aan of bewaar hem zo.`
+  );
 }
 
 async function openSavedProject() {
   const name = el("projectList").value;
   if (!name) {
-    setStatus("Kies een project.", true);
+    confirmAction(el("loadProject"), "", "Kies een project.", true);
     return;
   }
   try {
@@ -2168,12 +2180,12 @@ async function openSavedProject() {
     await openFolder(project.input_dir);
     if (!state.inputDir || state.projectName !== project.name) return;
     const left = project.remaining == null ? remainingFrames() : project.remaining;
-    setStatus(`Project ${project.name} geopend. Nog ${frameWord(left)}.`);
+    confirmAction(el("loadProject"), "Geopend", `Project ${project.name} geopend. Nog ${frameWord(left)}.`);
     paintProjectHint();
     await refreshProjectList(project.name);
   } catch (error) {
     state.restore = null;
-    setStatus(error.message, true);
+    confirmAction(el("loadProject"), "", error.message, true);
   }
 }
 
@@ -2370,11 +2382,11 @@ async function extractDuplicates() {
     let index = state.frames.indexOf(current);
     if (index < 0) index = Math.min(state.index, Math.max(0, state.frames.length - 1));
     paintCounts();
-    setStatus(el("dupSummary").textContent);
+    confirmAction(el("extractDuplicates"), "Klaar", el("dupSummary").textContent);
     loadFrame(index);
   } catch (error) {
     el("extractDuplicates").disabled = false;
-    setStatus(error.message, true);
+    confirmAction(el("extractDuplicates"), "", error.message, true);
   }
 }
 
@@ -2505,10 +2517,41 @@ function useDirectory() {
   refreshOutputCount();
 }
 
+const confirmTimers = new WeakMap();
+
+function confirmAction(button, doneLabel, message, isError) {
+  setStatus(message, isError);
+  const panel = button && button.closest("section.panel");
+  const note = panel && panel.querySelector(".action-result");
+  if (note) {
+    note.hidden = !message;
+    note.textContent = message || "";
+    note.classList.toggle("error", Boolean(isError));
+  }
+  if (!button) return;
+  const pending = confirmTimers.get(button);
+  if (pending) window.clearTimeout(pending);
+  if (isError || !doneLabel) {
+    if (button.dataset.restLabel) button.textContent = button.dataset.restLabel;
+    button.classList.remove("confirmed");
+    confirmTimers.delete(button);
+    return;
+  }
+  if (!button.classList.contains("confirmed")) button.dataset.restLabel = button.textContent;
+  button.textContent = doneLabel;
+  button.classList.add("confirmed");
+  confirmTimers.set(button, window.setTimeout(() => {
+    if (button.dataset.restLabel) button.textContent = button.dataset.restLabel;
+    button.classList.remove("confirmed");
+    confirmTimers.delete(button);
+  }, 2500));
+}
+
 function setStatus(message, isError) {
   const status = el("status");
   status.textContent = message || "";
-  status.classList.toggle("error", Boolean(isError));
+  status.classList.toggle("error", Boolean(isError) && Boolean(message));
+  status.classList.toggle("ok", Boolean(message) && !isError);
 }
 
 async function getJson(url, timeoutMs) {

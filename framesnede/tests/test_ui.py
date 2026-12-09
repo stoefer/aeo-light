@@ -650,3 +650,48 @@ def test_close_project_and_a_locked_crop_stays_on_the_perforation(tmp_path: Path
         server.shutdown()
         server.server_close()
         reset_state()
+
+
+def test_save_project_confirms_on_the_button(tmp_path: Path, monkeypatch):
+    from playwright.sync_api import sync_playwright
+
+    monkeypatch.setenv("FRAMESNEDE_PROJECTS", str(tmp_path / "projecten"))
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                executable_path="/usr/bin/google-chrome",
+                headless=True,
+                args=["--no-sandbox", "--disable-dev-shm-usage"],
+            )
+            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            page.goto(base)
+            page.wait_for_function("() => window.__framesnede")
+            page.locator("#loadDemo").click()
+            page.get_by_text("Perforatie gevonden").wait_for()
+            page.locator("#outputPath").fill(str(tmp_path / "uit"))
+            page.locator("#saveProject").click()
+            page.locator("#projectResult").get_by_text("bewaard").wait_for()
+            assert page.locator("#saveProject").inner_text() == "Bewaard"
+            assert page.locator("#projectResult").is_visible()
+            assert "error" not in (page.locator("#projectResult").get_attribute("class") or "")
+            assert "ok" in (page.locator("#status").get_attribute("class") or "")
+            button = page.locator("#saveProject").bounding_box()
+            note = page.locator("#projectResult").bounding_box()
+            assert note["y"] >= button["y"] + button["height"] - 1
+            page.locator("#resetDetection").click()
+            page.locator("#perfResult").get_by_text("Standaardwaarden gezet").wait_for()
+            assert page.locator("#resetDetection").inner_text() == "Terug"
+            page.locator("#outputPath").fill("")
+            page.locator("#saveProject").click()
+            page.locator("#projectResult.error").get_by_text("Kies een doelmap.").wait_for()
+            assert page.locator("#saveProject").inner_text() == "Bewaar project"
+            browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()
