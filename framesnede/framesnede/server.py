@@ -638,6 +638,10 @@ def _save_project(payload: dict) -> dict:
         faults = _clean_faults(payload.get("faults"), present)
     else:
         faults = _clean_faults(previous.get("faults"), present)
+    if "kept_faults" in payload:
+        kept_faults = _clean_faults(payload.get("kept_faults"), present)
+    else:
+        kept_faults = _clean_faults(previous.get("kept_faults"), present)
     if "imprints" in payload:
         imprints = clean_imprints(payload.get("imprints"))
     else:
@@ -667,6 +671,7 @@ def _save_project(payload: dict) -> dict:
         "completed": completed,
         "skipped": skipped,
         "faults": faults,
+        "kept_faults": kept_faults,
         "imprints": imprints,
         "done": done,
         "total": total,
@@ -688,6 +693,7 @@ def _save_project(payload: dict) -> dict:
         "completed": completed,
         "skipped": skipped,
         "faults": faults,
+        "kept_faults": kept_faults,
         "imprints": imprints,
         "message": message,
     }
@@ -737,6 +743,7 @@ def _project_view(data: dict) -> dict:
         if folder.is_dir():
             present = {frame.name for frame in list_frames(folder)}
     view["faults"] = _clean_faults(data.get("faults"), present if present is not None else set())
+    view["kept_faults"] = _clean_faults(data.get("kept_faults"), present if present is not None else set())
     view["imprints"] = clean_imprints(data.get("imprints"))
     return view
 
@@ -848,6 +855,8 @@ def _start_job(payload: dict) -> dict:
     }
     if "faults" in payload:
         resume_settings["faults"] = payload.get("faults")
+    if "kept_faults" in payload:
+        resume_settings["kept_faults"] = payload.get("kept_faults")
     if "imprints" in payload:
         resume_settings["imprints"] = payload.get("imprints")
     STATE.cancel.clear()

@@ -32,6 +32,9 @@ const state = {
   completed: new Set(),
   skipped: new Set(),
   faults: new Set(),
+  keptFaults: [],
+  keptMessages: {},
+  fullRescan: false,
   imprints: [],
   projectName: "",
   restore: null,
@@ -92,6 +95,8 @@ function init() {
   el("resetDetection").addEventListener("click", resetDetection);
   el("scanErrors").addEventListener("click", requestScan);
   el("rescanFaults").addEventListener("click", requestRescan);
+  el("rescanFolder").addEventListener("click", requestRescanFolder);
+  el("restoreFaults").addEventListener("click", restoreKeptFaults);
   el("findDuplicates").addEventListener("click", startDuplicates);
   const storedShift = localStorage.getItem("framesnede-shift-pixels");
   if (storedShift) applyShiftPixels(storedShift);
@@ -314,6 +319,8 @@ function applyOpened(opened) {
     if ("shift_pixels" in restore) applyShiftPixels(restore.shift_pixels);
     const present = new Set(opened.frames);
     state.faults = new Set((restore.faults || []).filter((name) => present.has(name)));
+    state.keptFaults = (restore.kept_faults || []).filter((name) => present.has(name));
+    state.keptMessages = {};
     state.imprints = Array.isArray(restore.imprints) && restore.imprints.length
       ? restore.imprints.slice(0, 9).map(normalizeImprint)
       : [blankImprint()];
@@ -322,6 +329,8 @@ function applyOpened(opened) {
     state.completed = new Set();
     state.skipped = new Set();
     state.faults = new Set();
+    state.keptFaults = [];
+    state.keptMessages = {};
     state.imprints = [blankImprint()];
     state.projectName = folderTitle(opened.path);
     state.perfPad = { left: 0, top: 0, right: 0, bottom: 0 };
@@ -330,6 +339,9 @@ function applyOpened(opened) {
     el("cropLock").checked = false;
     el("projectName").value = state.projectName;
   }
+  state.lastScan = null;
+  state.previousScan = null;
+  state.fullRescan = false;
   state.skippedOnly = state.faults.size > 0;
   el("skippedOnly").checked = state.skippedOnly;
   renderImprints();
@@ -347,6 +359,7 @@ function applyOpened(opened) {
   el("extractDuplicates").hidden = true;
   el("dupHint").hidden = true;
   paintCounts();
+  renderScans();
   closeModal();
   setStatus("");
   const start = state.skippedOnly ? (skippedIndices()[0] ?? 0) : 0;
@@ -1920,6 +1933,7 @@ async function startProcess() {
       manual_window: state.useManualWindow,
       crop_locked: state.cropLocked,
       faults: [...state.faults],
+      kept_faults: [...state.keptFaults],
       imprints: state.imprints.map(normalizeImprint),
     });
     pollJob();
@@ -1971,6 +1985,7 @@ async function startRetry() {
       manual_window: state.useManualWindow,
       crop_locked: state.cropLocked,
       faults: [...state.faults],
+      kept_faults: [...state.keptFaults],
       imprints: state.imprints.map(normalizeImprint),
     });
     pollJob();
@@ -2002,6 +2017,7 @@ function disarmScan() {
 function requestScan() {
   if (state.jobRunning || !state.offsets || !state.inputDir) return;
   disarmRescan();
+  disarmFolder();
   if (!scanTimer) {
     el("scanErrors").textContent = "Ja, scan";
     setStatus("De scan kan even duren. Klik nogmaals om de foute frames te zoeken.");
@@ -2012,17 +2028,19 @@ function requestScan() {
   startScan();
 }
 
-async function startScan() {
+async function startScan(fullRescan) {
   if (!state.offsets || !state.inputDir) return;
   const { side, offsets } = jobSettings();
   if (!side) {
     setStatus("Er is nog geen perforatie gevonden om de lijnen aan vast te zetten.", true);
     return;
   }
+  state.fullRescan = Boolean(fullRescan);
+  rememberFaults();
   if (state.lastScan) state.previousScan = state.lastScan;
   state.lastScan = null;
   renderScans();
-  el("scanSummary").textContent = "Map scannen…";
+  el("scanSummary").textContent = state.fullRescan ? "Hele map opnieuw meten…" : "Map scannen…";
   beginJob("scan");
   try {
     await post("/api/scan", {
@@ -2035,23 +2053,61 @@ async function startScan() {
     });
     pollJob();
   } catch (error) {
+    state.fullRescan = false;
     setStatus(error.message, true);
     endJob();
   }
 }
 
 let rescanTimer = 0;
+let folderTimer = 0;
+
+function keptNames() {
+  const present = new Set(state.frames);
+  return state.keptFaults.filter((name) => present.has(name));
+}
+
+function sameFaultList(names) {
+  if (names.length !== state.faults.size) return false;
+  return names.every((name) => state.faults.has(name));
+}
+
+function rememberFaults() {
+  if (!state.faults.size) return;
+  const messages = {};
+  for (const item of (state.lastScan && state.lastScan.failures) || []) {
+    if (item && item.name) messages[item.name] = item.message;
+  }
+  state.keptMessages = messages;
+  state.keptFaults = state.frames.filter((name) => state.faults.has(name));
+}
 
 function paintRescan() {
   const button = el("rescanFaults");
+  const folder = el("rescanFolder");
+  const restore = el("restoreFaults");
   const hint = el("rescanHint");
-  if (!button || !hint) return;
+  if (!button || !folder || !restore || !hint) return;
   const count = state.faults.size;
+  const ready = Boolean(state.offsets && state.inputDir);
+  const previous = keptNames();
   button.hidden = count === 0;
-  hint.hidden = count === 0;
-  if (!state.jobRunning) button.disabled = count === 0 || !(state.offsets && state.inputDir);
-  if (!count || rescanTimer) return;
-  button.textContent = count === 1 ? "Her-scan het foute frame" : `Her-scan ${count} foute frames`;
+  folder.hidden = !(ready && (count || previous.length || state.lastScan || state.previousScan));
+  restore.hidden = !previous.length || sameFaultList(previous);
+  hint.hidden = button.hidden && folder.hidden && restore.hidden;
+  if (!state.jobRunning) {
+    button.disabled = count === 0 || !ready;
+    folder.disabled = !ready;
+    restore.disabled = !previous.length;
+  }
+  if (count && !rescanTimer) {
+    button.textContent = count === 1 ? "Her-scan het foute frame" : `Her-scan ${count} foute frames`;
+  }
+  if (!folderTimer) folder.textContent = "Her-scan de hele map";
+  if (!previous.length) return;
+  restore.textContent = previous.length === 1
+    ? "Zet het vorige foute frame terug"
+    : `Zet ${previous.length} vorige foute frames terug`;
 }
 
 function disarmRescan() {
@@ -2063,9 +2119,10 @@ function disarmRescan() {
 function requestRescan() {
   if (state.jobRunning || !state.faults.size || !state.offsets || !state.inputDir) return;
   disarmScan();
+  disarmFolder();
   if (!rescanTimer) {
     el("rescanFaults").textContent = "Ja, her-scan";
-    setStatus("Alleen de foute frames worden opnieuw gemeten. Klik nogmaals om te starten.");
+    setStatus("Alleen de foute frames worden opnieuw gemeten. De lijst van vóór de scan blijft bewaard. Klik nogmaals om te starten.");
     rescanTimer = window.setTimeout(disarmRescan, 5000);
     return;
   }
@@ -2080,6 +2137,8 @@ async function startRescan() {
     setStatus("Er is nog geen perforatie gevonden om de lijnen aan vast te zetten.", true);
     return;
   }
+  state.fullRescan = false;
+  rememberFaults();
   if (state.lastScan) state.previousScan = state.lastScan;
   state.lastScan = null;
   renderScans();
@@ -2100,6 +2159,47 @@ async function startRescan() {
     setStatus(error.message, true);
     endJob();
   }
+}
+
+function disarmFolder() {
+  window.clearTimeout(folderTimer);
+  folderTimer = 0;
+  if (!state.jobRunning) paintRescan();
+}
+
+function requestRescanFolder() {
+  if (state.jobRunning || !state.offsets || !state.inputDir) return;
+  disarmScan();
+  disarmRescan();
+  if (!folderTimer) {
+    el("rescanFolder").textContent = "Ja, hele map";
+    setStatus("De hele map wordt opnieuw gemeten. De foute frames van vóór de scan blijven bewaard. Klik nogmaals om te starten.");
+    folderTimer = window.setTimeout(disarmFolder, 5000);
+    return;
+  }
+  disarmFolder();
+  startScan(true);
+}
+
+function restoreKeptFaults() {
+  const names = keptNames();
+  if (!names.length || state.jobRunning) return;
+  state.faults = new Set(names);
+  if (state.lastScan) state.previousScan = state.lastScan;
+  state.lastScan = {
+    sensitivity: state.sensitivity,
+    band: state.band,
+    total: state.frames.length,
+    failed: names.length,
+    failures: names.map((name) => ({ name, message: state.keptMessages[name] || "Vorige detectie." })),
+  };
+  renderScans();
+  setSkippedOnly(true);
+  paintRescan();
+  const summary = names.length === 1
+    ? "Het vorige foute frame staat weer in de lijst."
+    : `${names.length} vorige foute frames staan weer in de lijst.`;
+  setStatus(summary);
 }
 
 function bindPanels() {
@@ -2139,6 +2239,7 @@ function openPanel(name) {
 function beginJob(kind) {
   disarmScan();
   disarmRescan();
+  disarmFolder();
   openPanel("project");
   state.jobRunning = true;
   state.jobStartedAt = performance.now();
@@ -2149,6 +2250,8 @@ function beginJob(kind) {
   el("retrySkipped").disabled = true;
   el("scanErrors").disabled = true;
   el("rescanFaults").disabled = true;
+  el("rescanFolder").disabled = true;
+  el("restoreFaults").disabled = true;
   el("findDuplicates").disabled = true;
   el("extractDuplicates").disabled = true;
   el("shiftPixels").disabled = true;
@@ -2647,6 +2750,7 @@ function projectPayload() {
     reference_size: state.referenceSize,
     skipped: [...state.skipped],
     faults: [...state.faults],
+    kept_faults: [...state.keptFaults],
     imprints: state.imprints.map(normalizeImprint),
     shift_pixels: shiftPixelsValue(),
     manual_window: state.useManualWindow,
@@ -2696,6 +2800,7 @@ async function saveProject() {
     state.completed = new Set(saved.completed || []);
     state.skipped = new Set(saved.skipped || []);
     state.faults = new Set(saved.faults || []);
+    state.keptFaults = Array.isArray(saved.kept_faults) ? saved.kept_faults : state.keptFaults;
     syncSkippedView();
     await refreshProjectList(saved.name);
     confirmAction(el("saveProject"), "Bewaard", saved.message);
@@ -2737,8 +2842,14 @@ async function closeProject() {
   state.completed = new Set();
   state.skipped = new Set();
   state.faults = new Set();
+  state.keptFaults = [];
+  state.keptMessages = {};
+  state.fullRescan = false;
+  state.lastScan = null;
+  state.previousScan = null;
   state.imprints = [blankImprint()];
   renderImprints();
+  renderScans();
   state.restore = null;
   state.perfPad = { left: 0, top: 0, right: 0, bottom: 0 };
   state.useManualWindow = false;
@@ -2784,6 +2895,8 @@ function newProject() {
   state.completed = new Set();
   state.skipped = new Set();
   state.faults = new Set();
+  state.keptFaults = [];
+  state.keptMessages = {};
   state.imprints = [blankImprint()];
   renderImprints();
   draw();
@@ -2856,10 +2969,10 @@ async function pollJob() {
     }
     if (job.running && job.kind === "scan") {
       const eta = state.aborting || job.stopping ? "Afbreken na dit frame." : etaText(job.current || 0, job.total || 0, state.jobStartedAt);
-      const scanLabel = job.rescan ? "Her-scan" : "Scannen";
+      const scanLabel = job.rescan || state.fullRescan ? "Her-scan" : "Scannen";
       el("scanSummary").textContent = job.total
         ? `${scanLabel}… ${job.current} / ${job.total}. ${eta}`
-        : (job.rescan ? "Foute frames opnieuw meten…" : "Map scannen…");
+        : (job.rescan ? "Foute frames opnieuw meten…" : (state.fullRescan ? "Hele map opnieuw meten…" : "Map scannen…"));
     }
     if (job.running && job.kind === "duplicates") {
       el("dupSummary").textContent = job.total
@@ -3030,6 +3143,7 @@ function finishScan(job) {
   const zone = Math.round((job.band_fraction || state.band) * 100);
   const sensitivity = job.sensitivity == null ? state.sensitivity : job.sensitivity;
   if (job.error) {
+    state.fullRescan = false;
     el("scanSummary").textContent = job.error;
     setStatus(job.error, true);
     return;
@@ -3076,9 +3190,14 @@ function finishScan(job) {
     if (unchecked) summary += unchecked === 1
       ? " 1 frame is nog niet opnieuw gemeten."
       : ` ${unchecked} frames zijn nog niet opnieuw gemeten.`;
+  } else if (state.fullRescan) {
+    summary = `${stopped}Her-scan van de hele map, gevoeligheid ${sensitivity}, zoekzone ${zone}%: ${job.failed} van ${job.total} fout.`;
   } else {
     summary = `${stopped}Gevoeligheid ${sensitivity}, zoekzone ${zone}%: ${job.failed} van ${job.total} fout.`;
   }
+  state.fullRescan = false;
+  const keptLeft = state.keptFaults.filter((name) => !state.faults.has(name));
+  if (keptLeft.length) summary += " De vorige foute frames kun je terugzetten.";
   if (names.length) summary += " Alleen overgeslagen loopt nu langs de foute frames.";
   el("scanSummary").textContent = summary;
   el("scanProgressText").textContent = "";

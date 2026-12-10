@@ -639,3 +639,45 @@ def test_rescan_measures_only_the_faulty_frames(tmp_path: Path):
         server.shutdown()
         server.server_close()
         reset_state()
+
+
+def test_previous_faults_stay_when_the_new_list_is_empty(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("FRAMESNEDE_PROJECTS", str(tmp_path / "projecten"))
+    source = tmp_path / "scans"
+    source.mkdir()
+    for name in ("a.png", "b.png"):
+        Image.fromarray(np.full((24, 32, 3), 20, dtype=np.uint8), mode="RGB").save(source / name)
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    body = {
+        "name": "rol",
+        "input_dir": str(source),
+        "output_dir": str(tmp_path / "uit"),
+        "side": "left",
+        "band": 0.36,
+        "sensitivity": 50,
+        "offsets": {"left": 0, "right": 20, "top": 0, "bottom": 20},
+        "faults": ["b.png"],
+        "kept_faults": ["a.png", "b.png"],
+    }
+    try:
+        saved = _request(base, "/api/project", body)
+        assert saved["faults"] == ["b.png"]
+        assert saved["kept_faults"] == ["a.png", "b.png"]
+        cleared = {key: value for key, value in body.items() if key != "kept_faults"}
+        cleared["faults"] = []
+        again = _request(base, "/api/project", cleared)
+        assert again["faults"] == []
+        assert again["kept_faults"] == ["a.png", "b.png"]
+        replaced = _request(base, "/api/project", {**body, "kept_faults": ["weg.png", "a.png"]})
+        assert replaced["kept_faults"] == ["a.png"]
+        loaded = _request(base, "/api/project?name=rol")
+        assert loaded["kept_faults"] == ["a.png"]
+        assert loaded["faults"] == ["b.png"]
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()
