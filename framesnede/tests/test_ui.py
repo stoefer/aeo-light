@@ -147,12 +147,14 @@ def test_lines_stay_locked_while_browsing_and_the_folder_is_cut(tmp_path: Path):
                 "() => window.__framesnede.state().sensitivity === 50 "
                 "&& window.__framesnede.state().band === 0.36"
             )
-            page.get_by_role("button", name="Toon foute frames").click()
+            page.locator("#scanErrors").click()
+            page.locator("#scanErrors", has_text="Ja, scan").click()
             page.locator("#scanCancel").wait_for(state="visible")
             page.locator("#scanSummary").get_by_text("0 van").wait_for(timeout=20000)
             page.locator("#scanList").wait_for(state="visible")
             assert "Geen foute frames." in page.locator("#scanList").input_value()
-            page.get_by_role("button", name="Toon foute frames").click()
+            page.locator("#scanErrors").click()
+            page.locator("#scanErrors", has_text="Ja, scan").click()
             page.locator("#scanCompare").get_by_text("zijn nu goed").wait_for(timeout=20000)
             page.locator("#outputPath").fill(str(output))
             page.locator("#folderCounts").get_by_text("nog geen map").wait_for()
@@ -771,6 +773,76 @@ def test_go_to_a_frame_and_step_through_skipped_frames(tmp_path: Path):
         reset_state()
 
 
+def test_a_scan_steps_through_the_faulty_frames(tmp_path: Path):
+    from playwright.sync_api import sync_playwright
+
+    source = tmp_path / "scans"
+    source.mkdir()
+    good, _ = make_scan()
+    pale, _ = make_scan(border=90)
+    Image.fromarray(good, mode="RGB").save(source / "a.png")
+    Image.fromarray(pale, mode="RGB").save(source / "b.png")
+    Image.fromarray(pale, mode="RGB").save(source / "c.png")
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                executable_path="/usr/bin/google-chrome",
+                headless=True,
+                args=["--no-sandbox", "--disable-dev-shm-usage"],
+            )
+            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            page.goto(base)
+            page.wait_for_function("() => window.__framesnede")
+            page.locator("#inputPath").fill(str(source))
+            page.locator("#openInput").click()
+            page.get_by_text("Perforatie gevonden").wait_for()
+            page.wait_for_function("() => !document.getElementById('scanErrors').disabled")
+            color = page.locator("#scanErrors").evaluate(
+                "node => getComputedStyle(node).backgroundColor"
+            )
+            assert color == "rgb(225, 91, 76)"
+            page.set_viewport_size({"width": 390, "height": 800})
+            page.locator("#scanErrors").scroll_into_view_if_needed()
+            narrow = page.locator("#scanErrors").bounding_box()
+            assert narrow is not None and narrow["width"] > 40
+            page.set_viewport_size({"width": 1280, "height": 900})
+            page.locator("#scanErrors").click()
+            assert page.locator("#scanErrors").inner_text() == "Ja, scan"
+            assert page.locator("#scanCancel").is_hidden()
+            page.locator("#status").get_by_text("Klik nogmaals").wait_for()
+            page.locator("#scanErrors").click()
+            page.locator("#scanCancel").wait_for(state="visible")
+            page.locator("#scanSummary").get_by_text("2 van").wait_for(timeout=30000)
+            page.wait_for_function(
+                "() => window.__framesnede.state().skippedOnly "
+                "&& window.__framesnede.state().index === 1"
+            )
+            assert page.locator("#skippedOnly").is_checked()
+            assert "b.png" in page.locator("#frameMeta").inner_text()
+            assert page.locator("#frameLabel").inner_text().startswith("Overgeslagen 1 / 2")
+            assert page.locator("#prev").is_disabled()
+            page.locator("#next").click()
+            page.wait_for_function("() => window.__framesnede.state().index === 2")
+            assert "c.png" in page.locator("#frameMeta").inner_text()
+            assert page.locator("#next").is_disabled()
+            page.locator("#prev").click()
+            page.wait_for_function("() => window.__framesnede.state().index === 1")
+            page.locator("#gotoFrame").fill("1")
+            page.locator("#gotoButton").click()
+            page.locator("#transportHint").get_by_text("hoort niet bij de foute frames").wait_for()
+            assert page.evaluate("() => window.__framesnede.state().index") == 1
+            browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()
+
+
 def test_the_visible_frame_can_be_removed_replaced_and_bridged(tmp_path: Path):
     from playwright.sync_api import sync_playwright
 
@@ -801,6 +873,10 @@ def test_the_visible_frame_can_be_removed_replaced_and_bridged(tmp_path: Path):
             page.locator("#openInput").click()
             page.locator("#inputCount").get_by_text("3 frames in deze map").wait_for()
             assert page.locator("#removeFrame").inner_text() == "Verwijder frame"
+            assert page.locator("#insertBefore").inner_text() == "Frame -"
+            assert page.locator("#insertAfter").inner_text() == "Frame +"
+            assert page.locator("#tweenSpan").get_attribute("max") == "4"
+            assert page.locator("#tweenCount").get_attribute("max") == "4"
             page.locator("#removeFrame").click()
             page.locator("#removeFrame", has_text="Ja, haal weg").wait_for()
             page.locator("#transportHint").get_by_text("map verwijderd").wait_for()
@@ -811,6 +887,7 @@ def test_the_visible_frame_can_be_removed_replaced_and_bridged(tmp_path: Path):
             page.locator("#inputCount").get_by_text("2 frames in deze map").wait_for()
             page.locator("#insertAfter").click()
             page.locator("#modal").wait_for(state="visible")
+            assert page.locator("#modalTitle").inner_text() == "Frame +"
             page.get_by_role("button", name="↑ Omhoog").click()
             page.locator("#dirList").get_by_role("button", name="rechtgezet", exact=True).click()
             page.locator("#dirList button.file-pick", has_text="extra.png").click()

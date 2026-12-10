@@ -1131,13 +1131,17 @@ def _insert_frame(payload: dict) -> dict:
 def _tween_frames(payload: dict) -> dict:
     index = int(payload.get("index", -1))
     count = int(payload.get("count", 1))
-    if count < 1 or count > 8:
-        raise ValueError("Kies 1 tot 8 tussenframes.")
+    span = int(payload.get("span", 1))
+    if count < 1 or count > 4:
+        raise ValueError("Kies 1 tot 4 tussenframes.")
+    if span < 1 or span > 4:
+        raise ValueError("Het bereik is 1 tot 4 frames.")
     folder, frames = _open_frames()
-    if index < 0 or index >= len(frames) - 1:
-        raise ValueError("Er is geen volgend frame om naartoe te bewegen.")
+    if index < 0 or index + span >= len(frames):
+        raise ValueError("Het bereik loopt voorbij het laatste frame.")
     left_path = frames[index]
-    right_path = frames[index + 1]
+    right_path = frames[index + span]
+    gap = frames[index + 1:index + span]
     left = to_rgb8(load_frame(left_path))
     right = to_rgb8(load_frame(right_path))
     made = frames_between(left, right, count)
@@ -1154,17 +1158,22 @@ def _tween_frames(payload: dict) -> dict:
         cursor = new_name
     for new_name, image in zip(planned, made, strict=True):
         save_frame(Image.fromarray(image, mode="RGB"), folder / new_name)
+    removed = [remove_frame(folder, path.name).name for path in gap]
     written = planned
     updated = _replace_open_frames(folder)
     updated_names = [frame.name for frame in updated]
     word = "1 tussenframe" if len(written) == 1 else f"{len(written)} tussenframes"
+    gap_note = ""
+    if removed:
+        gap_note = " De frames ertussen staan in de map verwijderd."
     return {
         "frames": updated_names,
         "index": updated_names.index(written[0]),
         "names": written,
+        "removed": removed,
         "message": (
-            f"{word} tussen {left_path.name} en {right_path.name}. "
-            "Dit is een schatting van de beweging, opgeslagen als PNG."
+            f"{word} van {left_path.name} tot {right_path.name}. "
+            f"Dit is een schatting van de beweging, opgeslagen als PNG.{gap_note}"
         ),
     }
 

@@ -11,8 +11,8 @@ _FLOW_SIDE = 720
 def frames_between(left: np.ndarray, right: np.ndarray, count: int) -> list[np.ndarray]:
     """Geef `count` beelden strikt tussen left en right. Beide zijn RGB uint8."""
 
-    if count < 1 or count > 8:
-        raise ValueError("Kies 1 tot 8 tussenframes.")
+    if count < 1 or count > 4:
+        raise ValueError("Kies 1 tot 4 tussenframes.")
     if left.ndim != 3 or left.shape[-1] != 3 or left.shape != right.shape:
         raise ValueError("De twee frames hebben niet dezelfde afmeting.")
     if left.dtype != np.uint8 or right.dtype != np.uint8:

@@ -65,13 +65,16 @@
       </div>
       <div class="transport transport-edit">
         <button type="button" id="removeFrame" class="danger" disabled>Verwijder frame</button>
-        <button type="button" id="insertBefore" disabled>Frame ervoor</button>
-        <button type="button" id="insertAfter" disabled>Frame erna</button>
+        <button type="button" id="insertBefore" disabled>Frame -</button>
+        <button type="button" id="insertAfter" disabled>Frame +</button>
+        <label class="goto tween-count">Bereik
+          <input id="tweenSpan" type="number" min="1" max="4" step="1" value="1" inputmode="numeric" aria-label="Bereik in frames" disabled>
+        </label>
         <label class="goto tween-count">Tussen
-          <input id="tweenCount" type="number" min="1" max="8" step="1" value="1" inputmode="numeric" aria-label="Aantal tussenframes" disabled>
+          <input id="tweenCount" type="number" min="1" max="4" step="1" value="1" inputmode="numeric" aria-label="Aantal tussenframes" disabled>
         </label>
         <button type="button" id="makeTween" disabled>Maak tussenframes</button>
-        <p class="transport-hint">Verwijder frame verhuist het zichtbare beeld naar de map verwijderd. Frame ervoor en Frame erna kopiëren een beeld dat je elders hebt rechtgezet. Tussenframes schatten de beweging tussen dit beeld en het volgende. Grote sprongen blijven een benadering.</p>
+        <p class="transport-hint">Verwijder frame verhuist het zichtbare beeld naar de map verwijderd. Frame - en Frame + kopiëren een beeld dat je elders hebt rechtgezet. Bereik is het aantal frames tot het beeld erna, hoogstens 4. Een bereik groter dan 1 verhuist de frames daartussen naar verwijderd. Tussen is het aantal geschatte beelden, ook hoogstens 4.</p>
       </div>
     </section>
 
@@ -237,7 +240,7 @@
           <button type="button" id="resetPerf">Venster op de meting</button>
         </div>
         <div class="button-row">
-          <button type="button" id="scanErrors" disabled>Toon foute frames</button>
+          <button type="button" id="scanErrors" class="danger" disabled>Toon foute frames</button>
           <button type="button" id="relock">Zoek de kant opnieuw</button>
         </div>
         <p id="perfResult" class="action-result" hidden></p>

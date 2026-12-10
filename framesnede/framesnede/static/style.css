@@ -299,6 +299,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 button.secondary { background: #2e291f; color: var(--ink); }
 button.ghost { background: transparent; color: var(--muted); padding-left: 0; padding-right: 0; }
 button.danger { background: #8a3a2a; color: #fff8f4; }
+#scanErrors { background: #e15b4c; color: #2a0906; }
 button.open { background: #6fce8c; color: #082114; }
 button.save { background: #e15b4c; color: #2a0906; }
 button.fresh { background: #8eb6ff; color: #071426; }
