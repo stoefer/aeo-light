@@ -367,15 +367,18 @@ def _job_payload() -> dict:
             "output_dir": job["output_dir"],
             "geluid_dir": job["geluid_dir"],
             "retry": bool(job.get("retry")),
+            "rescan": bool(job.get("rescan")),
             "kind": job["kind"],
             "sensitivity": job["sensitivity"],
             "band_fraction": job["band_fraction"],
         }
         duplicates = list(job.get("duplicates") or [])
+        checked = list(job.get("checked") or [])
     payload["failures"] = failures[-20:] if running else failures
     payload["completed"] = [] if running else list(job_completed)
     payload["skipped"] = [] if running else list(job_skipped)
     payload["duplicates"] = [] if running else duplicates
+    payload["checked"] = [] if running else checked
     return payload
 
 
@@ -952,6 +955,23 @@ def _start_job(payload: dict) -> dict:
     return {"ok": True}
 
 
+def _scan_only(raw, folder: Path) -> set[str] | None:
+    """None betekent de hele map. Een lijst beperkt de scan tot die frames."""
+
+    if raw is None:
+        return None
+    if not isinstance(raw, list) or not raw:
+        raise ValueError("Er zijn geen foute frames om opnieuw te scannen.")
+    present = {frame.name for frame in list_frames(folder)}
+    names: set[str] = set()
+    for name in raw:
+        if isinstance(name, str) and name in present:
+            names.add(name)
+    if not names:
+        raise ValueError("De foute frames staan niet meer in de bronmap.")
+    return names
+
+
 def _start_scan(payload: dict) -> dict:
     with STATE.lock:
         if STATE.job["running"]:
@@ -978,11 +998,14 @@ def _start_scan(payload: dict) -> dict:
     if size:
         reference = (int(size["width"]), int(size["height"]))
     perf_pad = pad_values(payload.get("perf_pad"))
+    only_names = _scan_only(payload.get("only"), input_dir)
     STATE.cancel.clear()
     with STATE.lock:
         STATE.job = _idle_job()
         STATE.job["running"] = True
         STATE.job["kind"] = "scan"
+        STATE.job["rescan"] = only_names is not None
+        STATE.job["checked"] = []
         STATE.job["sensitivity"] = sensitivity
         STATE.job["band_fraction"] = band
 
@@ -1017,6 +1040,7 @@ def _start_scan(payload: dict) -> dict:
                 on_result=on_result,
                 should_cancel=STATE.cancel.is_set,
                 perf_pad=perf_pad,
+                only_names=only_names,
             )
             with STATE.lock:
                 STATE.job["running"] = False
@@ -1025,6 +1049,7 @@ def _start_scan(payload: dict) -> dict:
                 STATE.job["succeeded"] = outcome.succeeded
                 STATE.job["failed"] = outcome.failed
                 STATE.job["total"] = outcome.total
+                STATE.job["checked"] = list(outcome.checked)
                 STATE.job["failures"] = outcome.to_dict()["failures"]
                 STATE.job["sensitivity"] = outcome.sensitivity
                 STATE.job["band_fraction"] = outcome.band_fraction

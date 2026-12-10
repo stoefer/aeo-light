@@ -568,3 +568,74 @@ def test_faults_stay_in_the_project_until_the_file_is_gone(tmp_path: Path, monke
         server.shutdown()
         server.server_close()
         reset_state()
+
+
+def test_rescan_measures_only_the_faulty_frames(tmp_path: Path):
+    import urllib.error
+
+    source = tmp_path / "scans"
+    source.mkdir()
+    good, _ = make_scan()
+    pale, _ = make_scan(border=90)
+    Image.fromarray(good, mode="RGB").save(source / "a.png")
+    Image.fromarray(pale, mode="RGB").save(source / "b.png")
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+
+    def wait_job() -> dict:
+        deadline = time.time() + 30
+        job = {}
+        while time.time() < deadline:
+            job = _request(base, "/api/job")
+            if not job["running"]:
+                break
+            time.sleep(0.05)
+        return job
+
+    try:
+        _request(base, "/api/open", {"path": str(source)})
+        first = _request(base, "/api/frame?index=0&side=left&band=0.36&sensitivity=50")
+        perf = first["perforation"]
+        box = first["suggestion"]
+        body = {
+            "side": "left",
+            "band": 0.36,
+            "sensitivity": 50,
+            "offsets": {
+                "left": box["left"] - perf["anchor_x"],
+                "right": box["right"] - perf["anchor_x"],
+                "top": box["top"] - perf["anchor_y"],
+                "bottom": box["bottom"] - perf["anchor_y"],
+            },
+            "only": ["b.png", "weg.png"],
+        }
+        _request(base, "/api/scan", body)
+        job = wait_job()
+        assert job["rescan"] is True
+        assert job["total"] == 1
+        assert job["failed"] == 1
+        assert job["checked"] == ["b.png"]
+        assert job["failures"] == [{"name": "b.png", "message": job["failures"][0]["message"]}]
+        assert "b.png" == job["failures"][0]["name"]
+        _request(base, "/api/scan", {**body, "sensitivity": 100})
+        job = wait_job()
+        assert job["rescan"] is True
+        assert job["total"] == 1
+        assert job["failed"] == 0
+        assert job["succeeded"] == 1
+        assert job["checked"] == ["b.png"]
+        assert job["failures"] == []
+        try:
+            _request(base, "/api/scan", {**body, "only": ["weg.png"]})
+        except urllib.error.HTTPError as error:
+            assert error.code == 400
+            assert "niet meer in de bronmap" in json.loads(error.read().decode("utf-8"))["error"]
+        else:
+            raise AssertionError("een onbekende naam moet geweigerd worden")
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()

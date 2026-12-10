@@ -1023,3 +1023,98 @@ def test_saved_faults_open_on_those_frames_and_imprints_stay(tmp_path: Path, mon
         server.shutdown()
         server.server_close()
         reset_state()
+
+
+def test_rescan_checks_only_the_saved_fault(tmp_path: Path, monkeypatch):
+    import json
+    import urllib.request
+
+    from playwright.sync_api import sync_playwright
+
+    monkeypatch.setenv("FRAMESNEDE_PROJECTS", str(tmp_path / "projecten"))
+    source = tmp_path / "scans"
+    source.mkdir()
+    good, _ = make_scan()
+    pale, _ = make_scan(border=90)
+    Image.fromarray(good, mode="RGB").save(source / "a.png")
+    Image.fromarray(pale, mode="RGB").save(source / "b.png")
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+
+    def post(path: str, payload: dict) -> dict:
+        request = urllib.request.Request(
+            base + path,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(request) as response:
+            return json.loads(response.read().decode("utf-8"))
+
+    try:
+        post("/api/open", {"path": str(source)})
+        with urllib.request.urlopen(base + "/api/frame?index=0&side=left&band=0.36") as response:
+            first = json.loads(response.read().decode("utf-8"))
+        perf = first["perforation"]
+        box = first["suggestion"]
+        post(
+            "/api/project",
+            {
+                "name": "rol",
+                "input_dir": str(source),
+                "output_dir": str(tmp_path / "uit"),
+                "side": "left",
+                "band": 0.36,
+                "sensitivity": 50,
+                "offsets": {
+                    "left": box["left"] - perf["anchor_x"],
+                    "right": box["right"] - perf["anchor_x"],
+                    "top": box["top"] - perf["anchor_y"],
+                    "bottom": box["bottom"] - perf["anchor_y"],
+                },
+                "reference_size": {"width": first["width"], "height": first["height"]},
+                "faults": ["b.png"],
+            },
+        )
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                executable_path="/usr/bin/google-chrome",
+                headless=True,
+                args=["--no-sandbox", "--disable-dev-shm-usage"],
+            )
+            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            page.goto(base)
+            page.wait_for_function("() => window.__framesnede")
+            page.wait_for_function(
+                "() => [...document.getElementById('projectList').options].some((option) => option.value === 'rol')"
+            )
+            page.locator("#projectList").select_option("rol")
+            page.locator("#loadProject").click()
+            page.locator("#rescanFaults").wait_for(state="visible")
+            page.wait_for_function("() => !document.getElementById('rescanFaults').disabled")
+            page.set_viewport_size({"width": 390, "height": 800})
+            page.locator("#rescanFaults").scroll_into_view_if_needed()
+            narrow = page.locator("#rescanFaults").bounding_box()
+            assert narrow is not None and narrow["width"] > 200
+            page.set_viewport_size({"width": 1280, "height": 900})
+            assert page.locator("#rescanFaults").inner_text() == "Her-scan het foute frame"
+            page.locator("#rescanFaults").click()
+            assert page.locator("#rescanFaults").inner_text() == "Ja, her-scan"
+            assert page.locator("#scanCancel").is_hidden()
+            page.locator("#rescanFaults").click()
+            page.locator("#scanSummary").get_by_text("1 van 1 nog fout").wait_for(timeout=30000)
+            assert page.locator("#rescanFaults").inner_text() == "Her-scan het foute frame"
+            page.locator("#sensitivity").fill("100")
+            page.wait_for_function("() => window.__framesnede.state().sensitivity === 100")
+            page.locator("#rescanFaults").click()
+            page.locator("#rescanFaults", has_text="Ja, her-scan").click()
+            page.locator("#scanSummary").get_by_text("nu goed").wait_for(timeout=30000)
+            page.locator("#rescanFaults").wait_for(state="hidden")
+            assert page.locator("#skippedOnly").is_checked() is False
+            browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()

@@ -428,6 +428,29 @@ def test_scan_lists_a_frame_without_a_hole_and_writes_nothing(tmp_path: Path):
     assert result.failures[0].name == "leeg.png"
     assert not (source / "framesnede-rapport.json").exists()
     assert sorted(path.name for path in source.iterdir()) == ["goed.png", "leeg.png"]
+    assert result.checked == ["goed.png", "leeg.png"]
+
+
+def test_rescan_keeps_a_frame_it_did_not_reach(tmp_path: Path):
+    source = tmp_path / "scans"
+    source.mkdir()
+    pale, _ = make_scan(border=90)
+    Image.fromarray(pale, mode="RGB").save(source / "a.png")
+    Image.fromarray(pale, mode="RGB").save(source / "b.png")
+    found = find_perforation(make_scan()[0], side="left")
+    assert found is not None
+    offsets = offsets_from_box(found, nominal_picture_box(found))
+    calls = {"n": 0}
+
+    def cancel() -> bool:
+        calls["n"] += 1
+        return calls["n"] > 1
+
+    result = scan_folder(source, offsets, side="left", only_names={"a.png", "b.png"}, should_cancel=cancel)
+    assert result.cancelled is True
+    assert result.total == 2
+    assert result.checked == ["a.png"]
+    assert result.failures[0].name == "a.png"
 
 
 def test_no_hole_or_gray_border_is_rejected():

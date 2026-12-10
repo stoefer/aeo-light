@@ -304,7 +304,7 @@ button.open { background: #6fce8c; color: #082114; }
 button.save { background: #e15b4c; color: #2a0906; }
 button.fresh { background: #8eb6ff; color: #071426; }
 button.confirmed { background: #6fce8c; color: #082114; }
-#scanCancel { width: 100%; margin-top: 8px; }
+#scanCancel, #rescanFaults { width: 100%; margin-top: 8px; }
 #browseOutput { width: 100%; margin: 8px 0; }
 .count-row {
   display: grid;
