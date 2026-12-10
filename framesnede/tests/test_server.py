@@ -506,3 +506,65 @@ def test_close_drops_the_open_folder_and_the_version_is_shown(tmp_path: Path):
         server.shutdown()
         server.server_close()
         reset_state()
+
+
+def test_faults_stay_in_the_project_until_the_file_is_gone(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("FRAMESNEDE_PROJECTS", str(tmp_path / "projecten"))
+    source = tmp_path / "scans"
+    source.mkdir()
+    for name in ("a.png", "b.png"):
+        Image.fromarray(np.full((24, 32, 3), 20, dtype=np.uint8), mode="RGB").save(source / name)
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    body = {
+        "name": "rol",
+        "input_dir": str(source),
+        "output_dir": str(tmp_path / "uit"),
+        "side": "left",
+        "band": 0.36,
+        "sensitivity": 50,
+        "offsets": {"left": 0, "right": 20, "top": 0, "bottom": 20},
+        "faults": ["b.png", "weg.png", "b.png"],
+        "imprints": [
+            {
+                "text": "TITEL",
+                "place": "top-left",
+                "shift": -4,
+                "start": 1,
+                "end": 2,
+                "transparency": 30,
+                "color": "#00ff00",
+                "size": 40,
+            },
+            *({"text": f"extra {index}", "place": "middle-center"} for index in range(9)),
+        ],
+    }
+    try:
+        saved = _request(base, "/api/project", body)
+        assert saved["faults"] == ["b.png"]
+        assert len(saved["imprints"]) == 9
+        assert saved["imprints"][0]["color"] == "#00ff00"
+        assert saved["imprints"][0]["transparency"] == 30
+        assert saved["imprints"][0]["shift"] == -4
+        kept = _request(base, "/api/project", {**body, "sensitivity": 60})
+        assert kept["faults"] == ["b.png"]
+        without_key = {key: value for key, value in body.items() if key != "faults"}
+        without_key["sensitivity"] = 70
+        again = _request(base, "/api/project", without_key)
+        assert again["faults"] == ["b.png"]
+        stored = _request(base, "/api/project?name=rol")
+        assert stored["faults"] == ["b.png"]
+        assert stored["sensitivity"] == 70
+        (source / "b.png").unlink()
+        dropped = _request(base, "/api/project", {**body, "faults": ["a.png", "b.png"]})
+        assert dropped["faults"] == ["a.png"]
+        loaded = _request(base, "/api/project?name=rol")
+        assert loaded["faults"] == ["a.png"]
+        assert loaded["imprints"][0]["text"] == "TITEL"
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()

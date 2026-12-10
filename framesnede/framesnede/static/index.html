@@ -106,7 +106,7 @@
           <button type="button" id="loadProject" class="open">Open project</button>
           <button type="button" id="closeProject" class="fresh">Close project</button>
         </div>
-        <p id="projectHint" class="hint">Bewaar de bronmap, de doelmap en de lijnen onder een naam. Zonder naam gebruikt FrameSnede de naam van de bronmap. Bewaren vervangt een project met dezelfde naam.</p>
+        <p id="projectHint" class="hint">Bewaar de bronmap, de doelmap, de lijnen, de foute frames en de inprints onder een naam. Een fout frame blijft bewaard zolang het bestand in de bronmap staat. Zonder naam gebruikt FrameSnede de naam van de bronmap. Bewaren vervangt een project met dezelfde naam.</p>
         <input id="outputPath" type="text" spellcheck="false" placeholder="/pad/naar/uitsnede" aria-label="Doelmap">
         <button type="button" id="browseOutput">Output folder</button>
         <p class="hint">De beelden komen hierin, met dezelfde bestandsnaam. Een aparte geluidstrook komt in de submap geluid. Houd je het spoor bij het beeld, dan zit het in het frame zelf. De bronmap blijft onaangeroerd.</p>
@@ -347,6 +347,20 @@
           </div>
           <p id="soundSize" class="crop-size"></p>
         </div>
+      </section>
+
+      <section class="panel" data-panel="imprint">
+        <h2>
+          <button type="button" class="panel-toggle" aria-expanded="true">
+            <span class="num">5</span>
+            Inprint
+            <span class="chevron" aria-hidden="true"></span>
+          </button>
+        </h2>
+        <p class="hint">Tot negen teksten tegelijk op de uitsnede: de vier hoeken, het midden, en midden boven, links, rechts en onder. Omhoog is een negatieve verschuiving, omlaag een positieve. Van en tot zijn de framenummers. Transparantie 0 is dekkend, 100 is onzichtbaar.</p>
+        <div id="imprintList"></div>
+        <button type="button" id="addImprint">Tekst toevoegen</button>
+        <p id="imprintResult" class="action-result" hidden></p>
       </section>
 
       <p class="footnote">Dit model gebruikt een lichte perforatie in een donkere rand. De geluidstrack is voor film met perforatie aan één kant. Andere kleuren en transparante randen zijn een volgende stap.</p>

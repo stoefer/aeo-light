@@ -34,6 +34,7 @@ from .detect import (
 )
 from .duplicates import find_duplicate_frames, move_duplicates
 from .images import IMAGE_EXTENSIONS, entry_kind, list_frames, load_frame, natural_key, save_frame, to_rgb8
+from .imprint import clean_imprints
 from .sequence import insert_frame, name_between, remove_frame
 from .tween import frames_between
 from .picker import pick_folder, windows_drives
@@ -615,19 +616,29 @@ def _save_project(payload: dict) -> dict:
     reference = None
     if isinstance(size, dict) and size.get("width") and size.get("height"):
         reference = {"width": int(size["width"]), "height": int(size["height"])}
+    frames = list_frames(input_dir)
+    present = {frame.name for frame in frames}
     completed = project_store.finished_names(input_dir, output_dir if output_dir.is_dir() else None)
-    total = len(list_frames(input_dir))
+    total = len(frames)
     done = len(completed)
     remaining = total - done
+    try:
+        previous = project_store.load_project(name)
+    except ValueError:
+        previous = {}
     skipped = _clean_skipped(payload.get("skipped"), set(completed))
     if "skipped" not in payload:
-        try:
-            previous = project_store.load_project(name)
-        except ValueError:
-            previous = {}
         skipped = _clean_skipped(previous.get("skipped"), set(completed))
         if not skipped and output_dir.is_dir():
             skipped = _clean_skipped(report_skipped(output_dir), set(completed))
+    if "faults" in payload:
+        faults = _clean_faults(payload.get("faults"), present)
+    else:
+        faults = _clean_faults(previous.get("faults"), present)
+    if "imprints" in payload:
+        imprints = clean_imprints(payload.get("imprints"))
+    else:
+        imprints = clean_imprints(previous.get("imprints"))
     stored = {
         "version": 1,
         "name": name,
@@ -652,6 +663,8 @@ def _save_project(payload: dict) -> dict:
         "reference_size": reference,
         "completed": completed,
         "skipped": skipped,
+        "faults": faults,
+        "imprints": imprints,
         "done": done,
         "total": total,
         "remaining": remaining,
@@ -671,8 +684,25 @@ def _save_project(payload: dict) -> dict:
         "total": total,
         "completed": completed,
         "skipped": skipped,
+        "faults": faults,
+        "imprints": imprints,
         "message": message,
     }
+
+
+def _clean_faults(names, present: set[str]) -> list[str]:
+    """Foute frames blijven bewaard zolang het bestand nog in de bronmap staat."""
+
+    if not isinstance(names, list):
+        return []
+    faults: list[str] = []
+    for name in names:
+        if not isinstance(name, str) or not name or name in faults or name not in present:
+            continue
+        if name != Path(name).name or name.startswith("."):
+            continue
+        faults.append(name)
+    return faults
 
 
 def _clean_skipped(names, done: set[str]) -> list[str]:
@@ -697,6 +727,14 @@ def _project_view(data: dict) -> dict:
     if not skipped and "skipped" not in data and output_dir is not None and output_dir.is_dir():
         skipped = _clean_skipped(report_skipped(output_dir), done)
     view["skipped"] = skipped
+    present: set[str] | None = None
+    input_raw = str(data.get("input_dir") or "").strip()
+    if input_raw:
+        folder = Path(input_raw).expanduser()
+        if folder.is_dir():
+            present = {frame.name for frame in list_frames(folder)}
+    view["faults"] = _clean_faults(data.get("faults"), present if present is not None else set())
+    view["imprints"] = clean_imprints(data.get("imprints"))
     return view
 
 
@@ -805,6 +843,10 @@ def _start_job(payload: dict) -> dict:
             {"width": reference[0], "height": reference[1]} if reference else None
         ),
     }
+    if "faults" in payload:
+        resume_settings["faults"] = payload.get("faults")
+    if "imprints" in payload:
+        resume_settings["imprints"] = payload.get("imprints")
     STATE.cancel.clear()
     STATE.pause_request = None
     with STATE.lock:
@@ -852,6 +894,7 @@ def _start_job(payload: dict) -> dict:
                 only_names=only_names,
                 perf_pad=perf_pad,
                 manual_window=manual_window,
+                imprints=clean_imprints(payload.get("imprints")),
             )
             with STATE.lock:
                 pause_payload = STATE.pause_request
