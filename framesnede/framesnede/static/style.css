@@ -103,6 +103,9 @@ main {
   font-weight: 650;
 }
 .transport-hint.error { color: #ffd7ce; }
+.transport-edit { border-top: 0; padding-top: 0; }
+.tween-count input { width: 4.2em; }
+#dirList button.file-pick { background: #173226; color: #d9ffe6; }
 
 .spacer { flex: 1; }
 
