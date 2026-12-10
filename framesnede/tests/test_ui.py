@@ -1113,6 +1113,29 @@ def test_rescan_checks_only_the_saved_fault(tmp_path: Path, monkeypatch):
             page.locator("#scanSummary").get_by_text("nu goed").wait_for(timeout=30000)
             page.locator("#rescanFaults").wait_for(state="hidden")
             assert page.locator("#skippedOnly").is_checked() is False
+            page.locator("#restoreFaults").wait_for(state="visible")
+            assert page.locator("#restoreFaults").inner_text() == "Zet het vorige foute frame terug"
+            page.locator("#rescanFolder").wait_for(state="visible")
+            page.set_viewport_size({"width": 390, "height": 800})
+            page.locator("#restoreFaults").scroll_into_view_if_needed()
+            restore_box = page.locator("#restoreFaults").bounding_box()
+            folder_box = page.locator("#rescanFolder").bounding_box()
+            assert restore_box is not None and restore_box["width"] > 200
+            assert folder_box is not None and folder_box["width"] > 200
+            page.set_viewport_size({"width": 1280, "height": 900})
+            page.locator("#restoreFaults").click()
+            page.locator("#frameLabel").get_by_text("Overgeslagen").wait_for()
+            assert page.locator("#skippedOnly").is_checked()
+            assert page.locator("#rescanFaults").inner_text() == "Her-scan het foute frame"
+            page.locator("#restoreFaults").wait_for(state="hidden")
+            page.locator("#sensitivity").fill("50")
+            page.wait_for_function("() => window.__framesnede.state().sensitivity === 50")
+            page.locator("#rescanFolder").click()
+            assert page.locator("#rescanFolder").inner_text() == "Ja, hele map"
+            assert page.locator("#scanCancel").is_hidden()
+            page.locator("#rescanFolder", has_text="Ja, hele map").click()
+            page.locator("#scanSummary").get_by_text("1 van 2").wait_for(timeout=30000)
+            assert "b.png" in page.locator("#scanList").input_value()
             browser.close()
     finally:
         server.shutdown()
