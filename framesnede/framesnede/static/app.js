@@ -41,6 +41,7 @@ const state = {
   perfPad: { left: 0, top: 0, right: 0, bottom: 0 },
   useManualWindow: false,
   cropLocked: false,
+  skippedOnly: false,
 };
 
 const el = (id) => document.getElementById(id);
@@ -60,7 +61,22 @@ function init() {
   el("emptyDemo").addEventListener("click", loadDemo);
   el("prev").addEventListener("click", () => step(-1));
   el("next").addEventListener("click", () => step(1));
-  el("scrub").addEventListener("input", () => loadFrame(Number(el("scrub").value)));
+  el("scrub").addEventListener("input", () => {
+    const value = Number(el("scrub").value);
+    if (!state.skippedOnly) {
+      loadFrame(value);
+      return;
+    }
+    const indices = skippedIndices();
+    if (!indices.length) return;
+    const pos = Math.max(0, Math.min(indices.length - 1, value));
+    loadFrame(indices[pos]);
+  });
+  el("gotoForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    goToFrame();
+  });
+  el("skippedOnly").addEventListener("change", () => setSkippedOnly(el("skippedOnly").checked));
   el("side").addEventListener("change", onSideChange);
   el("band").addEventListener("input", onBand);
   el("sensitivity").addEventListener("input", onSensitivity);
@@ -208,6 +224,7 @@ function init() {
       band: state.band,
       shiftPixels: shiftPixelsValue(),
       cropLocked: state.cropLocked,
+      skippedOnly: state.skippedOnly,
     }),
     etaText,
   };
@@ -296,6 +313,8 @@ function applyOpened(opened) {
     el("cropLock").checked = false;
     el("projectName").value = state.projectName;
   }
+  state.skippedOnly = false;
+  el("skippedOnly").checked = false;
   world.hidden = true;
   el("empty").hidden = false;
   el("viewScan").classList.add("active");
@@ -343,7 +362,6 @@ async function loadFrame(index) {
       state.lockedSide = info.perforation.side;
     }
     adoptFrame(info);
-    el("scrub").value = String(index);
     paintChrome();
     await showImage(info.preview_url, request);
   } catch (error) {
@@ -469,8 +487,91 @@ function resetDetection() {
   loadFrame(state.index);
 }
 
+function skippedIndices() {
+  const indices = [];
+  state.frames.forEach((name, index) => {
+    if (state.skipped.has(name) && !state.completed.has(name)) indices.push(index);
+  });
+  return indices;
+}
+
+function nearestSkipped(indices) {
+  for (const index of indices) {
+    if (index >= state.index) return index;
+  }
+  return indices[indices.length - 1];
+}
+
+function setSkippedOnly(on) {
+  if (!on) {
+    state.skippedOnly = false;
+    el("skippedOnly").checked = false;
+    paintChrome();
+    return;
+  }
+  const indices = skippedIndices();
+  if (!indices.length) {
+    state.skippedOnly = false;
+    el("skippedOnly").checked = false;
+    setTransportHint("Er zijn geen overgeslagen frames.", true);
+    setStatus("Er zijn geen overgeslagen frames.", true);
+    return;
+  }
+  state.skippedOnly = true;
+  el("skippedOnly").checked = true;
+  if (!indices.includes(state.index)) loadFrame(nearestSkipped(indices));
+  else paintChrome();
+}
+
+function syncSkippedView() {
+  if (!state.skippedOnly) return;
+  const indices = skippedIndices();
+  if (!indices.length) {
+    state.skippedOnly = false;
+    el("skippedOnly").checked = false;
+    return;
+  }
+  if (!indices.includes(state.index)) loadFrame(indices[0]);
+}
+
+function goToFrame() {
+  const count = state.frames.length;
+  if (!count) return;
+  const text = el("gotoFrame").value.trim();
+  const number = /^\d+$/.test(text) ? Number(text) : NaN;
+  if (!Number.isInteger(number) || number < 1 || number > count) {
+    const message = `Kies een frame tussen 1 en ${count}.`;
+    setTransportHint(message, true);
+    setStatus(message, true);
+    return;
+  }
+  const index = number - 1;
+  if (state.skippedOnly && !skippedIndices().includes(index)) {
+    const message = `Frame ${number} is niet overgeslagen.`;
+    setTransportHint(message, true);
+    setStatus(message, true);
+    return;
+  }
+  loadFrame(index);
+}
+
+function setTransportHint(message, isError) {
+  const hint = el("transportHint");
+  hint.hidden = !message;
+  hint.textContent = message || "";
+  hint.classList.toggle("error", Boolean(isError) && Boolean(message));
+}
+
 function step(delta) {
-  loadFrame(state.index + delta);
+  if (!state.skippedOnly) {
+    loadFrame(state.index + delta);
+    return;
+  }
+  const indices = skippedIndices();
+  const pos = indices.indexOf(state.index);
+  const next = indices[pos + delta];
+  if (next == null) return;
+  loadFrame(next);
 }
 
 function resetLines() {
@@ -599,7 +700,15 @@ function readOffset(value) {
   return Number.isFinite(number) ? Math.round(number) : null;
 }
 
+function reviewHoldsCrop() {
+  return state.skippedOnly && !state.cropLocked;
+}
+
 function commitFields() {
+  if (reviewHoldsCrop()) {
+    syncFields();
+    return;
+  }
   const next = {
     left: readOffset(el("offLeft").value),
     right: readOffset(el("offRight").value),
@@ -664,6 +773,7 @@ function pictureLine(line) {
 
 function nudge(line, stepPx) {
   if (!state.offsets) return;
+  if (pictureLine(line) && reviewHoldsCrop()) return;
   if (state.cropLocked && pictureLine(line)) {
     state.selected = line;
     if (line === "left" || line === "right") shiftCrop(stepPx, 0);
@@ -698,9 +808,34 @@ function setMode(mode) {
 function paintChrome() {
   const info = state.info;
   const count = state.frames.length;
-  el("frameLabel").textContent = count
-    ? `${state.index + 1} / ${count}`
-    : "Geen frames";
+  const skipped = skippedIndices();
+  const only = state.skippedOnly && skipped.length > 0;
+  const pos = only ? skipped.indexOf(state.index) : state.index;
+  const last = only ? skipped.length - 1 : Math.max(0, count - 1);
+  const scrub = el("scrub");
+  if (only && pos >= 0) {
+    scrub.max = String(Math.max(0, skipped.length - 1));
+    scrub.value = String(pos);
+    el("frameLabel").textContent = `Overgeslagen ${pos + 1} / ${skipped.length} · frame ${state.index + 1}`;
+  } else {
+    scrub.max = String(Math.max(0, count - 1));
+    scrub.value = String(count ? state.index : 0);
+    el("frameLabel").textContent = count ? `${state.index + 1} / ${count}` : "Geen frames";
+  }
+  el("prev").disabled = !count || pos <= 0;
+  el("next").disabled = !count || (pos >= 0 && pos >= last);
+  const goto = el("gotoFrame");
+  goto.disabled = !count || state.jobRunning;
+  if (document.activeElement !== goto) goto.value = count ? String(state.index + 1) : "";
+  el("gotoButton").disabled = !count || state.jobRunning;
+  el("skippedOnly").disabled = !count || state.jobRunning;
+  if (state.skippedOnly && skipped.length) {
+    setTransportHint(state.cropLocked
+      ? "De maat staat vast. Sleep het kader of gebruik de pijltjes om de uitsnede te verschuiven."
+      : "De uitsnede staat stil. Zet de maat vast om ze te verschuiven.");
+  } else if (!state.skippedOnly) {
+    setTransportHint("");
+  }
   el("frameMeta").textContent = info
     ? `${info.name} · ${info.width}×${info.height}`
     : state.inputDir || "Geen map geopend";
@@ -768,7 +903,7 @@ function syncFields() {
     ["offBottom", "bottom"],
   ]) {
     const input = el(id);
-    input.disabled = !state.info || state.cropLocked;
+    input.disabled = !state.info || state.cropLocked || reviewHoldsCrop();
     if (document.activeElement === input) continue;
     if (offsets) input.value = String(offsets[key]);
   }
@@ -792,14 +927,18 @@ function syncFields() {
     ? `Uitsnede ${offsets.right - offsets.left} × ${offsets.bottom - offsets.top} px. Die maat blijft gelijk.${withTrack}`
     : "Nog geen kader";
   el("cropLockHint").hidden = !state.cropLocked;
-  el("lineHint").textContent = state.cropLocked
+  el("lineHint").textContent = reviewHoldsCrop()
+    ? "Je bekijkt alleen de overgeslagen frames. Zet de maat vast om de uitsnede te verschuiven. De lijnen schuiven dan samen en de maat blijft gelijk."
+    : state.cropLocked
     ? "De maat staat vast. Sleep het kader om het te verplaatsen. Het blijft aan de perforatie hangen, zodat het op elk volgend frame op dezelfde plaats staat."
     : "Sleep de twee verticale en de twee horizontale lijnen. De getallen zijn de afstand tot de ankerhoek van de perforatie. Die afstand blijft voor elk volgend frame gelijk.";
   el("nudgeHint").textContent = state.cropLocked
     ? "Pijltjes verplaatsen het hele kader. Shift verplaatst 10 pixels. De afstand tot de perforatie blijft daarna gelijk."
     : "Positief is rechts of omlaag vanaf de ankerhoek. Pijltjes verplaatsen de gekozen lijn met 1 px, Shift met 10.";
   for (const button of document.querySelectorAll("[data-nudge]")) {
-    if (pictureLine(button.dataset.nudge)) button.disabled = state.cropLocked || !state.info;
+    if (pictureLine(button.dataset.nudge)) {
+      button.disabled = !state.info || state.cropLocked || reviewHoldsCrop();
+    }
   }
   const soundSpan = offsets && offsets.sound_right != null ? offsets.sound_right - offsets.sound_left : 0;
   el("soundSize").textContent = state.sound && offsets && offsets.sound_right != null
@@ -1176,11 +1315,12 @@ function hitTarget(event) {
   if (!point) return null;
   const rect = frame.getBoundingClientRect();
   const thresh = 10 / (rect.width / state.info.preview_width);
-  const line = closestLine(point, thresh);
+  let line = closestLine(point, thresh);
   const perf = hitPerf(point, thresh);
   if (perf && perf.edge !== "move" && (!line || perf.dist <= line.dist)) {
     return { kind: "perf", edge: perf.edge, dist: perf.dist };
   }
+  if (line && pictureLine(line.name) && reviewHoldsCrop()) line = null;
   if (line && state.cropLocked && pictureLine(line.name)) {
     const axis = line.name === "left" || line.name === "right" ? "x" : "y";
     return { kind: "crop", axis };
@@ -1294,6 +1434,7 @@ function screenToPreview(clientX, clientY) {
 }
 
 function moveCrop(event) {
+  if (reviewHoldsCrop()) return;
   const info = state.info;
   const point = screenToPreview(event.clientX, event.clientY);
   const origin = screenToPreview(state.drag.x, state.drag.y);
@@ -1316,6 +1457,7 @@ function moveCrop(event) {
 }
 
 function moveLine(line, event) {
+  if (pictureLine(line) && reviewHoldsCrop()) return;
   const point = screenToPreview(event.clientX, event.clientY);
   if (!point || !state.offsets) return;
   const info = state.info;
@@ -1536,6 +1678,7 @@ function onKeyDown(event) {
   if (!state.offsets || !state.selected) return;
   const stepPx = event.shiftKey ? 10 : 1;
   const line = state.selected;
+  if (pictureLine(line) && reviewHoldsCrop()) return;
   if (state.cropLocked && pictureLine(line)) {
     if (event.key === "ArrowLeft") shiftCrop(-stepPx, 0);
     else if (event.key === "ArrowRight") shiftCrop(stepPx, 0);
@@ -2120,10 +2263,13 @@ async function closeProject() {
   state.perfPad = { left: 0, top: 0, right: 0, bottom: 0 };
   state.useManualWindow = false;
   state.cropLocked = false;
+  state.skippedOnly = false;
   state.duplicates = [];
   state.outputCount = null;
   state.outputExists = false;
   el("cropLock").checked = false;
+  el("skippedOnly").checked = false;
+  el("gotoFrame").value = "";
   el("projectName").value = "";
   el("projectList").value = "";
   el("inputPath").value = "";
@@ -2157,6 +2303,8 @@ async function closeProject() {
 function newProject() {
   state.completed = new Set();
   state.skipped = new Set();
+  state.skippedOnly = false;
+  el("skippedOnly").checked = false;
   state.projectName = state.inputDir ? folderTitle(state.inputDir) : "Project";
   el("projectName").value = state.projectName;
   el("projectList").value = "";
@@ -2234,7 +2382,10 @@ async function pollJob() {
         : "Dubbele opnames zoeken…";
     }
     if (!job.running) {
-      if (Array.isArray(job.skipped)) state.skipped = new Set(job.skipped);
+      if (Array.isArray(job.skipped)) {
+        state.skipped = new Set(job.skipped);
+        syncSkippedView();
+      }
       if (Array.isArray(job.completed) && (job.project_name || job.retry || job.paused)) {
         state.completed = new Set(job.completed);
       }
