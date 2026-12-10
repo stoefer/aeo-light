@@ -431,6 +431,49 @@ def test_running_status_does_not_carry_the_whole_failure_list():
     assert len(finished["failures"]) == 80
 
 
+def test_a_short_span_replaces_the_frames_between(tmp_path: Path):
+    import urllib.error
+
+    from framesnede.images import natural_key
+
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    source = tmp_path / "scans"
+    source.mkdir()
+    try:
+        for name, color in (("a.png", 10), ("b.png", 40), ("c.png", 90), ("d.png", 200)):
+            Image.fromarray(np.full((24, 32, 3), color, dtype=np.uint8), mode="RGB").save(source / name)
+        opened = _request(base, "/api/open", {"path": str(source)})
+        assert opened["count"] == 4
+        try:
+            _request(base, "/api/frame/tween", {"index": 0, "span": 5, "count": 1})
+        except urllib.error.HTTPError as error:
+            assert error.code == 400
+            assert "1 tot 4" in json.loads(error.read().decode("utf-8"))["error"]
+        else:
+            raise AssertionError("een bereik boven 4 moet geweigerd worden")
+        result = _request(base, "/api/frame/tween", {"index": 0, "span": 3, "count": 2})
+        assert (source / "verwijderd" / "b.png").is_file()
+        assert (source / "verwijderd" / "c.png").is_file()
+        assert not (source / "b.png").exists()
+        assert not (source / "c.png").exists()
+        assert result["frames"][0] == "a.png"
+        assert result["frames"][-1] == "d.png"
+        assert result["frames"][1:3] == result["names"]
+        assert len(result["names"]) == 2
+        assert "verwijderd" in result["message"]
+        assert [natural_key(name) for name in result["frames"]] == sorted(
+            natural_key(name) for name in result["frames"]
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()
+
+
 def test_close_drops_the_open_folder_and_the_version_is_shown(tmp_path: Path):
     import urllib.error
 

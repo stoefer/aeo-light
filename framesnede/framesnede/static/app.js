@@ -31,6 +31,7 @@ const state = {
   outputCountToken: 0,
   completed: new Set(),
   skipped: new Set(),
+  faults: new Set(),
   projectName: "",
   restore: null,
   pendingOffsets: null,
@@ -85,7 +86,7 @@ function init() {
   el("band").addEventListener("input", onBand);
   el("sensitivity").addEventListener("input", onSensitivity);
   el("resetDetection").addEventListener("click", resetDetection);
-  el("scanErrors").addEventListener("click", startScan);
+  el("scanErrors").addEventListener("click", requestScan);
   el("findDuplicates").addEventListener("click", startDuplicates);
   const storedShift = localStorage.getItem("framesnede-shift-pixels");
   if (storedShift) applyShiftPixels(storedShift);
@@ -317,6 +318,7 @@ function applyOpened(opened) {
     el("cropLock").checked = false;
     el("projectName").value = state.projectName;
   }
+  state.faults = new Set();
   state.skippedOnly = false;
   el("skippedOnly").checked = false;
   world.hidden = true;
@@ -492,9 +494,13 @@ function resetDetection() {
 }
 
 function skippedIndices() {
+  const faults = state.faults.size > 0;
+  const names = faults ? state.faults : state.skipped;
   const indices = [];
   state.frames.forEach((name, index) => {
-    if (state.skipped.has(name) && !state.completed.has(name)) indices.push(index);
+    if (!names.has(name)) return;
+    if (!faults && state.completed.has(name)) return;
+    indices.push(index);
   });
   return indices;
 }
@@ -577,7 +583,7 @@ async function openInsert(where) {
   state.browse.purpose = where === "before" ? "insert-before" : "insert-after";
   state.browse.insertWhere = where;
   el("useDir").hidden = true;
-  el("modalTitle").textContent = where === "before" ? "Frame ervoor" : "Frame erna";
+  el("modalTitle").textContent = where === "before" ? "Frame -" : "Frame +";
   el("modal").hidden = false;
   await browse(state.inputDir || "");
 }
@@ -600,20 +606,36 @@ async function insertPicked(path) {
   }
 }
 
+function wholeInRange(text, min, max) {
+  const value = /^\d+$/.test(text.trim()) ? Number(text) : NaN;
+  return Number.isInteger(value) && value >= min && value <= max ? value : NaN;
+}
+
 async function makeTween() {
   if (state.frames.length < 2 || state.jobRunning) return;
   disarmRemove();
-  const text = el("tweenCount").value.trim();
-  const count = /^\d+$/.test(text) ? Number(text) : NaN;
-  if (!Number.isInteger(count) || count < 1 || count > 8) {
-    setTransportHint("Kies 1 tot 8 tussenframes.", true);
-    setStatus("Kies 1 tot 8 tussenframes.", true);
+  const count = wholeInRange(el("tweenCount").value, 1, 4);
+  const span = wholeInRange(el("tweenSpan").value, 1, 4);
+  if (Number.isNaN(count)) {
+    setTransportHint("Kies 1 tot 4 tussenframes.", true);
+    setStatus("Kies 1 tot 4 tussenframes.", true);
+    return;
+  }
+  if (Number.isNaN(span)) {
+    setTransportHint("Het bereik is 1 tot 4 frames.", true);
+    setStatus("Het bereik is 1 tot 4 frames.", true);
+    return;
+  }
+  if (state.index + span >= state.frames.length) {
+    const message = "Het bereik loopt voorbij het laatste frame.";
+    setTransportHint(message, true);
+    setStatus(message, true);
     return;
   }
   el("makeTween").disabled = true;
   setStatus(count === 1 ? "Tussenframe maken…" : "Tussenframes maken…");
   try {
-    const result = await post("/api/frame/tween", { index: state.index, count });
+    const result = await post("/api/frame/tween", { index: state.index, count, span });
     await applySequence(result, result.index);
     confirmAction(el("makeTween"), "Klaar", result.message);
     setTransportHint(result.message);
@@ -629,6 +651,7 @@ async function applySequence(result, index) {
   state.frames = names;
   const keep = new Set(names);
   state.skipped = new Set([...state.skipped].filter((name) => keep.has(name)));
+  state.faults = new Set([...state.faults].filter((name) => keep.has(name)));
   state.completed = new Set([...state.completed].filter((name) => keep.has(name)));
   if (!names.length) {
     state.index = 0;
@@ -668,7 +691,9 @@ function goToFrame() {
   }
   const index = number - 1;
   if (state.skippedOnly && !skippedIndices().includes(index)) {
-    const message = `Frame ${number} is niet overgeslagen.`;
+    const message = state.faults.size
+      ? `Frame ${number} hoort niet bij de foute frames.`
+      : `Frame ${number} is niet overgeslagen.`;
     setTransportHint(message, true);
     setStatus(message, true);
     return;
@@ -954,6 +979,7 @@ function paintChrome() {
   el("removeFrame").disabled = !editable;
   el("insertBefore").disabled = !editable;
   el("insertAfter").disabled = !editable;
+  el("tweenSpan").disabled = !editable || count < 2;
   el("tweenCount").disabled = !editable || count < 2;
   el("makeTween").disabled = !editable || count < 2;
   if (state.skippedOnly && skipped.length) {
@@ -1943,6 +1969,27 @@ function jobSettings() {
   return { side, offsets };
 }
 
+let scanTimer = 0;
+
+function disarmScan() {
+  window.clearTimeout(scanTimer);
+  scanTimer = 0;
+  const button = el("scanErrors");
+  if (button && !button.classList.contains("confirmed")) button.textContent = "Toon foute frames";
+}
+
+function requestScan() {
+  if (state.jobRunning || !state.offsets || !state.inputDir) return;
+  if (!scanTimer) {
+    el("scanErrors").textContent = "Ja, scan";
+    setStatus("De scan kan even duren. Klik nogmaals om de foute frames te zoeken.");
+    scanTimer = window.setTimeout(disarmScan, 5000);
+    return;
+  }
+  disarmScan();
+  startScan();
+}
+
 async function startScan() {
   if (!state.offsets || !state.inputDir) return;
   const { side, offsets } = jobSettings();
@@ -2006,6 +2053,7 @@ function openPanel(name) {
 }
 
 function beginJob(kind) {
+  disarmScan();
   openPanel("project");
   state.jobRunning = true;
   state.jobStartedAt = performance.now();
@@ -2386,6 +2434,7 @@ async function closeProject() {
   state.projectName = "";
   state.completed = new Set();
   state.skipped = new Set();
+  state.faults = new Set();
   state.restore = null;
   state.perfPad = { left: 0, top: 0, right: 0, bottom: 0 };
   state.useManualWindow = false;
@@ -2430,6 +2479,7 @@ async function closeProject() {
 function newProject() {
   state.completed = new Set();
   state.skipped = new Set();
+  state.faults = new Set();
   state.skippedOnly = false;
   el("skippedOnly").checked = false;
   state.projectName = state.inputDir ? folderTitle(state.inputDir) : "Project";
@@ -2509,7 +2559,8 @@ async function pollJob() {
         : "Dubbele opnames zoeken…";
     }
     if (!job.running) {
-      if (Array.isArray(job.skipped)) {
+      if (job.kind === "process" && Array.isArray(job.skipped)) {
+        state.faults = new Set();
         state.skipped = new Set(job.skipped);
         syncSkippedView();
       }
@@ -2683,12 +2734,25 @@ function finishScan(job) {
     failed: job.failed || 0,
     failures: job.failures || [],
   };
+  const names = [];
+  for (const failure of job.failures || []) {
+    if (failure.name && !names.includes(failure.name)) names.push(failure.name);
+  }
+  state.faults = new Set(names);
   const stopped = job.cancelled ? "Gestopt. " : "";
-  el("scanSummary").textContent =
-    `${stopped}Gevoeligheid ${sensitivity}, zoekzone ${zone}%: ${job.failed} van ${job.total} fout.`;
+  let summary = `${stopped}Gevoeligheid ${sensitivity}, zoekzone ${zone}%: ${job.failed} van ${job.total} fout.`;
+  if (names.length) summary += " Alleen overgeslagen loopt nu langs de foute frames.";
+  el("scanSummary").textContent = summary;
   el("scanProgressText").textContent = "";
   renderScans();
-  setStatus(el("scanSummary").textContent);
+  if (names.length) {
+    setSkippedOnly(true);
+  } else if (state.skippedOnly && !skippedIndices().length) {
+    state.skippedOnly = false;
+    el("skippedOnly").checked = false;
+    paintChrome();
+  }
+  setStatus(summary);
 }
 
 async function chooseFolder(purpose) {
