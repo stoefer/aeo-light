@@ -695,3 +695,77 @@ def test_save_project_confirms_on_the_button(tmp_path: Path, monkeypatch):
         server.shutdown()
         server.server_close()
         reset_state()
+
+
+def test_go_to_a_frame_and_step_through_skipped_frames(tmp_path: Path):
+    from playwright.sync_api import sync_playwright
+
+    source = tmp_path / "scans"
+    source.mkdir()
+    good, _ = make_scan()
+    pale, _ = make_scan(border=90)
+    Image.fromarray(good, mode="RGB").save(source / "a.png")
+    Image.fromarray(pale, mode="RGB").save(source / "b.png")
+    Image.fromarray(good, mode="RGB").save(source / "c.png")
+    output = tmp_path / "uitsnede"
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                executable_path="/usr/bin/google-chrome",
+                headless=True,
+                args=["--no-sandbox", "--disable-dev-shm-usage"],
+            )
+            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            page.goto(base)
+            page.wait_for_function("() => window.__framesnede")
+            page.locator("#inputPath").fill(str(source))
+            page.locator("#openInput").click()
+            page.get_by_text("Perforatie gevonden").wait_for()
+            page.locator("#gotoFrame").fill("3")
+            page.locator("#gotoButton").click()
+            page.wait_for_function("() => window.__framesnede.state().index === 2")
+            assert "c.png" in page.locator("#frameMeta").inner_text()
+            assert page.locator("#frameLabel").inner_text() == "3 / 3"
+            page.locator("#gotoFrame").fill("9")
+            page.locator("#gotoButton").click()
+            page.locator("#transportHint").get_by_text("Kies een frame tussen 1 en 3.").wait_for()
+            assert page.evaluate("() => window.__framesnede.state().index") == 2
+            page.locator("#outputPath").fill(str(output))
+            page.get_by_role("button", name="Verwerk de map").click()
+            page.locator("#retrySkipped").wait_for(state="visible", timeout=20000)
+            page.locator("#skippedOnly").check()
+            page.wait_for_function(
+                "() => window.__framesnede.state().skippedOnly && window.__framesnede.state().index === 1"
+            )
+            assert "b.png" in page.locator("#frameMeta").inner_text()
+            assert page.locator("#frameLabel").inner_text().startswith("Overgeslagen 1 / 1")
+            assert page.locator("#next").is_disabled()
+            assert "Zet de maat vast" in page.locator("#transportHint").inner_text()
+            page.locator("#gotoFrame").fill("1")
+            page.locator("#gotoButton").click()
+            page.locator("#transportHint").get_by_text("Frame 1 is niet overgeslagen.").wait_for()
+            assert page.evaluate("() => window.__framesnede.state().index") == 1
+            page.locator('.offset[data-line="left"]').dispatch_event("click")
+            before = page.evaluate("() => window.__framesnede.state().offsets")
+            page.locator("#stage").press("ArrowRight")
+            held = page.evaluate("() => window.__framesnede.state().offsets")
+            assert held["left"] == before["left"]
+            assert held["right"] == before["right"]
+            page.locator("#cropLock").check()
+            page.locator("#stage").press("ArrowRight")
+            moved = page.evaluate("() => window.__framesnede.state().offsets")
+            assert moved["left"] == before["left"] + 1
+            assert moved["right"] == before["right"] + 1
+            assert moved["top"] == before["top"]
+            assert moved["bottom"] == before["bottom"]
+            assert "Sleep het kader" in page.locator("#transportHint").inner_text()
+            browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()

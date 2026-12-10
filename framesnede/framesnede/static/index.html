@@ -51,6 +51,18 @@
         <button type="button" id="next">Volgende</button>
         <span id="frameLabel">Geen frames</span>
       </div>
+      <div class="transport transport-extra">
+        <form id="gotoForm" class="goto" novalidate>
+          <label for="gotoFrame">Frame</label>
+          <input id="gotoFrame" type="number" min="1" step="1" inputmode="numeric" aria-label="Framenummer" disabled>
+          <button type="submit" id="gotoButton" disabled>Ga naar</button>
+        </form>
+        <label class="check transport-check">
+          <input id="skippedOnly" type="checkbox" disabled>
+          Alleen overgeslagen
+        </label>
+        <p id="transportHint" class="transport-hint" hidden></p>
+      </div>
     </section>
 
     <aside>
