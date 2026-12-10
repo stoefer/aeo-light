@@ -33,7 +33,9 @@ from .detect import (
     pad_values,
 )
 from .duplicates import find_duplicate_frames, move_duplicates
-from .images import IMAGE_EXTENSIONS, entry_kind, list_frames, load_frame, to_rgb8
+from .images import IMAGE_EXTENSIONS, entry_kind, list_frames, load_frame, natural_key, save_frame, to_rgb8
+from .sequence import insert_frame, name_between, remove_frame
+from .tween import frames_between
 from .picker import pick_folder, windows_drives
 from .synthetic import write_demo
 
@@ -128,7 +130,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
             elif path == "/api/browse":
                 raw = query.get("path", [str(Path.home())])[0]
-                self._send_json(200, _browse(raw))
+                include_files = query.get("files", ["0"])[0] == "1"
+                self._send_json(200, _browse(raw, include_files=include_files))
             elif path == "/api/count":
                 raw = query.get("path", [""])[0]
                 self._send_json(200, _count(raw))
@@ -178,6 +181,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(200, _start_duplicates(payload))
             elif parsed.path == "/api/duplicates/extract":
                 self._send_json(200, _extract_duplicates(payload))
+            elif parsed.path == "/api/frame/remove":
+                self._send_json(200, _remove_frame(payload))
+            elif parsed.path == "/api/frame/insert":
+                self._send_json(200, _insert_frame(payload))
+            elif parsed.path == "/api/frame/tween":
+                self._send_json(200, _tween_frames(payload))
             elif parsed.path == "/api/cancel":
                 STATE.cancel.set()
                 with STATE.lock:
@@ -231,7 +240,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def _browse(raw: str) -> dict:
+def _browse(raw: str, include_files: bool = False) -> dict:
     if not str(raw).strip():
         raw = str(Path.home())
     path = Path(raw).expanduser()
@@ -241,8 +250,10 @@ def _browse(raw: str) -> dict:
     if not path.is_dir():
         raise NotADirectoryError("Dat is geen map.")
     directories: list[str] = []
+    files: list[str] = []
     images = 0
     truncated = False
+    files_truncated = False
     try:
         entries = sorted(path.iterdir(), key=lambda item: item.name.lower())
     except OSError as error:
@@ -268,8 +279,13 @@ def _browse(raw: str) -> dict:
                 truncated = True
         elif kind == "image":
             images += 1
+            if include_files:
+                if len(files) < 400:
+                    files.append(entry.name)
+                else:
+                    files_truncated = True
     parent = None if path.parent == path else str(path.parent)
-    return {
+    payload = {
         "path": str(path),
         "parent": parent,
         "directories": directories,
@@ -277,6 +293,11 @@ def _browse(raw: str) -> dict:
         "truncated": truncated,
         "drives": windows_drives(),
     }
+    if include_files:
+        files.sort(key=natural_key)
+        payload["files"] = files
+        payload["files_truncated"] = files_truncated
+    return payload
 
 
 def _count(raw: str) -> dict:
@@ -1042,6 +1063,110 @@ def _start_duplicates(payload: dict) -> dict:
 
     threading.Thread(target=run, daemon=True).start()
     return {"ok": True}
+
+
+def _open_frames() -> tuple[Path, list[Path]]:
+    with STATE.lock:
+        if STATE.job["running"]:
+            raise ValueError("Wacht tot de lopende verwerking klaar is.")
+        folder = STATE.input_dir
+        frames = list(STATE.frames)
+    if folder is None or not frames:
+        raise ValueError("Open eerst een bronmap.")
+    return folder, frames
+
+
+def _replace_open_frames(folder: Path) -> list[Path]:
+    frames = list_frames(folder)
+    with STATE.lock:
+        if STATE.input_dir is not None and STATE.input_dir.resolve() == folder.resolve():
+            STATE.token += 1
+            STATE.frames = frames
+            STATE.cache.clear()
+    return frames
+
+
+def _remove_frame(payload: dict) -> dict:
+    index = int(payload.get("index", -1))
+    folder, frames = _open_frames()
+    if index < 0 or index >= len(frames):
+        raise ValueError("Er is geen frame in beeld.")
+    name = frames[index].name
+    target = remove_frame(folder, name)
+    updated = _replace_open_frames(folder)
+    show = min(index, max(0, len(updated) - 1))
+    return {
+        "frames": [frame.name for frame in updated],
+        "index": show,
+        "removed": name,
+        "message": f"{name} staat nu in de map verwijderd.",
+        "folder": str(target.parent),
+    }
+
+
+def _insert_frame(payload: dict) -> dict:
+    index = int(payload.get("index", -1))
+    where = str(payload.get("where") or "")
+    raw = str(payload.get("path") or "").strip()
+    if not raw:
+        raise ValueError("Kies een beeld.")
+    folder, frames = _open_frames()
+    if index < 0 or index >= len(frames):
+        raise ValueError("Er is geen frame in beeld.")
+    anchor = frames[index].name
+    added = insert_frame(folder, [frame.name for frame in frames], index, where, Path(raw))
+    updated = _replace_open_frames(folder)
+    names = [frame.name for frame in updated]
+    if added not in names:
+        raise ValueError("Het beeld staat niet in de bronmap.")
+    place = "voor" if where == "before" else "na"
+    return {
+        "frames": names,
+        "index": names.index(added),
+        "name": added,
+        "message": f"{added} staat {place} {anchor}. Het origineel blijft staan.",
+    }
+
+
+def _tween_frames(payload: dict) -> dict:
+    index = int(payload.get("index", -1))
+    count = int(payload.get("count", 1))
+    if count < 1 or count > 8:
+        raise ValueError("Kies 1 tot 8 tussenframes.")
+    folder, frames = _open_frames()
+    if index < 0 or index >= len(frames) - 1:
+        raise ValueError("Er is geen volgend frame om naartoe te bewegen.")
+    left_path = frames[index]
+    right_path = frames[index + 1]
+    left = to_rgb8(load_frame(left_path))
+    right = to_rgb8(load_frame(right_path))
+    made = frames_between(left, right, count)
+    from PIL import Image
+
+    names = [frame.name for frame in frames]
+    cursor = left_path.name
+    taken = set(names)
+    planned: list[str] = []
+    for _ in made:
+        new_name = name_between(cursor, right_path.name, ".png", taken)
+        planned.append(new_name)
+        taken.add(new_name)
+        cursor = new_name
+    for new_name, image in zip(planned, made, strict=True):
+        save_frame(Image.fromarray(image, mode="RGB"), folder / new_name)
+    written = planned
+    updated = _replace_open_frames(folder)
+    updated_names = [frame.name for frame in updated]
+    word = "1 tussenframe" if len(written) == 1 else f"{len(written)} tussenframes"
+    return {
+        "frames": updated_names,
+        "index": updated_names.index(written[0]),
+        "names": written,
+        "message": (
+            f"{word} tussen {left_path.name} en {right_path.name}. "
+            "Dit is een schatting van de beweging, opgeslagen als PNG."
+        ),
+    }
 
 
 def _extract_duplicates(payload: dict) -> dict:

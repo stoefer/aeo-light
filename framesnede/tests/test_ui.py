@@ -769,3 +769,62 @@ def test_go_to_a_frame_and_step_through_skipped_frames(tmp_path: Path):
         server.shutdown()
         server.server_close()
         reset_state()
+
+
+def test_the_visible_frame_can_be_removed_replaced_and_bridged(tmp_path: Path):
+    from playwright.sync_api import sync_playwright
+
+    source = tmp_path / "scans"
+    source.mkdir()
+    for name, color in (("a.png", 20), ("b.png", 80), ("c.png", 160)):
+        image = np.full((32, 48, 3), color, dtype=np.uint8)
+        Image.fromarray(image, mode="RGB").save(source / name)
+    corrected = tmp_path / "rechtgezet"
+    corrected.mkdir()
+    Image.fromarray(np.full((32, 48, 3), 220, dtype=np.uint8), mode="RGB").save(corrected / "extra.png")
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                executable_path="/usr/bin/google-chrome",
+                headless=True,
+                args=["--no-sandbox", "--disable-dev-shm-usage"],
+            )
+            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            page.goto(base)
+            page.wait_for_function("() => window.__framesnede")
+            page.locator("#inputPath").fill(str(source))
+            page.locator("#openInput").click()
+            page.locator("#inputCount").get_by_text("3 frames in deze map").wait_for()
+            assert page.locator("#removeFrame").inner_text() == "Verwijder frame"
+            page.locator("#removeFrame").click()
+            page.locator("#removeFrame", has_text="Ja, haal weg").wait_for()
+            page.locator("#transportHint").get_by_text("map verwijderd").wait_for()
+            page.locator("#removeFrame").click()
+            page.locator("#status").get_by_text("a.png staat nu in de map verwijderd.").wait_for()
+            assert (source / "verwijderd" / "a.png").is_file()
+            assert not (source / "a.png").exists()
+            page.locator("#inputCount").get_by_text("2 frames in deze map").wait_for()
+            page.locator("#insertAfter").click()
+            page.locator("#modal").wait_for(state="visible")
+            page.get_by_role("button", name="↑ Omhoog").click()
+            page.locator("#dirList").get_by_role("button", name="rechtgezet", exact=True).click()
+            page.locator("#dirList button.file-pick", has_text="extra.png").click()
+            page.locator("#status").get_by_text("staat na").wait_for()
+            assert (corrected / "extra.png").is_file()
+            page.locator("#inputCount").get_by_text("3 frames in deze map").wait_for()
+            added = page.evaluate("() => window.__framesnede.state()")
+            assert added["index"] == 1
+            page.locator("#makeTween").click()
+            page.locator("#status").get_by_text("schatting van de beweging").wait_for()
+            page.locator("#inputCount").get_by_text("4 frames in deze map").wait_for()
+            assert page.evaluate("() => window.__framesnede.state().index") == 2
+            browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()

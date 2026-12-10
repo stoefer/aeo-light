@@ -77,6 +77,10 @@ function init() {
     goToFrame();
   });
   el("skippedOnly").addEventListener("change", () => setSkippedOnly(el("skippedOnly").checked));
+  el("removeFrame").addEventListener("click", removeFrame);
+  el("insertBefore").addEventListener("click", () => openInsert("before"));
+  el("insertAfter").addEventListener("click", () => openInsert("after"));
+  el("makeTween").addEventListener("click", makeTween);
   el("side").addEventListener("change", onSideChange);
   el("band").addEventListener("input", onBand);
   el("sensitivity").addEventListener("input", onSensitivity);
@@ -534,6 +538,123 @@ function syncSkippedView() {
   if (!indices.includes(state.index)) loadFrame(indices[0]);
 }
 
+let removeTimer = 0;
+
+function disarmRemove() {
+  window.clearTimeout(removeTimer);
+  removeTimer = 0;
+  const button = el("removeFrame");
+  if (button && !button.classList.contains("confirmed")) button.textContent = "Verwijder frame";
+}
+
+async function removeFrame() {
+  if (!state.frames.length || state.jobRunning) return;
+  if (!removeTimer) {
+    el("removeFrame").textContent = "Ja, haal weg";
+    setTransportHint("Het frame verhuist naar de map verwijderd in de bronmap. Het bestand blijft daar staan.");
+    removeTimer = window.setTimeout(disarmRemove, 5000);
+    return;
+  }
+  disarmRemove();
+  const index = state.index;
+  el("removeFrame").disabled = true;
+  try {
+    const result = await post("/api/frame/remove", { index });
+    await applySequence(result, result.index);
+    el("removeFrame").textContent = "Verwijder frame";
+    confirmAction(el("removeFrame"), "Weg", result.message);
+    setTransportHint(result.message);
+  } catch (error) {
+    setStatus(error.message, true);
+    setTransportHint(error.message, true);
+    paintChrome();
+  }
+}
+
+async function openInsert(where) {
+  if (!state.frames.length || state.jobRunning) return;
+  disarmRemove();
+  state.browse.purpose = where === "before" ? "insert-before" : "insert-after";
+  state.browse.insertWhere = where;
+  el("useDir").hidden = true;
+  el("modalTitle").textContent = where === "before" ? "Frame ervoor" : "Frame erna";
+  el("modal").hidden = false;
+  await browse(state.inputDir || "");
+}
+
+async function insertPicked(path) {
+  closeModal();
+  setStatus("Frame toevoegen…");
+  try {
+    const result = await post("/api/frame/insert", {
+      index: state.index,
+      where: state.browse.insertWhere,
+      path,
+    });
+    await applySequence(result, result.index);
+    setStatus(result.message);
+    setTransportHint(result.message);
+  } catch (error) {
+    setStatus(error.message, true);
+    setTransportHint(error.message, true);
+  }
+}
+
+async function makeTween() {
+  if (state.frames.length < 2 || state.jobRunning) return;
+  disarmRemove();
+  const text = el("tweenCount").value.trim();
+  const count = /^\d+$/.test(text) ? Number(text) : NaN;
+  if (!Number.isInteger(count) || count < 1 || count > 8) {
+    setTransportHint("Kies 1 tot 8 tussenframes.", true);
+    setStatus("Kies 1 tot 8 tussenframes.", true);
+    return;
+  }
+  el("makeTween").disabled = true;
+  setStatus(count === 1 ? "Tussenframe maken…" : "Tussenframes maken…");
+  try {
+    const result = await post("/api/frame/tween", { index: state.index, count });
+    await applySequence(result, result.index);
+    confirmAction(el("makeTween"), "Klaar", result.message);
+    setTransportHint(result.message);
+  } catch (error) {
+    setStatus(error.message, true);
+    setTransportHint(error.message, true);
+    paintChrome();
+  }
+}
+
+async function applySequence(result, index) {
+  const names = result.frames || [];
+  state.frames = names;
+  const keep = new Set(names);
+  state.skipped = new Set([...state.skipped].filter((name) => keep.has(name)));
+  state.completed = new Set([...state.completed].filter((name) => keep.has(name)));
+  if (!names.length) {
+    state.index = 0;
+    state.info = null;
+    state.skippedOnly = false;
+    el("skippedOnly").checked = false;
+    world.hidden = true;
+    el("empty").hidden = false;
+    frame.removeAttribute("src");
+    overlay.replaceChildren();
+    paintChrome();
+    return;
+  }
+  let next = Math.max(0, Math.min(index, names.length - 1));
+  if (state.skippedOnly) {
+    const indices = skippedIndices();
+    if (!indices.length) {
+      state.skippedOnly = false;
+      el("skippedOnly").checked = false;
+    } else if (!indices.includes(next)) {
+      next = indices.find((item) => item >= next) ?? indices[indices.length - 1];
+    }
+  }
+  await loadFrame(next);
+}
+
 function goToFrame() {
   const count = state.frames.length;
   if (!count) return;
@@ -829,6 +950,12 @@ function paintChrome() {
   if (document.activeElement !== goto) goto.value = count ? String(state.index + 1) : "";
   el("gotoButton").disabled = !count || state.jobRunning;
   el("skippedOnly").disabled = !count || state.jobRunning;
+  const editable = count > 0 && !state.jobRunning;
+  el("removeFrame").disabled = !editable;
+  el("insertBefore").disabled = !editable;
+  el("insertAfter").disabled = !editable;
+  el("tweenCount").disabled = !editable || count < 2;
+  el("makeTween").disabled = !editable || count < 2;
   if (state.skippedOnly && skipped.length) {
     setTransportHint(state.cropLocked
       ? "De maat staat vast. Sleep het kader of gebruik de pijltjes om de uitsnede te verschuiven."
@@ -2599,6 +2726,7 @@ async function chooseFolder(purpose) {
 
 async function openModal(purpose) {
   state.browse.purpose = purpose;
+  el("useDir").hidden = false;
   el("modalTitle").textContent = purpose === "input" ? "Bronmap" : "Doelmap";
   el("modal").hidden = false;
   const start = purpose === "input" ? el("inputPath").value : el("outputPath").value;
@@ -2607,6 +2735,7 @@ async function openModal(purpose) {
 
 function closeModal() {
   el("modal").hidden = true;
+  el("useDir").hidden = false;
 }
 
 function childPath(parent, name) {
@@ -2618,7 +2747,8 @@ function childPath(parent, name) {
 async function browse(path) {
   try {
     const query = String(path || "").replaceAll("\\", "/");
-    const data = await getJson(`/api/browse?path=${encodeURIComponent(query)}`);
+    const files = state.browse.purpose.startsWith("insert") ? "&files=1" : "";
+    const data = await getJson(`/api/browse?path=${encodeURIComponent(query)}${files}`);
     state.browse.path = data.path;
     state.browse.images = data.images;
     el("jumpPath").value = data.path;
@@ -2638,6 +2768,16 @@ async function browse(path) {
     for (const name of data.directories) {
       list.append(dirButton(name, childPath(data.path, name)));
     }
+    if (state.browse.purpose.startsWith("insert")) {
+      const note = data.files && data.files.length
+        ? "Kies het beeld. Het wordt gekopieerd, het origineel blijft staan."
+        : "Geen beelden in deze map. Open de map waarin het gecorrigeerde frame staat.";
+      const more = data.files_truncated ? " Alleen de eerste 400 beelden staan in de lijst." : "";
+      el("browseMeta").textContent = `${note}${more}`;
+      for (const name of data.files || []) {
+        list.append(fileButton(name, childPath(data.path, name)));
+      }
+    }
   } catch (error) {
     el("browseMeta").textContent = error.message;
     setStatus(error.message, true);
@@ -2649,6 +2789,15 @@ function dirButton(label, path) {
   button.type = "button";
   button.textContent = label;
   button.addEventListener("click", () => browse(path));
+  return button;
+}
+
+function fileButton(label, path) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "file-pick";
+  button.textContent = label;
+  button.addEventListener("click", () => insertPicked(path));
   return button;
 }
 

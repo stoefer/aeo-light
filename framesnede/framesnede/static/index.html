@@ -63,6 +63,16 @@
         </label>
         <p id="transportHint" class="transport-hint" hidden></p>
       </div>
+      <div class="transport transport-edit">
+        <button type="button" id="removeFrame" class="danger" disabled>Verwijder frame</button>
+        <button type="button" id="insertBefore" disabled>Frame ervoor</button>
+        <button type="button" id="insertAfter" disabled>Frame erna</button>
+        <label class="goto tween-count">Tussen
+          <input id="tweenCount" type="number" min="1" max="8" step="1" value="1" inputmode="numeric" aria-label="Aantal tussenframes" disabled>
+        </label>
+        <button type="button" id="makeTween" disabled>Maak tussenframes</button>
+        <p class="transport-hint">Verwijder frame verhuist het zichtbare beeld naar de map verwijderd. Frame ervoor en Frame erna kopiëren een beeld dat je elders hebt rechtgezet. Tussenframes schatten de beweging tussen dit beeld en het volgende. Grote sprongen blijven een benadering.</p>
+      </div>
     </section>
 
     <aside>

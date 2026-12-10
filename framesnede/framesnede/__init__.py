@@ -1,3 +1,3 @@
 """FrameSnede: 16mm-frames uitsnijden op een vaste afstand van de perforatie."""
 
-__version__ = "1.1.32"
+__version__ = "1.1.33"
