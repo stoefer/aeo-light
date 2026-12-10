@@ -32,6 +32,7 @@ const state = {
   completed: new Set(),
   skipped: new Set(),
   faults: new Set(),
+  imprints: [],
   projectName: "",
   restore: null,
   pendingOffsets: null,
@@ -82,6 +83,9 @@ function init() {
   el("insertBefore").addEventListener("click", () => openInsert("before"));
   el("insertAfter").addEventListener("click", () => openInsert("after"));
   el("makeTween").addEventListener("click", makeTween);
+  el("addImprint").addEventListener("click", addImprint);
+  if (!state.imprints.length) state.imprints = [blankImprint()];
+  renderImprints();
   el("side").addEventListener("change", onSideChange);
   el("band").addEventListener("input", onBand);
   el("sensitivity").addEventListener("input", onSensitivity);
@@ -307,10 +311,17 @@ function applyOpened(opened) {
     state.cropLocked = Boolean(restore.crop_locked);
     el("cropLock").checked = state.cropLocked;
     if ("shift_pixels" in restore) applyShiftPixels(restore.shift_pixels);
+    const present = new Set(opened.frames);
+    state.faults = new Set((restore.faults || []).filter((name) => present.has(name)));
+    state.imprints = Array.isArray(restore.imprints) && restore.imprints.length
+      ? restore.imprints.slice(0, 9).map(normalizeImprint)
+      : [blankImprint()];
     scheduleOutputCount();
   } else {
     state.completed = new Set();
     state.skipped = new Set();
+    state.faults = new Set();
+    state.imprints = [blankImprint()];
     state.projectName = folderTitle(opened.path);
     state.perfPad = { left: 0, top: 0, right: 0, bottom: 0 };
     state.useManualWindow = false;
@@ -318,9 +329,9 @@ function applyOpened(opened) {
     el("cropLock").checked = false;
     el("projectName").value = state.projectName;
   }
-  state.faults = new Set();
-  state.skippedOnly = false;
-  el("skippedOnly").checked = false;
+  state.skippedOnly = state.faults.size > 0;
+  el("skippedOnly").checked = state.skippedOnly;
+  renderImprints();
   world.hidden = true;
   el("empty").hidden = false;
   el("viewScan").classList.add("active");
@@ -337,7 +348,8 @@ function applyOpened(opened) {
   paintCounts();
   closeModal();
   setStatus("");
-  loadFrame(0);
+  const start = state.skippedOnly ? (skippedIndices()[0] ?? 0) : 0;
+  loadFrame(start);
 }
 
 async function loadFrame(index) {
@@ -982,6 +994,8 @@ function paintChrome() {
   el("tweenSpan").disabled = !editable || count < 2;
   el("tweenCount").disabled = !editable || count < 2;
   el("makeTween").disabled = !editable || count < 2;
+  const addImprintButton = el("addImprint");
+  if (addImprintButton) addImprintButton.disabled = state.imprints.length >= 9 || state.jobRunning;
   if (state.skippedOnly && skipped.length) {
     setTransportHint(state.cropLocked
       ? "De maat staat vast. Sleep het kader of gebruik de pijltjes om de uitsnede te verschuiven."
@@ -1326,6 +1340,7 @@ function draw() {
       if (selected) parts.push(label(text, axis, pos, sound, unit));
     }
   }
+  parts.push(imprintMarkup(crop, scaleX, scaleY));
   overlay.innerHTML = parts.join("");
 }
 
@@ -1902,6 +1917,8 @@ async function startProcess() {
       shift_pixels: shiftPixelsValue(),
       manual_window: state.useManualWindow,
       crop_locked: state.cropLocked,
+      faults: [...state.faults],
+      imprints: state.imprints.map(normalizeImprint),
     });
     pollJob();
   } catch (error) {
@@ -1951,6 +1968,8 @@ async function startRetry() {
       shift_pixels: shiftPixelsValue(),
       manual_window: state.useManualWindow,
       crop_locked: state.cropLocked,
+      faults: [...state.faults],
+      imprints: state.imprints.map(normalizeImprint),
     });
     pollJob();
   } catch (error) {
@@ -2333,6 +2352,218 @@ function renderScans() {
     `${recovered} frames die toen fout waren, zijn nu goed. ${added} frames zijn nu extra fout.`;
 }
 
+const IMPRINT_PLACES = [
+  ["top-left", "Linksboven"],
+  ["top-center", "Boven midden"],
+  ["top-right", "Rechtsboven"],
+  ["middle-left", "Links midden"],
+  ["middle-center", "Midden"],
+  ["middle-right", "Rechts midden"],
+  ["bottom-left", "Linksonder"],
+  ["bottom-center", "Onder midden"],
+  ["bottom-right", "Rechtsonder"],
+];
+
+const IMPRINT_AXIS = {
+  "top-left": ["left", "top"],
+  "top-center": ["center", "top"],
+  "top-right": ["right", "top"],
+  "middle-left": ["left", "middle"],
+  "middle-center": ["center", "middle"],
+  "middle-right": ["right", "middle"],
+  "bottom-left": ["left", "bottom"],
+  "bottom-center": ["center", "bottom"],
+  "bottom-right": ["right", "bottom"],
+};
+
+function blankImprint() {
+  return normalizeImprint({ end: Math.max(1, state.frames.length || 1) });
+}
+
+function whole(value, min, max, fallback) {
+  const text = String(value ?? "").trim();
+  const number = /^-?\d+$/.test(text) ? Number(text) : (Number.isInteger(value) ? value : NaN);
+  if (!Number.isInteger(number)) return fallback;
+  return clamp(number, min, max);
+}
+
+function normalizeImprint(raw) {
+  const item = raw || {};
+  const known = IMPRINT_PLACES.some(([value]) => value === item.place);
+  return {
+    text: String(item.text || "").replace(/[\r\n]/g, " ").slice(0, 80),
+    place: known ? item.place : "bottom-center",
+    shift: whole(item.shift, -4000, 4000, 0),
+    start: whole(item.start, 1, 1000000, 1),
+    end: whole(item.end, 1, 1000000, Math.max(1, state.frames.length || 1)),
+    transparency: whole(item.transparency, 0, 100, 0),
+    color: /^#[0-9a-fA-F]{6}$/.test(item.color || "") ? String(item.color).toLowerCase() : "#ffffff",
+    size: whole(item.size, 8, 400, 36),
+  };
+}
+
+function renderImprints() {
+  const list = el("imprintList");
+  if (!list) return;
+  list.replaceChildren();
+  state.imprints.forEach((item, index) => {
+    const card = document.createElement("article");
+    card.className = "imprint";
+    const options = IMPRINT_PLACES.map(([value, label]) => `<option value="${value}">${label}</option>`).join("");
+    const number = index + 1;
+    card.innerHTML =
+      `<label>Tekst<input class="imprint-text" type="text" maxlength="80" spellcheck="false" autocomplete="off" aria-label="Inprinttekst ${number}"></label>` +
+      `<label>Plaats<select class="imprint-place" aria-label="Plaats van inprint ${number}">${options}</select></label>` +
+      `<div class="imprint-grid">` +
+        `<label>Kleur<input class="imprint-color" type="color" aria-label="Kleur van inprint ${number}"></label>` +
+        `<label>Transparantie<input class="imprint-transparency" type="number" min="0" max="100" step="1" aria-label="Transparantie van inprint ${number}"></label>` +
+        `<label>Grootte<input class="imprint-size" type="number" min="8" max="400" step="1" aria-label="Grootte van inprint ${number}"></label>` +
+        `<label>Omlaag<input class="imprint-shift" type="number" min="-4000" max="4000" step="1" aria-label="Verschuiving omlaag van inprint ${number}"></label>` +
+        `<label>Van frame<input class="imprint-start" type="number" min="1" step="1" aria-label="Eerste frame van inprint ${number}"></label>` +
+        `<label>Tot frame<input class="imprint-end" type="number" min="1" step="1" aria-label="Laatste frame van inprint ${number}"></label>` +
+      `</div>` +
+      `<div class="imprint-nudge">` +
+        `<button type="button" data-dir="-1" aria-label="Inprint ${number} een pixel omhoog">Omhoog</button>` +
+        `<button type="button" data-dir="1" aria-label="Inprint ${number} een pixel omlaag">Omlaag</button>` +
+        `<button type="button" class="imprint-remove">Weg</button>` +
+      `</div>`;
+    card.querySelector(".imprint-text").value = item.text;
+    card.querySelector(".imprint-place").value = item.place;
+    card.querySelector(".imprint-color").value = item.color;
+    card.querySelector(".imprint-transparency").value = String(item.transparency);
+    card.querySelector(".imprint-size").value = String(item.size);
+    card.querySelector(".imprint-shift").value = String(item.shift);
+    card.querySelector(".imprint-start").value = String(item.start);
+    card.querySelector(".imprint-end").value = String(item.end);
+    bindImprint(card, item);
+    list.appendChild(card);
+  });
+  const add = el("addImprint");
+  if (add) add.disabled = state.imprints.length >= 9 || state.jobRunning;
+}
+
+function bindImprint(card, item) {
+  const text = card.querySelector(".imprint-text");
+  text.addEventListener("input", () => {
+    item.text = text.value.replace(/[\r\n]/g, " ").slice(0, 80);
+    draw();
+  });
+  card.querySelector(".imprint-place").addEventListener("change", (event) => {
+    item.place = event.target.value;
+    draw();
+  });
+  card.querySelector(".imprint-color").addEventListener("input", (event) => {
+    item.color = event.target.value;
+    draw();
+  });
+  bindWhole(card.querySelector(".imprint-transparency"), item, "transparency", 0, 100, 0);
+  bindWhole(card.querySelector(".imprint-size"), item, "size", 8, 400, 36);
+  bindWhole(card.querySelector(".imprint-shift"), item, "shift", -4000, 4000, 0);
+  bindWhole(card.querySelector(".imprint-start"), item, "start", 1, 1000000, 1);
+  bindWhole(card.querySelector(".imprint-end"), item, "end", 1, 1000000, 1);
+  for (const button of card.querySelectorAll(".imprint-nudge button[data-dir]")) {
+    button.addEventListener("click", (event) => {
+      const step = event.shiftKey ? 10 : 1;
+      item.shift = clamp(item.shift + Number(button.dataset.dir) * step, -4000, 4000);
+      card.querySelector(".imprint-shift").value = String(item.shift);
+      draw();
+    });
+  }
+  card.querySelector(".imprint-remove").addEventListener("click", () => {
+    const index = state.imprints.indexOf(item);
+    if (index >= 0) state.imprints.splice(index, 1);
+    if (!state.imprints.length) state.imprints.push(blankImprint());
+    renderImprints();
+    draw();
+  });
+}
+
+function bindWhole(input, item, key, min, max, fallback) {
+  input.addEventListener("input", () => {
+    item[key] = whole(input.value, min, max, item[key]);
+    draw();
+  });
+  input.addEventListener("change", () => {
+    item[key] = whole(input.value, min, max, fallback);
+    input.value = String(item[key]);
+    draw();
+  });
+}
+
+function addImprint() {
+  if (state.imprints.length >= 9 || state.jobRunning) return;
+  state.imprints.push(blankImprint());
+  renderImprints();
+  const fields = document.querySelectorAll("#imprintList .imprint-text");
+  const last = fields[fields.length - 1];
+  if (last) last.focus();
+  draw();
+}
+
+function imprintForFrame(item, frameNumber) {
+  const text = String(item.text || "").trim();
+  if (!text || item.transparency >= 100) return null;
+  let start = item.start;
+  let end = item.end;
+  if (end < start) {
+    const swap = start;
+    start = end;
+    end = swap;
+  }
+  if (frameNumber < start || frameNumber > end) return null;
+  return { ...item, text };
+}
+
+function imprintMarkup(crop, scaleX, scaleY) {
+  const shown = state.imprints
+    .map((item) => imprintForFrame(item, state.index + 1))
+    .filter(Boolean);
+  if (!shown.length) return "";
+  const parts = [
+    `<clipPath id="imprintClip"><rect x="${crop.left}" y="${crop.top}" width="${crop.width}" height="${crop.height}"/></clipPath>`,
+    `<g clip-path="url(#imprintClip)" pointer-events="none">`,
+  ];
+  for (const item of shown) {
+    const [horizontal, vertical] = IMPRINT_AXIS[item.place] || ["center", "bottom"];
+    const marginX = 12 * scaleX;
+    const marginY = 12 * scaleY;
+    const shift = item.shift * scaleY;
+    let x = crop.left + crop.width / 2;
+    let anchor = "middle";
+    if (horizontal === "left") {
+      x = crop.left + marginX;
+      anchor = "start";
+    } else if (horizontal === "right") {
+      x = crop.right - marginX;
+      anchor = "end";
+    }
+    let y = crop.top + crop.height / 2 + shift;
+    let baseline = "central";
+    if (vertical === "top") {
+      y = crop.top + marginY + shift;
+      baseline = "hanging";
+    } else if (vertical === "bottom") {
+      y = crop.bottom - marginY + shift;
+      baseline = "text-after-edge";
+    }
+    const alpha = (100 - item.transparency) / 100;
+    parts.push(
+      `<text x="${x}" y="${y}" fill="${item.color}" fill-opacity="${alpha}" font-size="${item.size * scaleY}" font-family="Liberation Sans, Nimbus Sans, sans-serif" text-anchor="${anchor}" dominant-baseline="${baseline}">${escapeXml(item.text)}</text>`
+    );
+  }
+  parts.push("</g>");
+  return parts.join("");
+}
+
+function escapeXml(value) {
+  return String(value).replace(/[&<>"]/g, (ch) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+  }[ch]));
+}
+
 function projectPayload() {
   const settings = state.offsets ? jobSettings() : { side: state.lockedSide, offsets: null };
   return {
@@ -2348,6 +2579,8 @@ function projectPayload() {
     perf_pad: { ...state.perfPad },
     reference_size: state.referenceSize,
     skipped: [...state.skipped],
+    faults: [...state.faults],
+    imprints: state.imprints.map(normalizeImprint),
     shift_pixels: shiftPixelsValue(),
     manual_window: state.useManualWindow,
     crop_locked: state.cropLocked,
@@ -2395,6 +2628,8 @@ async function saveProject() {
     el("projectName").value = saved.name;
     state.completed = new Set(saved.completed || []);
     state.skipped = new Set(saved.skipped || []);
+    state.faults = new Set(saved.faults || []);
+    syncSkippedView();
     await refreshProjectList(saved.name);
     confirmAction(el("saveProject"), "Bewaard", saved.message);
     paintChrome();
@@ -2435,6 +2670,8 @@ async function closeProject() {
   state.completed = new Set();
   state.skipped = new Set();
   state.faults = new Set();
+  state.imprints = [blankImprint()];
+  renderImprints();
   state.restore = null;
   state.perfPad = { left: 0, top: 0, right: 0, bottom: 0 };
   state.useManualWindow = false;
@@ -2480,6 +2717,9 @@ function newProject() {
   state.completed = new Set();
   state.skipped = new Set();
   state.faults = new Set();
+  state.imprints = [blankImprint()];
+  renderImprints();
+  draw();
   state.skippedOnly = false;
   el("skippedOnly").checked = false;
   state.projectName = state.inputDir ? folderTitle(state.inputDir) : "Project";
@@ -2560,7 +2800,6 @@ async function pollJob() {
     }
     if (!job.running) {
       if (job.kind === "process" && Array.isArray(job.skipped)) {
-        state.faults = new Set();
         state.skipped = new Set(job.skipped);
         syncSkippedView();
       }

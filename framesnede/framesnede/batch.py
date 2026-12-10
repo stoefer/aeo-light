@@ -18,6 +18,7 @@ from .detect import (
     pad_values,
 )
 from .images import list_frames, load_frame, save_frame, to_rgb8
+from .imprint import apply_imprints, clean_imprints
 
 ProgressFn = Callable[[int, int, str], None]
 ResultFn = Callable[["FrameResult", int, int], None]
@@ -110,6 +111,7 @@ def process_folder(
     only_names: set[str] | None = None,
     perf_pad: tuple[int, int, int, int] | dict | None = None,
     manual_window: bool = False,
+    imprints: list | None = None,
 ) -> BatchResult:
     if side == "auto":
         raise ValueError("Zet de kant vast voordat de map verwerkt wordt.")
@@ -131,6 +133,8 @@ def process_folder(
         geluid_dir.mkdir(parents=True, exist_ok=True)
 
     locked = offsets.normalized()
+    texts = clean_imprints(imprints)
+    numbers = {path.name: index for index, path in enumerate(frames, start=1)}
     pending = [path for path in frames if not skip_names or path.name not in skip_names]
     if only_names is not None:
         # Alleen de eerder overgeslagen namen. Een bestand dat intussen al
@@ -163,6 +167,8 @@ def process_folder(
             geluid_dir=geluid_dir,
             perf_pad=perf_pad,
             manual_window=manual_window,
+            imprints=texts,
+            frame_number=numbers[path.name],
         )
         results.append(outcome)
         if on_result:
@@ -345,6 +351,8 @@ def _process_one(
     save: bool = True,
     perf_pad: tuple[int, int, int, int] | dict | None = None,
     manual_window: bool = False,
+    imprints: list | None = None,
+    frame_number: int = 1,
 ) -> FrameResult:
     try:
         image = load_frame(source)
@@ -429,6 +437,8 @@ def _process_one(
             soundtrack=None if sound_box is None else sound_box.to_dict(),
         )
     cropped = image.crop((box.left, box.top, box.right, box.bottom))
+    if imprints:
+        cropped = apply_imprints(cropped, imprints, frame_number)
     sound = None
     if sound_box is not None:
         sound = image.crop((sound_box.left, sound_box.top, sound_box.right, sound_box.bottom))

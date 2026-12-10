@@ -404,6 +404,7 @@ def test_project_panel_is_first_and_panels_collapse(tmp_path: Path):
                 "Bronmap",
                 "Perforatie",
                 "Uitsnedelijnen",
+                "Inprint",
             ]
             assert page.locator("#projectName").is_visible()
             page.locator("aside > section[data-panel='project'] .panel-toggle").click()
@@ -900,6 +901,123 @@ def test_the_visible_frame_can_be_removed_replaced_and_bridged(tmp_path: Path):
             page.locator("#status").get_by_text("schatting van de beweging").wait_for()
             page.locator("#inputCount").get_by_text("4 frames in deze map").wait_for()
             assert page.evaluate("() => window.__framesnede.state().index") == 2
+            browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()
+
+
+def test_saved_faults_open_on_those_frames_and_imprints_stay(tmp_path: Path, monkeypatch):
+    import json
+    import urllib.request
+
+    from playwright.sync_api import sync_playwright
+
+    monkeypatch.setenv("FRAMESNEDE_PROJECTS", str(tmp_path / "projecten"))
+    source = tmp_path / "scans"
+    source.mkdir()
+    image, _ = make_scan()
+    Image.fromarray(image, mode="RGB").save(source / "a.png")
+    Image.fromarray(image, mode="RGB").save(source / "b.png")
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+
+    def post(path: str, payload: dict) -> dict:
+        request = urllib.request.Request(
+            base + path,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(request) as response:
+            return json.loads(response.read().decode("utf-8"))
+
+    try:
+        post("/api/open", {"path": str(source)})
+        with urllib.request.urlopen(base + "/api/frame?index=0&side=left&band=0.36") as response:
+            first = json.loads(response.read().decode("utf-8"))
+        perf = first["perforation"]
+        box = first["suggestion"]
+        post(
+            "/api/project",
+            {
+                "name": "rol",
+                "input_dir": str(source),
+                "output_dir": str(tmp_path / "uit"),
+                "side": "left",
+                "band": 0.36,
+                "sensitivity": 50,
+                "offsets": {
+                    "left": box["left"] - perf["anchor_x"],
+                    "right": box["right"] - perf["anchor_x"],
+                    "top": box["top"] - perf["anchor_y"],
+                    "bottom": box["bottom"] - perf["anchor_y"],
+                },
+                "reference_size": {"width": first["width"], "height": first["height"]},
+                "faults": ["b.png", "weg.png"],
+                "imprints": [
+                    {
+                        "text": "TITEL",
+                        "place": "top-left",
+                        "shift": 0,
+                        "start": 1,
+                        "end": 2,
+                        "transparency": 0,
+                        "color": "#00ff00",
+                        "size": 48,
+                    }
+                ],
+            },
+        )
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                executable_path="/usr/bin/google-chrome",
+                headless=True,
+                args=["--no-sandbox", "--disable-dev-shm-usage"],
+            )
+            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            page.goto(base)
+            page.wait_for_function("() => window.__framesnede")
+            page.wait_for_function(
+                "() => [...document.getElementById('projectList').options].some((option) => option.value === 'rol')"
+            )
+            page.locator("#projectList").select_option("rol")
+            page.locator("#loadProject").click()
+            page.wait_for_function(
+                "() => window.__framesnede.state().skippedOnly && window.__framesnede.state().index === 1"
+            )
+            assert page.locator("#skippedOnly").is_checked()
+            assert "b.png" in page.locator("#frameMeta").inner_text()
+            assert page.locator("#frameLabel").inner_text().startswith("Overgeslagen 1 / 1")
+            assert page.locator("#next").is_disabled()
+            title = page.locator("#overlay text", has_text="TITEL")
+            title.wait_for()
+            assert title.get_attribute("fill") == "#00ff00"
+            assert page.locator(".imprint-place").first.locator("option").count() == 9
+            assert page.locator(".imprint-text").first.input_value() == "TITEL"
+            page.set_viewport_size({"width": 390, "height": 800})
+            page.locator("#addImprint").scroll_into_view_if_needed()
+            narrow = page.locator("#addImprint").bounding_box()
+            assert narrow is not None and narrow["width"] > 40
+            page.set_viewport_size({"width": 1280, "height": 900})
+            before = float(title.get_attribute("y"))
+            page.get_by_role("button", name="Inprint 1 een pixel omlaag").click()
+            page.wait_for_function(
+                "(before) => Number(document.querySelector('#overlay text').getAttribute('y')) > before",
+                arg=before,
+            )
+            page.locator("#addImprint").click()
+            page.locator(".imprint-text").nth(1).fill("TWEE")
+            page.locator("#overlay text", has_text="TWEE").wait_for()
+            page.locator(".imprint-start").first.fill("1")
+            page.locator(".imprint-end").first.fill("1")
+            page.locator("#overlay text", has_text="TITEL").wait_for(state="detached")
+            assert page.locator("#overlay text", has_text="TWEE").count() == 1
+            page.locator(".imprint-transparency").nth(1).fill("100")
+            page.locator("#overlay text", has_text="TWEE").wait_for(state="detached")
             browser.close()
     finally:
         server.shutdown()
