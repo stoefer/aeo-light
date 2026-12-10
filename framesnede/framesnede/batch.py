@@ -56,6 +56,7 @@ class ScanResult:
     sensitivity: float
     band_fraction: float
     failures: list[FrameResult] = field(default_factory=list)
+    checked: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {
@@ -68,6 +69,7 @@ class ScanResult:
             "failures": [
                 {"name": item.name, "message": item.message} for item in self.failures
             ],
+            "checked": list(self.checked),
         }
 
 
@@ -284,6 +286,7 @@ def scan_folder(
     on_result: ResultFn | None = None,
     should_cancel: CancelFn | None = None,
     perf_pad: tuple[int, int, int, int] | dict | None = None,
+    only_names: set[str] | None = None,
 ) -> ScanResult:
     """Zelfde oordeel als de verwerking, zonder beelden weg te schrijven."""
 
@@ -299,16 +302,22 @@ def scan_folder(
         raise ValueError("Zet beide lijnen van de geluidstrack.")
 
     locked = offsets.normalized()
+    pending = frames
+    if only_names is not None:
+        pending = [path for path in frames if path.name in only_names]
+        if not pending:
+            raise ValueError("De foute frames staan niet meer in de bronmap.")
     geluid_dir = Path("geluid") if locked.has_soundtrack else None
     failures: list[FrameResult] = []
+    checked: list[str] = []
     succeeded = 0
     cancelled = False
-    for index, path in enumerate(frames, start=1):
+    for index, path in enumerate(pending, start=1):
         if should_cancel and should_cancel():
             cancelled = True
             break
         if on_progress:
-            on_progress(index, len(frames), path.name)
+            on_progress(index, len(pending), path.name)
         outcome = _process_one(
             path,
             path,
@@ -321,20 +330,22 @@ def scan_folder(
             save=False,
             perf_pad=perf_pad,
         )
+        checked.append(path.name)
         if outcome.ok:
             succeeded += 1
         else:
             failures.append(outcome)
         if on_result:
-            on_result(outcome, index, len(frames))
+            on_result(outcome, index, len(pending))
     return ScanResult(
-        total=len(frames),
+        total=len(pending),
         succeeded=succeeded,
         failed=len(failures),
         cancelled=cancelled,
         sensitivity=float(sensitivity),
         band_fraction=float(band_fraction),
         failures=failures,
+        checked=checked,
     )
 
 
