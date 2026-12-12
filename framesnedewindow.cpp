@@ -25,6 +25,8 @@
 
 #include <QAbstractItemView>
 #include <QCheckBox>
+#include <QColor>
+#include <QColorDialog>
 #include <QComboBox>
 #include <QDateTime>
 #include <QDir>
@@ -32,6 +34,7 @@
 #include <QEventLoop>
 #include <QFileDialog>
 #include <QFont>
+#include <QFrame>
 #include <QFontMetrics>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -51,6 +54,7 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QPushButton>
+#include <QSettings>
 #include <QSet>
 #include <QSignalBlocker>
 #include <QSlider>
@@ -178,6 +182,20 @@ void paintEta(QLabel *label)
 	label->setText(QObject::tr("Resterende tijd: -"));
 }
 
+QJsonObject blankImprint()
+{
+	QJsonObject item;
+	item.insert("text", QString());
+	item.insert("place", QString("bottom-center"));
+	item.insert("shift", 0);
+	item.insert("start", 1);
+	item.insert("end", 1000000);
+	item.insert("transparency", 0);
+	item.insert("color", QString("#ffffff"));
+	item.insert("size", 36);
+	return item;
+}
+
 QString formatDuration(qint64 milliseconds)
 {
 	qint64 seconds = qMax(qint64(1), milliseconds / 1000);
@@ -219,6 +237,17 @@ public:
 		DragMove,
 		DragMoveX,
 		DragMoveY
+	};
+
+	struct Stamp {
+		QString text;
+		QString place;
+		QString color;
+		int shift = 0;
+		int size = 36;
+		int transparency = 0;
+		int start = 1;
+		int end = 1000000;
 	};
 
 	std::function<void(int, int, int, int)> onOffsets;
@@ -270,6 +299,13 @@ public:
 		update();
 	}
 
+	void setStamps(const QList<Stamp> &next, int frameNumber)
+	{
+		stamps = next;
+		stampFrame = frameNumber < 1 ? 1 : frameNumber;
+		update();
+	}
+
 protected:
 	void paintEvent(QPaintEvent *)
 	{
@@ -291,8 +327,10 @@ protected:
 		{
 			painter.setPen(QPen(QColor("#f0c14a"), 2));
 			painter.setBrush(Qt::NoBrush);
-			painter.drawRect(fullToWidget(
-					anchorX + left, anchorY + top, anchorX + right, anchorY + bottom));
+			const QRectF crop = fullToWidget(
+					anchorX + left, anchorY + top, anchorX + right, anchorY + bottom);
+			painter.drawRect(crop);
+			paintStamps(painter, crop);
 		}
 	}
 
@@ -456,6 +494,50 @@ private:
 		return DragNone;
 	}
 
+	void paintStamps(QPainter &painter, const QRectF &crop)
+	{
+		if(stamps.isEmpty() || crop.width() < 4.0 || right - left < 8)
+			return;
+		painter.save();
+		painter.setClipRect(crop);
+		const double scale = crop.width() / double(right - left);
+		const int margin = qMax(2, qRound(12.0 * scale));
+		const QRectF area = crop.adjusted(margin, margin, -margin, -margin);
+		for(int i = 0; i < stamps.size(); ++i)
+		{
+			const Stamp &stamp = stamps.at(i);
+			const QString text = stamp.text.trimmed();
+			if(text.isEmpty() || stamp.transparency >= 100)
+				continue;
+			if(stampFrame < stamp.start || stampFrame > stamp.end)
+				continue;
+			QFont font = painter.font();
+			font.setPixelSize(qMax(8, qRound(stamp.size * scale)));
+			painter.setFont(font);
+			QColor color(stamp.color);
+			if(!color.isValid())
+				color = QColor("#ffffff");
+			color.setAlpha(qRound((100 - stamp.transparency) * 255.0 / 100.0));
+			painter.setPen(color);
+			Qt::Alignment align = Qt::AlignHCenter | Qt::AlignVCenter;
+			const QString place = stamp.place;
+			if(place.endsWith("left"))
+				align = Qt::AlignLeft;
+			else if(place.endsWith("right"))
+				align = Qt::AlignRight;
+			else
+				align = Qt::AlignHCenter;
+			if(place.startsWith("top"))
+				align |= Qt::AlignTop;
+			else if(place.startsWith("bottom"))
+				align |= Qt::AlignBottom;
+			else
+				align |= Qt::AlignVCenter;
+			painter.drawText(area.translated(0, stamp.shift * scale), align, text);
+		}
+		painter.restore();
+	}
+
 	void updateCursor(const QPoint &pos)
 	{
 		const DragKind kind = hit(pos);
@@ -491,6 +573,8 @@ private:
 	bool resizeEdges = false;
 	bool moveCrop = false;
 	DragKind drag = DragNone;
+	QList<Stamp> stamps;
+	int stampFrame = 1;
 };
 
 FrameSnedeWindow::FrameSnedeWindow(const QString &folder, QWidget *parent)
@@ -594,6 +678,72 @@ void FrameSnedeWindow::buildUi()
 	paintEta(scanEta);
 	paintEta(dupEta);
 	paintEta(statusEta);
+	formatNameEdit = new QLineEdit(this);
+	formatNameEdit->setPlaceholderText(tr("Naam van het formaat"));
+	formatList = new QListWidget(this);
+	formatList->setMaximumHeight(120);
+	saveFormatButton = new QPushButton(tr("Bewaar formaat"), this);
+	useFormatButton = new QPushButton(tr("Gebruik formaat"), this);
+	deleteFormatButton = new QPushButton(tr("Wis formaat"), this);
+	paintGold(saveFormatButton);
+	paintOpen(useFormatButton);
+	paintDanger(deleteFormatButton);
+	rangeFromSpin = new QSpinBox(this);
+	rangeToSpin = new QSpinBox(this);
+	sourceRangeFrom = new QSpinBox(this);
+	sourceRangeTo = new QSpinBox(this);
+	for(QSpinBox *spin : {rangeFromSpin, rangeToSpin, sourceRangeFrom, sourceRangeTo})
+	{
+		spin->setRange(1, 1);
+		spin->setValue(1);
+	}
+	rangeButton = new QPushButton(tr("Her-scan dit bereik"), this);
+	sourceRescanButton = new QPushButton(tr("Her-scan de hele map"), this);
+	sourceRangeButton = new QPushButton(tr("Her-scan dit bereik"), this);
+	paintGold(rangeButton);
+	paintGold(sourceRescanButton);
+	paintGold(sourceRangeButton);
+	tweenSpanSpin = new QSpinBox(this);
+	tweenCountSpin = new QSpinBox(this);
+	tweenSpanSpin->setRange(1, 4);
+	tweenCountSpin->setRange(1, 4);
+	tweenSpanSpin->setValue(1);
+	tweenCountSpin->setValue(1);
+	tweenButton = new QPushButton(tr("Maak tussenframes"), this);
+	paintGold(tweenButton);
+	imprintList = new QListWidget(this);
+	imprintList->setMaximumHeight(88);
+	imprintText = new QLineEdit(this);
+	imprintText->setMaxLength(80);
+	imprintText->setPlaceholderText(tr("Tekst op de uitsnede"));
+	imprintPlace = new QComboBox(this);
+	imprintPlace->addItem(tr("Linksboven"), QString("top-left"));
+	imprintPlace->addItem(tr("Midden boven"), QString("top-center"));
+	imprintPlace->addItem(tr("Rechtsboven"), QString("top-right"));
+	imprintPlace->addItem(tr("Links"), QString("middle-left"));
+	imprintPlace->addItem(tr("Midden"), QString("middle-center"));
+	imprintPlace->addItem(tr("Rechts"), QString("middle-right"));
+	imprintPlace->addItem(tr("Linksonder"), QString("bottom-left"));
+	imprintPlace->addItem(tr("Midden onder"), QString("bottom-center"));
+	imprintPlace->addItem(tr("Rechtsonder"), QString("bottom-right"));
+	imprintColorButton = new QPushButton(tr("#ffffff"), this);
+	imprintTransparency = new QSpinBox(this);
+	imprintTransparency->setRange(0, 100);
+	imprintSize = new QSpinBox(this);
+	imprintSize->setRange(8, 400);
+	imprintSize->setValue(36);
+	imprintShift = new QSpinBox(this);
+	imprintShift->setRange(-4000, 4000);
+	imprintStart = new QSpinBox(this);
+	imprintEnd = new QSpinBox(this);
+	imprintStart->setRange(1, 1000000);
+	imprintEnd->setRange(1, 1000000);
+	imprintStart->setValue(1);
+	imprintEnd->setValue(1000000);
+	addImprintButton = new QPushButton(tr("Tekst toevoegen"), this);
+	removeImprintButton = new QPushButton(tr("Weg"), this);
+	paintGold(addImprintButton);
+	paintDanger(removeImprintButton);
 
 	sideBox = new QComboBox(this);
 	sideBox->addItem(tr("Automatisch"), QString("auto"));
@@ -620,7 +770,13 @@ void FrameSnedeWindow::buildUi()
 	spinRight->setRange(-20000, 20000);
 	spinTop->setRange(-20000, 20000);
 	spinBottom->setRange(-20000, 20000);
-	lockBox = new QCheckBox(tr("Zet de maat vast"), this);
+	lockBox = new QCheckBox(tr("Fixeer afmetingen"), this);
+	lockBox->setStyleSheet(
+			"QCheckBox { color: #ffe7a3; font-size: 14px; font-weight: 600; padding: 8px 4px; spacing: 8px; }");
+	{
+		const QFontMetrics metrics(lockBox->font());
+		lockBox->setMinimumWidth(metrics.boundingRect(lockBox->text()).width() + 48);
+	}
 	cropSize = new QLabel(tr("Nog geen kader"), this);
 	lineHint = new QLabel(this);
 	lineHint->setWordWrap(true);
@@ -673,6 +829,19 @@ void FrameSnedeWindow::buildUi()
 	sourceLayout->addWidget(processButton);
 	sourceLayout->addWidget(processEta);
 	sourceLayout->addWidget(processSummary);
+	QLabel *rescanHint = new QLabel(
+			tr("Her-scan meet de map opnieuw. De hele map, of alleen de frames van tot en met."),
+			this);
+	rescanHint->setWordWrap(true);
+	sourceLayout->addWidget(rescanHint);
+	sourceLayout->addWidget(sourceRescanButton);
+	QHBoxLayout *sourceRangeRow = new QHBoxLayout();
+	sourceRangeRow->addWidget(new QLabel(tr("Van"), this));
+	sourceRangeRow->addWidget(sourceRangeFrom);
+	sourceRangeRow->addWidget(new QLabel(tr("tot"), this));
+	sourceRangeRow->addWidget(sourceRangeTo);
+	sourceRangeRow->addWidget(sourceRangeButton, 1);
+	sourceLayout->addLayout(sourceRangeRow);
 	QLabel *dupHint = new QLabel(
 			tr("Zoek identieke frames vergelijkt opeenvolgende opnames. De afwijkende opname gaat naar de map dubbel in de bronmap. De andere blijft staan."),
 			this);
@@ -703,15 +872,37 @@ void FrameSnedeWindow::buildUi()
 	perfForm->addRow(perfLabel);
 
 	QWidget *lineTab = new QWidget(this);
-	QFormLayout *lineForm = new QFormLayout(lineTab);
+	QVBoxLayout *lineLayout = new QVBoxLayout(lineTab);
+	QFrame *lockFrame = new QFrame(this);
+	lockFrame->setObjectName("lockFrame");
+	lockFrame->setStyleSheet(
+			"QFrame#lockFrame { border: 2px solid #f0c14a; background: #3a3218; }");
+	QVBoxLayout *lockLayout = new QVBoxLayout(lockFrame);
+	lockLayout->setContentsMargins(8, 4, 8, 4);
+	lockLayout->addWidget(lockBox);
+	lineLayout->addWidget(lockFrame);
+	QFormLayout *lineForm = new QFormLayout();
 	lineForm->addRow(tr("Links"), spinLeft);
 	lineForm->addRow(tr("Rechts"), spinRight);
 	lineForm->addRow(tr("Boven"), spinTop);
 	lineForm->addRow(tr("Onder"), spinBottom);
-	lineForm->addRow(cropSize);
-	lineForm->addRow(lockBox);
-	lineForm->addRow(lineHint);
-	lineForm->addRow(resetButton);
+	lineLayout->addLayout(lineForm);
+	lineLayout->addWidget(cropSize);
+	lineLayout->addWidget(lineHint);
+	lineLayout->addWidget(resetButton);
+	QLabel *formatHint = new QLabel(
+			tr("Bewaar de afmetingen en de perforatie als een formaat. Kies het later in de lijst om het opnieuw te gebruiken."),
+			this);
+	formatHint->setWordWrap(true);
+	lineLayout->addWidget(formatHint);
+	lineLayout->addWidget(formatNameEdit);
+	lineLayout->addWidget(saveFormatButton);
+	lineLayout->addWidget(formatList);
+	QHBoxLayout *formatButtons = new QHBoxLayout();
+	formatButtons->addWidget(useFormatButton);
+	formatButtons->addWidget(deleteFormatButton);
+	lineLayout->addLayout(formatButtons);
+	lineLayout->addStretch(1);
 
 	QWidget *faultTab = new QWidget(this);
 	QVBoxLayout *faultLayout = new QVBoxLayout(faultTab);
@@ -719,6 +910,13 @@ void FrameSnedeWindow::buildUi()
 	faultLayout->addWidget(scanButton);
 	faultLayout->addWidget(rescanButton);
 	faultLayout->addWidget(folderButton);
+	QHBoxLayout *rangeRow = new QHBoxLayout();
+	rangeRow->addWidget(new QLabel(tr("Van"), this));
+	rangeRow->addWidget(rangeFromSpin);
+	rangeRow->addWidget(new QLabel(tr("tot"), this));
+	rangeRow->addWidget(rangeToSpin);
+	rangeRow->addWidget(rangeButton, 1);
+	faultLayout->addLayout(rangeRow);
 	faultLayout->addWidget(restoreButton);
 	faultLayout->addWidget(scanEta);
 	faultLayout->addWidget(scanSummary);
@@ -739,6 +937,30 @@ void FrameSnedeWindow::buildUi()
 	tabs->addTab(sourceTab, tr("Bronmap"));
 	tabs->addTab(perfTab, tr("Perforatie"));
 	tabs->addTab(lineTab, tr("Lijnen"));
+	QWidget *imprintTab = new QWidget(this);
+	QVBoxLayout *imprintLayout = new QVBoxLayout(imprintTab);
+	QLabel *imprintHint = new QLabel(
+			tr("Tot negen teksten op de uitsnede. Omhoog is een negatieve verschuiving, omlaag een positieve. Van en tot zijn framenummers. Transparantie 0 is dekkend, 100 is onzichtbaar."),
+			this);
+	imprintHint->setWordWrap(true);
+	imprintLayout->addWidget(imprintHint);
+	imprintLayout->addWidget(imprintList);
+	QHBoxLayout *imprintAddRow = new QHBoxLayout();
+	imprintAddRow->addWidget(addImprintButton);
+	imprintAddRow->addWidget(removeImprintButton);
+	imprintLayout->addLayout(imprintAddRow);
+	imprintLayout->addWidget(imprintText);
+	QFormLayout *imprintForm = new QFormLayout();
+	imprintForm->addRow(tr("Plaats"), imprintPlace);
+	imprintForm->addRow(tr("Kleur"), imprintColorButton);
+	imprintForm->addRow(tr("Transparantie"), imprintTransparency);
+	imprintForm->addRow(tr("Grootte"), imprintSize);
+	imprintForm->addRow(tr("Omlaag"), imprintShift);
+	imprintForm->addRow(tr("Van frame"), imprintStart);
+	imprintForm->addRow(tr("Tot frame"), imprintEnd);
+	imprintLayout->addLayout(imprintForm);
+	imprintLayout->addStretch(1);
+	tabs->addTab(imprintTab, tr("Inprint"));
 	tabs->addTab(faultTab, tr("Foute frames"));
 	tabs->setCurrentIndex(1);
 	keepTabTextWhole(tabs);
@@ -752,6 +974,13 @@ void FrameSnedeWindow::buildUi()
 	QVBoxLayout *transportCol = new QVBoxLayout();
 	transportCol->addLayout(transport);
 	transportCol->addWidget(skippedBox);
+	QHBoxLayout *tweenRow = new QHBoxLayout();
+	tweenRow->addWidget(new QLabel(tr("Bereik"), this));
+	tweenRow->addWidget(tweenSpanSpin);
+	tweenRow->addWidget(new QLabel(tr("Tussen"), this));
+	tweenRow->addWidget(tweenCountSpin);
+	tweenRow->addWidget(tweenButton, 1);
+	transportCol->addLayout(tweenRow);
 
 	QWidget *left = new QWidget(this);
 	QVBoxLayout *leftLayout = new QVBoxLayout(left);
@@ -796,12 +1025,74 @@ void FrameSnedeWindow::buildUi()
 	connect(closeProjectButton, &QPushButton::clicked, this, [this]() { closeLinkedProject(); });
 	connect(findDupButton, &QPushButton::clicked, this, [this]() { armDuplicates(); });
 	connect(extractDupButton, &QPushButton::clicked, this, [this]() { armExtract(); });
+	connect(saveFormatButton, &QPushButton::clicked, this, [this]() { saveFormat(); });
+	connect(useFormatButton, &QPushButton::clicked, this, [this]() { useFormat(); });
+	connect(deleteFormatButton, &QPushButton::clicked, this, [this]() { deleteFormat(); });
+	connect(formatList, &QListWidget::currentTextChanged, this, [this](const QString &name) {
+		if(!name.isEmpty())
+			formatNameEdit->setText(name);
+	});
+	connect(formatList, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *) { useFormat(); });
+	connect(rangeButton, &QPushButton::clicked, this, [this]() {
+		armRange(rangeFromSpin->value(), rangeToSpin->value());
+	});
+	connect(sourceRescanButton, &QPushButton::clicked, this, [this]() { arm(ConfirmFolder); });
+	connect(sourceRangeButton, &QPushButton::clicked, this, [this]() {
+		armRange(sourceRangeFrom->value(), sourceRangeTo->value());
+	});
+	connect(tweenButton, &QPushButton::clicked, this, [this]() { armTween(); });
+	connect(addImprintButton, &QPushButton::clicked, this, [this]() {
+		if(imprints.size() >= 9)
+			return;
+		imprints.append(blankImprint());
+		refreshImprintList();
+		imprintList->setCurrentRow(imprints.size() - 1);
+	});
+	connect(removeImprintButton, &QPushButton::clicked, this, [this]() {
+		if(imprintRow < 0 || imprintRow >= imprints.size())
+			return;
+		imprints.removeAt(imprintRow);
+		const int next = qMin(imprintRow, imprints.size() - 1);
+		refreshImprintList();
+		if(next >= 0)
+			imprintList->setCurrentRow(next);
+		else
+		{
+			imprintRow = -1;
+			pushStamps();
+		}
+	});
+	connect(imprintList, &QListWidget::currentRowChanged, this, [this](int row) { loadImprintRow(row); });
+	connect(imprintText, &QLineEdit::textEdited, this, [this](const QString &) { writeImprintRow(); });
+	connect(imprintPlace, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
+			this, [this](int) { writeImprintRow(); });
+	connect(imprintColorButton, &QPushButton::clicked, this, [this]() {
+		const QColor picked = QColorDialog::getColor(QColor(imprintColorButton->text()), this, tr("Kleur van de inprint"));
+		if(!picked.isValid())
+			return;
+		imprintColorButton->setText(picked.name());
+		imprintColorButton->setStyleSheet(QString("QPushButton { background: %1; color: #111111; }").arg(picked.name()));
+		writeImprintRow();
+	});
+	connect(imprintTransparency, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
+			this, [this](int) { writeImprintRow(); });
+	connect(imprintSize, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
+			this, [this](int) { writeImprintRow(); });
+	connect(imprintShift, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
+			this, [this](int) { writeImprintRow(); });
+	connect(imprintStart, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
+			this, [this](int) { writeImprintRow(); });
+	connect(imprintEnd, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
+			this, [this](int) { writeImprintRow(); });
 	{
 		QList<QPushButton *> pressButtons;
 		pressButtons << saveProjectButton << openProjectButton << closeProjectButton
 				<< scanButton << rescanButton << folderButton << restoreButton
 				<< wipeButton << moveButton << prevButton << nextButton << gotoButton
-				<< findDupButton << extractDupButton;
+				<< findDupButton << extractDupButton
+				<< saveFormatButton << useFormatButton << deleteFormatButton
+				<< rangeButton << sourceRescanButton << sourceRangeButton
+				<< tweenButton << addImprintButton << removeImprintButton;
 		for(int i = 0; i < pressButtons.size(); ++i)
 		{
 			QPushButton *button = pressButtons.at(i);
@@ -852,6 +1143,8 @@ void FrameSnedeWindow::buildUi()
 		if(item)
 			loadFrame(item->data(Qt::UserRole).toInt());
 	});
+	imprintColorButton->setStyleSheet("QPushButton { background: #ffffff; color: #111111; }");
+	refreshFormats();
 	paintButtons();
 	syncView();
 }
@@ -1075,10 +1368,15 @@ void FrameSnedeWindow::paintButtons()
 	scanButton->setEnabled(canRun);
 	rescanButton->setVisible(count > 0);
 	rescanButton->setEnabled(canRun && count > 0);
-	const bool showFolder = engineReady && !inputDir.isEmpty() && haveOffsets && anchorModeHole
-			&& (count > 0 || !kept.isEmpty() || haveScanned);
-	folderButton->setVisible(showFolder);
+	folderButton->setVisible(true);
 	folderButton->setEnabled(canRun);
+	sourceRescanButton->setEnabled(canRun);
+	rangeButton->setEnabled(canRun && !frames.isEmpty());
+	sourceRangeButton->setEnabled(canRun && !frames.isEmpty());
+	rangeFromSpin->setEnabled(!jobActive && !frames.isEmpty());
+	rangeToSpin->setEnabled(!jobActive && !frames.isEmpty());
+	sourceRangeFrom->setEnabled(!jobActive && !frames.isEmpty());
+	sourceRangeTo->setEnabled(!jobActive && !frames.isEmpty());
 	restoreButton->setVisible(previous);
 	restoreButton->setEnabled(!jobActive && previous);
 	processButton->setEnabled(canRun && !outputDir.trimmed().isEmpty());
@@ -1131,9 +1429,50 @@ void FrameSnedeWindow::paintButtons()
 	else
 		rescanButton->setText(tr("Ja, her-scan"));
 	if(confirmKind != ConfirmFolder)
+	{
 		folderButton->setText(tr("Her-scan de hele map"));
+		sourceRescanButton->setText(tr("Her-scan de hele map"));
+	}
 	else
+	{
 		folderButton->setText(tr("Ja, hele map"));
+		sourceRescanButton->setText(tr("Ja, hele map"));
+	}
+	if(confirmKind != ConfirmRange)
+	{
+		rangeButton->setText(tr("Her-scan dit bereik"));
+		sourceRangeButton->setText(tr("Her-scan dit bereik"));
+	}
+	else
+	{
+		rangeButton->setText(tr("Ja, dit bereik"));
+		sourceRangeButton->setText(tr("Ja, dit bereik"));
+	}
+	if(confirmKind != ConfirmTween)
+		tweenButton->setText(tr("Maak tussenframes"));
+	else
+		tweenButton->setText(tr("Ja, maak ze"));
+	if(confirmKind != ConfirmDeleteFormat)
+		deleteFormatButton->setText(tr("Wis formaat"));
+	else
+		deleteFormatButton->setText(tr("Ja, wis"));
+	saveFormatButton->setEnabled(haveOffsets && !jobActive);
+	useFormatButton->setEnabled(!jobActive && formatList->currentItem() != 0);
+	deleteFormatButton->setEnabled(!jobActive && formatList->currentItem() != 0);
+	tweenButton->setEnabled(engineReady && frames.size() >= 2 && !jobActive);
+	tweenSpanSpin->setEnabled(tweenButton->isEnabled());
+	tweenCountSpin->setEnabled(tweenButton->isEnabled());
+	addImprintButton->setEnabled(!jobActive && imprints.size() < 9);
+	removeImprintButton->setEnabled(!jobActive && imprintRow >= 0);
+	const bool editImprint = !jobActive && imprintRow >= 0;
+	imprintText->setEnabled(editImprint);
+	imprintPlace->setEnabled(editImprint);
+	imprintColorButton->setEnabled(editImprint);
+	imprintTransparency->setEnabled(editImprint);
+	imprintSize->setEnabled(editImprint);
+	imprintShift->setEnabled(editImprint);
+	imprintStart->setEnabled(editImprint);
+	imprintEnd->setEnabled(editImprint);
 	if(confirmKind != ConfirmDuplicates)
 		findDupButton->setText(tr("Zoek identieke frames"));
 	else
@@ -1150,7 +1489,7 @@ void FrameSnedeWindow::paintButtons()
 			: tr("Zet %1 vorige foute frames terug").arg(keptCount));
 	if(hold)
 	{
-		lineHint->setText(tr("Alleen door foute frames houdt de lijnen vast. Zet de maat vast om het kader te verplaatsen."));
+		lineHint->setText(tr("Alleen door foute frames houdt de lijnen vast. Fixeer afmetingen om het kader te verplaatsen."));
 	}
 	else if(cropLocked)
 	{
@@ -1192,6 +1531,7 @@ void FrameSnedeWindow::syncView()
 				.arg(offRight - offLeft)
 				.arg(offBottom - offTop));
 	}
+	pushStamps();
 }
 
 bool FrameSnedeWindow::applyOffsets(int left, int right, int top, int bottom, bool fromUser)
@@ -1383,6 +1723,15 @@ void FrameSnedeWindow::updateTransport()
 		gotoSpin->setRange(1, qMax(1, frames.size()));
 		gotoSpin->setValue(frames.isEmpty() ? 1 : index + 1);
 	}
+	const int last = qMax(1, frames.size());
+	for(QSpinBox *spin : {rangeFromSpin, rangeToSpin, sourceRangeFrom, sourceRangeTo})
+	{
+		QSignalBlocker block(spin);
+		spin->setRange(1, last);
+		if(spin->value() > last)
+			spin->setValue(last);
+	}
+	pushStamps();
 }
 
 void FrameSnedeWindow::setBrowseChecked(bool on)
@@ -1545,6 +1894,15 @@ QJsonObject FrameSnedeWindow::jobBody(bool subset) const
 		}
 		body.insert("only", only);
 	}
+	QJsonArray texts;
+	for(int i = 0; i < imprints.size(); ++i)
+	{
+		QJsonObject item = imprints.at(i).toObject();
+		if(item.value("text").toString().trimmed().isEmpty())
+			continue;
+		texts.append(item);
+	}
+	body.insert("imprints", texts);
 	return body;
 }
 
@@ -1574,6 +1932,9 @@ void FrameSnedeWindow::arm(ConfirmKind kind)
 			setStatus(tr("De scan kan even duren. Klik nogmaals om de foute frames te zoeken."), false);
 		else if(kind == ConfirmRescan)
 			setStatus(tr("Alleen de foute frames worden opnieuw gemeten. De lijst van voor de scan blijft bewaard. Klik nogmaals om te starten."), false);
+		else if(kind == ConfirmRange)
+			setStatus(tr("Frames %1 tot %2 worden opnieuw gemeten. Foute frames buiten dit bereik blijven staan. Klik nogmaals om te starten.")
+					.arg(pendingRangeFrom).arg(pendingRangeTo), false);
 		else
 			setStatus(tr("De hele map wordt opnieuw gemeten. De foute frames van voor de scan blijven bewaard. Klik nogmaals om te starten."), false);
 		return;
@@ -1585,11 +1946,37 @@ void FrameSnedeWindow::arm(ConfirmKind kind)
 		startScanJob(false, false);
 	else if(kind == ConfirmRescan)
 		startScanJob(true, false);
+	else if(kind == ConfirmRange)
+	{
+		QStringList names;
+		const int first = qBound(1, qMin(pendingRangeFrom, pendingRangeTo), frames.size());
+		const int last = qBound(1, qMax(pendingRangeFrom, pendingRangeTo), frames.size());
+		for(int i = first - 1; i < last && i < frames.size(); ++i)
+			names << frames.at(i);
+		startScanJob(false, false, names);
+	}
 	else
 		startScanJob(false, true);
 }
 
-void FrameSnedeWindow::startScanJob(bool subset, bool fullFolder)
+void FrameSnedeWindow::armRange(int from, int to)
+{
+	if(!readyForJob() || jobSide().isEmpty())
+	{
+		setStatus(tr("Er is nog geen perforatie gevonden om de lijnen aan vast te zetten."), true);
+		return;
+	}
+	if(frames.isEmpty())
+	{
+		setStatus(tr("Open eerst een bronmap."), true);
+		return;
+	}
+	pendingRangeFrom = qBound(1, qMin(from, to), frames.size());
+	pendingRangeTo = qBound(1, qMax(from, to), frames.size());
+	arm(ConfirmRange);
+}
+
+void FrameSnedeWindow::startScanJob(bool subset, bool fullFolder, const QStringList &onlyNames)
 {
 	const QString side = jobSide();
 	if(!readyForJob() || side.isEmpty())
@@ -1602,23 +1989,44 @@ void FrameSnedeWindow::startScanJob(bool subset, bool fullFolder)
 		setStatus(tr("Er zijn geen foute frames om opnieuw te scannen."), true);
 		return;
 	}
+	if(!onlyNames.isEmpty() && frames.isEmpty())
+	{
+		setStatus(tr("Open eerst een bronmap."), true);
+		return;
+	}
 	rememberFaults();
-	fullRescan = fullFolder;
+	const bool ranged = !onlyNames.isEmpty();
+	partialRange = ranged;
+	fullRescan = fullFolder && !ranged;
 	jobKind = QString("scan");
 	scanEta->setText(tr("Resterende tijd: berekenen..."));
 	statusEta->setText(scanEta->text());
-	scanSummary->setText(subset
-			? tr("Foute frames opnieuw meten...")
-			: (fullFolder ? tr("Hele map opnieuw meten...") : tr("Map scannen...")));
+	if(ranged)
+		scanSummary->setText(tr("Deel van de map opnieuw meten, frames %1 tot %2...")
+				.arg(pendingRangeFrom).arg(pendingRangeTo));
+	else if(subset)
+		scanSummary->setText(tr("Foute frames opnieuw meten..."));
+	else if(fullFolder)
+		scanSummary->setText(tr("Hele map opnieuw meten..."));
+	else
+		scanSummary->setText(tr("Map scannen..."));
 	setStatus(scanSummary->text(), false);
-	const QByteArray body = QJsonDocument(jobBody(subset)).toJson(QJsonDocument::Compact);
-	send("POST", "/api/scan", body,
+	QJsonObject body = jobBody(subset && !ranged);
+	if(ranged)
+	{
+		QJsonArray only;
+		for(int i = 0; i < onlyNames.size(); ++i)
+			only.append(onlyNames.at(i));
+		body.insert("only", only);
+	}
+	send("POST", "/api/scan", QJsonDocument(body).toJson(QJsonDocument::Compact),
 			[this](const QJsonObject &) {
 		haveScanned = true;
 		beginJob();
 	},
 			[this](const QString &message) {
 		fullRescan = false;
+		partialRange = false;
 		scanSummary->setText(message);
 		setStatus(message, true);
 	});
@@ -1776,6 +2184,7 @@ void FrameSnedeWindow::finishScan(const QJsonObject &job)
 	if(!error.isEmpty())
 	{
 		fullRescan = false;
+		partialRange = false;
 		scanSummary->setText(error);
 		setStatus(error, true);
 		return;
@@ -1813,7 +2222,19 @@ void FrameSnedeWindow::finishScan(const QJsonObject &job)
 	}
 
 	QHash<QString, QString> next;
-	if(rescan)
+	if(partialRange)
+	{
+		next = faults;
+		QSet<QString>::const_iterator checkedIt = checked.constBegin();
+		for(; checkedIt != checked.constEnd(); ++checkedIt)
+		{
+			if(fresh.contains(*checkedIt))
+				next.insert(*checkedIt, fresh.value(*checkedIt));
+			else
+				next.remove(*checkedIt);
+		}
+	}
+	else if(rescan)
 	{
 		for(int i = 0; i < frames.size(); ++i)
 		{
@@ -1844,7 +2265,19 @@ void FrameSnedeWindow::finishScan(const QJsonObject &job)
 
 	const QString stopped = job.value("cancelled").toBool() ? tr("Gestopt. ") : QString();
 	QString summary;
-	if(rescan)
+	if(partialRange)
+	{
+		summary = tr("%1Her-scan van frames %2 tot %3, gevoeligheid %4, zoekzone %5%%: %6 van %7 fout.")
+				.arg(stopped)
+				.arg(pendingRangeFrom)
+				.arg(pendingRangeTo)
+				.arg(sensitivityUsed)
+				.arg(zone)
+				.arg(job.value("failed").toInt())
+				.arg(job.value("total").toInt());
+		partialRange = false;
+	}
+	else if(rescan)
 	{
 		const int recovered = job.value("succeeded").toInt();
 		summary = tr("%1Her-scan, gevoeligheid %2, zoekzone %3%%: %4 van %5 nog fout.")
@@ -1881,6 +2314,7 @@ void FrameSnedeWindow::finishScan(const QJsonObject &job)
 				.arg(job.value("total").toInt());
 	}
 	fullRescan = false;
+	partialRange = false;
 	int keptLeft = 0;
 	QHash<QString, QString>::const_iterator it = kept.constBegin();
 	for(; it != kept.constEnd(); ++it)
@@ -2176,6 +2610,290 @@ void FrameSnedeWindow::extractDuplicates()
 			[this](const QString &message) { setStatus(message, true); });
 }
 
+void FrameSnedeWindow::armTween()
+{
+	if(!engineReady || jobActive || frames.size() < 2)
+	{
+		setStatus(tr("Er zijn minstens twee frames nodig."), true);
+		return;
+	}
+	const int span = tweenSpanSpin->value();
+	const int count = tweenCountSpin->value();
+	if(index + span >= frames.size())
+	{
+		setStatus(tr("Het bereik loopt voorbij het laatste frame."), true);
+		return;
+	}
+	if(confirmKind != ConfirmTween)
+	{
+		confirmKind = ConfirmTween;
+		armTimer->start(5000);
+		paintButtons();
+		setStatus(tr("Er komen %1 geschatte beelden over %2 frame(s). Een bereik groter dan 1 verhuist de frames ertussen naar de map verwijderd. Klik nogmaals om ze te maken.")
+				.arg(count).arg(span), false);
+		return;
+	}
+	confirmKind = ConfirmNone;
+	armTimer->stop();
+	paintButtons();
+	startTween();
+}
+
+void FrameSnedeWindow::startTween()
+{
+	if(!engineReady || jobActive || frames.size() < 2)
+		return;
+	const int span = tweenSpanSpin->value();
+	const int count = tweenCountSpin->value();
+	if(span < 1 || span > 4 || count < 1 || count > 4 || index + span >= frames.size())
+	{
+		setStatus(tr("Het bereik loopt voorbij het laatste frame."), true);
+		return;
+	}
+	QJsonObject body;
+	body.insert("index", index);
+	body.insert("span", span);
+	body.insert("count", count);
+	setStatus(count == 1 ? tr("Tussenframe maken...") : tr("Tussenframes maken..."), false);
+	send("POST", "/api/frame/tween", QJsonDocument(body).toJson(QJsonDocument::Compact),
+			[this](const QJsonObject &result) { applyMoved(result); },
+			[this](const QString &message) { setStatus(message, true); });
+}
+
+void FrameSnedeWindow::refreshFormats()
+{
+	QSettings settings;
+	settings.beginGroup("framesnede-formats");
+	const QString current = formatList->currentItem() ? formatList->currentItem()->text() : formatNameEdit->text().trimmed();
+	formatList->clear();
+	const QStringList names = settings.childKeys();
+	for(int i = 0; i < names.size(); ++i)
+		formatList->addItem(names.at(i));
+	formatList->sortItems();
+	const QList<QListWidgetItem *> found = formatList->findItems(current, Qt::MatchExactly);
+	if(!found.isEmpty())
+		formatList->setCurrentItem(found.first());
+	paintButtons();
+}
+
+void FrameSnedeWindow::saveFormat()
+{
+	if(!haveOffsets)
+	{
+		setStatus(tr("Zet eerst de lijnen. Daarna kun je het formaat bewaren."), true);
+		return;
+	}
+	const QString name = formatNameEdit->text().trimmed();
+	if(name.isEmpty())
+	{
+		setStatus(tr("Geef het formaat een naam."), true);
+		return;
+	}
+	QSettings settings;
+	settings.beginGroup("framesnede-formats");
+	QJsonObject stored;
+	stored.insert("left", offLeft);
+	stored.insert("right", offRight);
+	stored.insert("top", offTop);
+	stored.insert("bottom", offBottom);
+	const QString side = jobSide();
+	stored.insert("side", side.isEmpty() ? sideBox->currentData().toString() : side);
+	stored.insert("sensitivity", sensitivity);
+	stored.insert("band", band);
+	settings.setValue(name, QString::fromUtf8(QJsonDocument(stored).toJson(QJsonDocument::Compact)));
+	settings.endGroup();
+	refreshFormats();
+	setStatus(tr("Formaat %1 bewaard. Afmetingen en perforatie zitten erin.").arg(name), false);
+}
+
+void FrameSnedeWindow::useFormat()
+{
+	QListWidgetItem *item = formatList->currentItem();
+	if(!item || jobActive)
+	{
+		setStatus(tr("Kies een formaat in de lijst."), true);
+		return;
+	}
+	const QString name = item->text();
+	QSettings settings;
+	settings.beginGroup("framesnede-formats");
+	const QByteArray raw = settings.value(name).toString().toUtf8();
+	const QJsonObject stored = QJsonDocument::fromJson(raw).object();
+	if(stored.isEmpty())
+	{
+		setStatus(tr("Dit formaat kan niet gelezen worden."), true);
+		return;
+	}
+	const int left = stored.value("left").toInt();
+	const int right = stored.value("right").toInt();
+	const int top = stored.value("top").toInt();
+	const int bottom = stored.value("bottom").toInt();
+	if(right - left < 8 || bottom - top < 8)
+	{
+		setStatus(tr("Dit formaat heeft geen bruikbare afmetingen."), true);
+		return;
+	}
+	const QString side = stored.value("side").toString();
+	const int sideIndex = sideBox->findData(side);
+	if(sideIndex >= 0)
+	{
+		QSignalBlocker block(sideBox);
+		sideBox->setCurrentIndex(sideIndex);
+	}
+	sensitivity = qBound(0, stored.value("sensitivity").toInt(sensitivity), 100);
+	band = stored.value("band").toDouble(band);
+	if(band < 0.08)
+		band = 0.08;
+	if(band > 0.50)
+		band = 0.50;
+	{
+		QSignalBlocker block(sensitivitySlider);
+		sensitivitySlider->setValue(sensitivity);
+	}
+	sensitivityLabel->setText(QString::number(sensitivity));
+	{
+		QSignalBlocker block(bandSlider);
+		bandSlider->setValue(qRound(band * 100.0));
+	}
+	bandLabel->setText(QString::number(qRound(band * 100.0)) + "%");
+	anchorModeHole = true;
+	fallback = false;
+	cropLocked = true;
+	{
+		QSignalBlocker block(lockBox);
+		lockBox->setChecked(true);
+	}
+	applyOffsets(left, right, top, bottom, true);
+	formatNameEdit->setText(name);
+	setStatus(tr("Formaat %1 staat aan. De maat blijft gelijk.").arg(name), false);
+	if(!frames.isEmpty())
+		loadFrame(index);
+}
+
+void FrameSnedeWindow::deleteFormat()
+{
+	QListWidgetItem *item = formatList->currentItem();
+	if(!item || jobActive)
+	{
+		setStatus(tr("Kies een formaat in de lijst."), true);
+		return;
+	}
+	const QString name = item->text();
+	if(confirmKind != ConfirmDeleteFormat || pendingFormatName != name)
+	{
+		pendingFormatName = name;
+		confirmKind = ConfirmDeleteFormat;
+		armTimer->start(5000);
+		paintButtons();
+		setStatus(tr("Formaat %1 wordt gewist. Klik nogmaals om te bevestigen.").arg(name), false);
+		return;
+	}
+	confirmKind = ConfirmNone;
+	const QString doomed = pendingFormatName;
+	pendingFormatName.clear();
+	armTimer->stop();
+	QSettings settings;
+	settings.beginGroup("framesnede-formats");
+	settings.remove(doomed);
+	settings.endGroup();
+	if(formatNameEdit->text().trimmed() == name)
+		formatNameEdit->clear();
+	refreshFormats();
+	setStatus(tr("Formaat %1 is gewist.").arg(name), false);
+}
+
+void FrameSnedeWindow::refreshImprintList()
+{
+	const int keep = imprintRow;
+	QSignalBlocker block(imprintList);
+	imprintList->clear();
+	for(int i = 0; i < imprints.size(); ++i)
+	{
+		const QString text = imprints.at(i).toObject().value("text").toString().trimmed();
+		imprintList->addItem(text.isEmpty()
+				? tr("%1. (leeg)").arg(i + 1)
+				: tr("%1. %2").arg(i + 1).arg(text));
+	}
+	if(keep >= 0 && keep < imprints.size())
+	{
+		imprintList->setCurrentRow(keep);
+		imprintRow = keep;
+	}
+	else if(imprints.isEmpty())
+	{
+		imprintRow = -1;
+		imprintGuard = true;
+		imprintText->clear();
+		imprintGuard = false;
+	}
+	paintButtons();
+	pushStamps();
+}
+
+void FrameSnedeWindow::loadImprintRow(int row)
+{
+	imprintRow = row;
+	imprintGuard = true;
+	if(row < 0 || row >= imprints.size())
+	{
+		imprintText->clear();
+		imprintGuard = false;
+		paintButtons();
+		return;
+	}
+	const QJsonObject item = imprints.at(row).toObject();
+	imprintText->setText(item.value("text").toString());
+	const int place = imprintPlace->findData(item.value("place").toString());
+	imprintPlace->setCurrentIndex(place >= 0 ? place : imprintPlace->findData(QString("bottom-center")));
+	const QString color = item.value("color").toString("#ffffff");
+	imprintColorButton->setText(color);
+	imprintColorButton->setStyleSheet(QString("QPushButton { background: %1; color: #111111; }").arg(color));
+	imprintTransparency->setValue(item.value("transparency").toInt());
+	imprintSize->setValue(qBound(8, item.value("size").toInt(36), 400));
+	imprintShift->setValue(item.value("shift").toInt());
+	imprintStart->setValue(qMax(1, item.value("start").toInt(1)));
+	imprintEnd->setValue(qMax(1, item.value("end").toInt(1000000)));
+	imprintGuard = false;
+	paintButtons();
+}
+
+void FrameSnedeWindow::writeImprintRow()
+{
+	if(imprintGuard || imprintRow < 0 || imprintRow >= imprints.size())
+		return;
+	QJsonObject item = imprints.at(imprintRow).toObject();
+	item.insert("text", imprintText->text());
+	item.insert("place", imprintPlace->currentData().toString());
+	item.insert("color", imprintColorButton->text());
+	item.insert("transparency", imprintTransparency->value());
+	item.insert("size", imprintSize->value());
+	item.insert("shift", imprintShift->value());
+	item.insert("start", imprintStart->value());
+	item.insert("end", imprintEnd->value());
+	imprints.replace(imprintRow, item);
+	refreshImprintList();
+}
+
+void FrameSnedeWindow::pushStamps()
+{
+	QList<FrameSnedeView::Stamp> stamps;
+	for(int i = 0; i < imprints.size(); ++i)
+	{
+		const QJsonObject item = imprints.at(i).toObject();
+		FrameSnedeView::Stamp stamp;
+		stamp.text = item.value("text").toString();
+		stamp.place = item.value("place").toString();
+		stamp.color = item.value("color").toString();
+		stamp.shift = item.value("shift").toInt();
+		stamp.size = item.value("size").toInt(36);
+		stamp.transparency = item.value("transparency").toInt();
+		stamp.start = item.value("start").toInt(1);
+		stamp.end = item.value("end").toInt(1000000);
+		stamps.append(stamp);
+	}
+	view->setStamps(stamps, frames.isEmpty() ? 1 : index + 1);
+}
+
 void FrameSnedeWindow::restoreFaults()
 {
 	if(jobActive || kept.isEmpty())
@@ -2270,6 +2988,9 @@ void FrameSnedeWindow::openSource(const QString &path)
 		duplicateNames.clear();
 		duplicateMessages.clear();
 		rebuildDuplicates();
+		imprints = QJsonArray();
+		imprintRow = -1;
+		refreshImprintList();
 		setBrowseChecked(false);
 		if(restoring)
 			applyRestore(restore);
@@ -2454,6 +3175,11 @@ void FrameSnedeWindow::applyRestore(const QJsonObject &project)
 			kept.insert(name, tr("Bewaard in het project."));
 	}
 	haveScanned = !faults.isEmpty() || !kept.isEmpty();
+	imprints = project.value("imprints").toArray();
+	imprintRow = imprints.isEmpty() ? -1 : 0;
+	refreshImprintList();
+	if(!imprints.isEmpty())
+		loadImprintRow(0);
 }
 
 void FrameSnedeWindow::refreshProjects()
@@ -2607,6 +3333,9 @@ void FrameSnedeWindow::closeLinkedProject()
 		duplicateNames.clear();
 		duplicateMessages.clear();
 		dupSummary->clear();
+		imprints = QJsonArray();
+		imprintRow = -1;
+		refreshImprintList();
 		projectName.clear();
 		projectSaved = false;
 		projectNameEdit->clear();
