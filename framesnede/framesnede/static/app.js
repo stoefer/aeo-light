@@ -8,6 +8,7 @@ const state = {
   lockedSide: null,
   band: 0.36,
   sensitivity: 50,
+  edge: "dark",
   lastScan: null,
   previousScan: null,
   duplicates: [],
@@ -90,6 +91,7 @@ function init() {
   if (!state.imprints.length) state.imprints = [blankImprint()];
   renderImprints();
   el("side").addEventListener("change", onSideChange);
+  el("edge").addEventListener("change", onEdgeChange);
   el("band").addEventListener("input", onBand);
   el("sensitivity").addEventListener("input", onSensitivity);
   el("resetDetection").addEventListener("click", resetDetection);
@@ -236,6 +238,7 @@ function init() {
       soundAttached: state.soundAttached,
       inputDir: state.inputDir,
       sensitivity: state.sensitivity,
+    edge: state.edge,
       band: state.band,
       shiftPixels: shiftPixelsValue(),
       cropLocked: state.cropLocked,
@@ -298,6 +301,9 @@ function applyOpened(opened) {
     el("outputPath").value = restore.output_dir || "";
     state.band = Number(restore.band);
     state.sensitivity = Number(restore.sensitivity);
+    state.edge = restore.edge === "clear" ? "clear" : "dark";
+    el("edge").value = state.edge;
+    paintEdgeHint();
     el("band").value = String(Math.round(state.band * 100));
     el("bandLabel").textContent = `${el("band").value}%`;
     el("sensitivity").value = String(state.sensitivity);
@@ -374,7 +380,7 @@ async function loadFrame(index) {
   el("perfSummary").textContent = "Perforatie meten…";
   try {
     const info = await getJson(
-      `/api/frame?index=${index}&side=${encodeURIComponent(requestSide())}&band=${state.band}&sensitivity=${state.sensitivity}`
+      `/api/frame?index=${index}&side=${encodeURIComponent(requestSide())}&band=${state.band}&sensitivity=${state.sensitivity}&edge=${state.edge}`
     );
     if (request !== state.token) return;
     state.index = index;
@@ -505,6 +511,18 @@ function onBand() {
 function onSensitivity() {
   state.sensitivity = Number(el("sensitivity").value);
   el("sensitivityLabel").textContent = el("sensitivity").value;
+  loadFrame(state.index);
+}
+
+function paintEdgeHint() {
+  el("edgeHint").textContent = state.edge === "clear"
+    ? "Het gat is helderder dan de gekleurde filmrand. Hoger vindt een zwakker gat. De zoekzone moet het hele gat bevatten."
+    : "50 is de beginwaarde. Hoger laat een lichtere rand nog als zwart tellen. Lager eist een donkerdere rand.";
+}
+
+function onEdgeChange() {
+  state.edge = el("edge").value === "clear" ? "clear" : "dark";
+  paintEdgeHint();
   loadFrame(state.index);
 }
 
@@ -1921,6 +1939,7 @@ async function startProcess() {
       side,
       band: state.band,
       sensitivity: state.sensitivity,
+    edge: state.edge,
       offsets,
       reference_size: state.referenceSize,
       resume,
@@ -1973,6 +1992,7 @@ async function startRetry() {
       side,
       band: state.band,
       sensitivity: state.sensitivity,
+    edge: state.edge,
       offsets,
       reference_size: state.referenceSize,
       retry_skipped: true,
@@ -2047,6 +2067,7 @@ async function startScan(fullRescan) {
       side,
       band: state.band,
       sensitivity: state.sensitivity,
+    edge: state.edge,
       offsets,
       reference_size: state.referenceSize,
       perf_pad: { ...state.perfPad },
@@ -2149,6 +2170,7 @@ async function startRescan() {
       side,
       band: state.band,
       sensitivity: state.sensitivity,
+    edge: state.edge,
       offsets,
       reference_size: state.referenceSize,
       perf_pad: { ...state.perfPad },
@@ -2188,6 +2210,7 @@ function restoreKeptFaults() {
   if (state.lastScan) state.previousScan = state.lastScan;
   state.lastScan = {
     sensitivity: state.sensitivity,
+    edge: state.edge,
     band: state.band,
     total: state.frames.length,
     failed: names.length,
@@ -2743,6 +2766,7 @@ function projectPayload() {
     side: settings.side,
     band: state.band,
     sensitivity: state.sensitivity,
+    edge: state.edge,
     offsets: settings.offsets,
     sound: state.sound,
     sound_attached: state.soundAttached,
@@ -3069,6 +3093,7 @@ async function startDuplicates() {
       side,
       band: state.band,
       sensitivity: state.sensitivity,
+    edge: state.edge,
       shift_pixels: shiftPixels,
     });
     pollJob();

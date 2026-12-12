@@ -72,6 +72,7 @@ def find_duplicate_frames(
     side: str,
     band_fraction: float = 0.36,
     sensitivity: float = 50,
+    edge: str = "dark",
     shift_pixels: int | None = None,
     on_progress: ProgressFn | None = None,
     should_cancel: CancelFn | None = None,
@@ -104,6 +105,7 @@ def find_duplicate_frames(
                 side=side,
                 band_fraction=band_fraction,
                 sensitivity=sensitivity,
+                edge=edge,
             ),
             vertical,
         )

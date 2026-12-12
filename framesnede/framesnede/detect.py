@@ -1,8 +1,8 @@
 """Zoek een lichte perforatie in een donkere rand.
 
 Dit eerste model is bewust eng: een helder, bijna rechthoekig gat in een
-zwarte rand langs de beeldrand. Andere kleuren en transparante randen horen
-hier niet bij; die vragen een eigen meting.
+zwarte rand langs de beeldrand. Een gat in een doorzichtige, gekleurde
+filmrand gaat via edge="clear".
 """
 
 from __future__ import annotations
@@ -87,13 +87,24 @@ def find_perforations(
     side: str = "auto",
     band_fraction: float = DEFAULT_BAND,
     sensitivity: float = DEFAULT_SENSITIVITY,
+    edge: str = "dark",
 ) -> list[Perforation]:
     """Alle gaten aan de gekozen kant.
 
     Het eerste gat is het anker: het gat dat het dichtst bij het midden zit
-    en het best in de zwarte rand ligt. De rest staat op volgorde langs de film.
+    en het best in de rand ligt. De rest staat op volgorde langs de film.
+    edge="dark" zoekt een licht gat in een zwarte rand.
+    edge="clear" zoekt een gat dat helderder is dan een doorzichtige filmrand.
     """
 
+    if edge == "clear":
+        from .clear_edge import find_clear_perforations
+
+        return find_clear_perforations(
+            rgb, side=side, band_fraction=band_fraction, sensitivity=sensitivity
+        )
+    if edge != "dark":
+        raise ValueError(f"Onbekende rand: {edge}")
     image = _as_rgb8(rgb)
     height, width = image.shape[:2]
     if side not in ("auto",) + SIDES:
