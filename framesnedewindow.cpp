@@ -23,10 +23,12 @@
 
 #include "framesnedewindow.h"
 
+#include <QAbstractItemView>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
 #include <QEvent>
+#include <QEventLoop>
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -52,8 +54,10 @@
 #include <QSpinBox>
 #include <QSplitter>
 #include <QStandardPaths>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QTimer>
+#include <QUrl>
 #include <QVBoxLayout>
 
 namespace {
@@ -98,6 +102,20 @@ void paintGold(QPushButton *button)
 	button->setStyleSheet(
 			"QPushButton { background: #f0c14a; color: #2a2208; padding: 6px 10px; }"
 			"QPushButton:disabled { background: #6a6248; color: #c8c0b0; }");
+}
+
+void paintOpen(QPushButton *button)
+{
+	button->setStyleSheet(
+			"QPushButton { background: #6fce8c; color: #14281c; padding: 6px 10px; }"
+			"QPushButton:disabled { background: #4a6a58; color: #c8d4cc; }");
+}
+
+void paintFresh(QPushButton *button)
+{
+	button->setStyleSheet(
+			"QPushButton { background: #8eb6ff; color: #1a2744; padding: 6px 10px; }"
+			"QPushButton:disabled { background: #4a5670; color: #c8d0dc; }");
 }
 
 QProcessEnvironment pythonEnvironment()
@@ -448,10 +466,25 @@ void FrameSnedeWindow::buildUi()
 	stopButton = new QPushButton(tr("Stop"), this);
 	prevButton = new QPushButton(tr("Vorige"), this);
 	nextButton = new QPushButton(tr("Volgende"), this);
+	gotoSpin = new QSpinBox(this);
+	gotoSpin->setRange(1, 1);
+	gotoButton = new QPushButton(tr("Ga naar"), this);
+	wipeButton = new QPushButton(tr("Wis frame"), this);
+	moveButton = new QPushButton(tr("Verplaats frame"), this);
+	saveProjectButton = new QPushButton(tr("Bewaar project"), this);
+	openProjectButton = new QPushButton(tr("Open project"), this);
+	closeProjectButton = new QPushButton(tr("Close project"), this);
+	projectNameEdit = new QLineEdit(this);
+	projectList = new QComboBox(this);
 	paintDanger(scanButton);
 	paintDanger(folderButton);
+	paintDanger(wipeButton);
 	paintGold(rescanButton);
 	paintGold(restoreButton);
+	paintGold(moveButton);
+	paintDanger(saveProjectButton);
+	paintOpen(openProjectButton);
+	paintFresh(closeProjectButton);
 
 	sideBox = new QComboBox(this);
 	sideBox->addItem(tr("Automatisch"), QString("auto"));
@@ -485,12 +518,29 @@ void FrameSnedeWindow::buildUi()
 	scanSummary = new QLabel(this);
 	scanSummary->setWordWrap(true);
 	faultList = new QListWidget(this);
+	faultList->setSelectionMode(QAbstractItemView::ExtendedSelection);
 	frameLabel = new QLabel(tr("Geen frame"), this);
 	frameLabel->setWordWrap(true);
 	skippedBox = new QCheckBox(tr("Alleen overgeslagen"), this);
 	statusLabel = new QLabel(this);
 	statusLabel->setWordWrap(true);
 	statusLabel->setMinimumHeight(36);
+
+	QWidget *projectTab = new QWidget(this);
+	QVBoxLayout *projectLayout = new QVBoxLayout(projectTab);
+	QLabel *projectHint = new QLabel(
+			tr("Bewaar de bronmap, de doelmap, de lijnen en de foute frames onder een naam. Zonder naam gebruikt FrameSnede de naam van de bronmap. Bewaar project en Open project in AEO-Light doen hetzelfde voor dit venster."),
+			this);
+	projectHint->setWordWrap(true);
+	projectLayout->addWidget(projectHint);
+	projectLayout->addWidget(projectNameEdit);
+	projectLayout->addWidget(saveProjectButton);
+	projectLayout->addWidget(projectList);
+	QHBoxLayout *projectButtons = new QHBoxLayout();
+	projectButtons->addWidget(openProjectButton);
+	projectButtons->addWidget(closeProjectButton);
+	projectLayout->addLayout(projectButtons);
+	projectLayout->addStretch(1);
 
 	QWidget *sourceTab = new QWidget(this);
 	QVBoxLayout *sourceLayout = new QVBoxLayout(sourceTab);
@@ -538,18 +588,34 @@ void FrameSnedeWindow::buildUi()
 	faultLayout->addWidget(folderButton);
 	faultLayout->addWidget(restoreButton);
 	faultLayout->addWidget(scanSummary);
+	QLabel *moveHint = new QLabel(
+			tr("Wis frame en Verplaats frame zetten het beeld in de map Foute frames in de bronmap. Het bestand blijft daar staan."),
+			this);
+	moveHint->setWordWrap(true);
+	faultLayout->addWidget(moveHint);
+	QHBoxLayout *moveRow = new QHBoxLayout();
+	moveRow->addWidget(wipeButton);
+	moveRow->addWidget(moveButton);
+	faultLayout->addLayout(moveRow);
 	faultLayout->addWidget(faultList, 1);
 
-	QTabWidget *tabs = new QTabWidget(this);
-	tabs->setMinimumWidth(340);
+	tabs = new QTabWidget(this);
+	tabs->setMinimumWidth(420);
+	tabs->tabBar()->setExpanding(false);
+	tabs->tabBar()->setElideMode(Qt::ElideNone);
+	tabs->tabBar()->setUsesScrollButtons(true);
+	tabs->addTab(projectTab, tr("Project"));
 	tabs->addTab(sourceTab, tr("Bronmap"));
 	tabs->addTab(perfTab, tr("Perforatie"));
 	tabs->addTab(lineTab, tr("Lijnen"));
 	tabs->addTab(faultTab, tr("Foute frames"));
+	tabs->setCurrentIndex(1);
 
 	QHBoxLayout *transport = new QHBoxLayout();
 	transport->addWidget(prevButton);
 	transport->addWidget(nextButton);
+	transport->addWidget(gotoSpin);
+	transport->addWidget(gotoButton);
 	transport->addWidget(frameLabel, 1);
 	transport->addWidget(skippedBox);
 
@@ -584,6 +650,15 @@ void FrameSnedeWindow::buildUi()
 	connect(resetButton, &QPushButton::clicked, this, [this]() { resetLines(); });
 	connect(prevButton, &QPushButton::clicked, this, [this]() { stepFrame(-1); });
 	connect(nextButton, &QPushButton::clicked, this, [this]() { stepFrame(1); });
+	connect(gotoButton, &QPushButton::clicked, this, [this]() { goToFrame(); });
+	connect(gotoSpin, &QSpinBox::editingFinished, this, [this]() { goToFrame(); });
+	connect(wipeButton, &QPushButton::clicked, this, [this]() { armMove(ConfirmWipe); });
+	connect(moveButton, &QPushButton::clicked, this, [this]() { armMove(ConfirmMove); });
+	connect(saveProjectButton, &QPushButton::clicked, this, [this]() { saveLinkedProject(); });
+	connect(openProjectButton, &QPushButton::clicked, this, [this]() {
+		openNamedProject(projectList->currentData().toString());
+	});
+	connect(closeProjectButton, &QPushButton::clicked, this, [this]() { closeLinkedProject(); });
 	connect(lockBox, &QCheckBox::toggled, this, [this](bool checked) {
 		cropLocked = checked;
 		syncView();
@@ -842,6 +917,13 @@ void FrameSnedeWindow::pingEngine(int attempt)
 			engineReady = true;
 			setStatus(tr("FrameSnede is klaar."), false);
 			paintButtons();
+			refreshProjects();
+			if(!queuedProject.isEmpty())
+			{
+				const QString name = queuedProject;
+				queuedProject.clear();
+				openNamedProject(name);
+			}
 			return;
 		}
 		if(attempt >= 20)
@@ -890,6 +972,21 @@ void FrameSnedeWindow::paintButtons()
 	lockBox->setEnabled(haveOffsets && !jobActive);
 	resetButton->setEnabled(realPerf && boxOk(lastSuggestion) && !hold && !jobActive);
 	skippedBox->setEnabled(!faults.isEmpty());
+	const bool canShift = engineReady && !frames.isEmpty() && !jobActive;
+	wipeButton->setEnabled(canShift);
+	moveButton->setEnabled(canShift);
+	gotoButton->setEnabled(canShift);
+	saveProjectButton->setEnabled(engineReady && !jobActive && !inputDir.isEmpty());
+	openProjectButton->setEnabled(engineReady && !jobActive && projectList->count() > 0);
+	closeProjectButton->setEnabled(engineReady && !jobActive);
+	if(confirmKind != ConfirmWipe)
+		wipeButton->setText(tr("Wis frame"));
+	else
+		wipeButton->setText(tr("Ja, wis"));
+	if(confirmKind != ConfirmMove)
+		moveButton->setText(tr("Verplaats frame"));
+	else
+		moveButton->setText(tr("Ja, verplaats"));
 	if(confirmKind != ConfirmScan)
 		scanButton->setText(tr("Toon foute frames"));
 	else
@@ -1139,6 +1236,12 @@ void FrameSnedeWindow::updateTransport()
 		prevButton->setEnabled(index > 0);
 		nextButton->setEnabled(!frames.isEmpty() && index < frames.size() - 1);
 	}
+	if(!gotoSpin->hasFocus())
+	{
+		QSignalBlocker block(gotoSpin);
+		gotoSpin->setRange(1, qMax(1, frames.size()));
+		gotoSpin->setValue(frames.isEmpty() ? 1 : index + 1);
+	}
 }
 
 void FrameSnedeWindow::stepFrame(int direction)
@@ -1269,6 +1372,11 @@ QJsonObject FrameSnedeWindow::jobBody(bool subset) const
 
 void FrameSnedeWindow::arm(ConfirmKind kind)
 {
+	if(kind == ConfirmWipe || kind == ConfirmMove)
+	{
+		armMove(kind);
+		return;
+	}
 	if(!readyForJob() || jobSide().isEmpty())
 	{
 		setStatus(tr("Er is nog geen perforatie gevonden om de lijnen aan vast te zetten."), true);
@@ -1695,6 +1803,9 @@ void FrameSnedeWindow::openSource(const QString &path)
 	body.insert("path", path);
 	send("POST", "/api/open", QJsonDocument(body).toJson(QJsonDocument::Compact),
 			[this](const QJsonObject &result) {
+		const QJsonObject restore = pendingRestore;
+		const bool restoring = !restore.isEmpty();
+		pendingRestore = QJsonObject();
 		inputDir = result.value("path").toString();
 		sourceEdit->setText(inputDir);
 		frames.clear();
@@ -1719,16 +1830,27 @@ void FrameSnedeWindow::openSource(const QString &path)
 			QSignalBlocker block(skippedBox);
 			skippedBox->setChecked(false);
 		}
+		if(restoring)
+			applyRestore(restore);
+		else
+		{
+			projectName = QDir(inputDir).dirName();
+			projectNameEdit->setText(projectName);
+			projectSaved = false;
+		}
 		countLabel->setText(frames.size() == 1
 				? tr("1 beeld")
 				: tr("%1 beelden").arg(frames.size()));
 		scanSummary->clear();
 		rebuildFaults();
 		paintButtons();
-		setStatus(tr("Bronmap geopend."), false);
+		setStatus(restoring ? tr("Project geopend.") : tr("Bronmap geopend."), false);
 		loadFrame(0);
 	},
-			[this](const QString &message) { setStatus(message, true); });
+			[this](const QString &message) {
+		pendingRestore = QJsonObject();
+		setStatus(message, true);
+	});
 }
 
 void FrameSnedeWindow::resetLines()
@@ -1801,6 +1923,457 @@ void FrameSnedeWindow::changeOffset(int edge, int value)
 		return;
 	}
 	applyOffsets(l, r, t, b, true);
+}
+
+QString FrameSnedeWindow::linkedProjectName() const
+{
+	return projectSaved ? projectName : QString();
+}
+
+bool FrameSnedeWindow::hasOpenFolder() const
+{
+	return !inputDir.isEmpty();
+}
+
+void FrameSnedeWindow::showProjectPage()
+{
+	if(tabs)
+		tabs->setCurrentIndex(0);
+	show();
+	raise();
+	activateWindow();
+}
+
+void FrameSnedeWindow::applyRestore(const QJsonObject &project)
+{
+	projectName = project.value("name").toString();
+	projectNameEdit->setText(projectName);
+	projectSaved = !projectName.isEmpty();
+	outputDir = project.value("output_dir").toString();
+	outputEdit->setText(outputDir);
+	const QString side = project.value("side").toString();
+	const int sideIndex = sideBox->findData(side);
+	if(sideIndex >= 0)
+	{
+		QSignalBlocker block(sideBox);
+		sideBox->setCurrentIndex(sideIndex);
+	}
+	sensitivity = qBound(0, qRound(project.value("sensitivity").toDouble(sensitivity)), 100);
+	band = project.value("band").toDouble(band);
+	if(band < 0.08)
+		band = 0.08;
+	if(band > 0.50)
+		band = 0.50;
+	{
+		QSignalBlocker block(sensitivitySlider);
+		sensitivitySlider->setValue(sensitivity);
+	}
+	sensitivityLabel->setText(QString::number(sensitivity));
+	{
+		QSignalBlocker block(bandSlider);
+		bandSlider->setValue(qRound(band * 100.0));
+	}
+	bandLabel->setText(QString::number(qRound(band * 100.0)) + "%");
+	const QJsonObject offsets = project.value("offsets").toObject();
+	if(boxOk(offsets))
+	{
+		anchorModeHole = true;
+		fallback = false;
+		haveOffsets = true;
+		offLeft = offsets.value("left").toInt();
+		offRight = offsets.value("right").toInt();
+		offTop = offsets.value("top").toInt();
+		offBottom = offsets.value("bottom").toInt();
+	}
+	cropLocked = project.value("crop_locked").toBool();
+	{
+		QSignalBlocker block(lockBox);
+		lockBox->setChecked(cropLocked);
+	}
+	const QJsonObject ref = project.value("reference_size").toObject();
+	refW = ref.value("width").toInt();
+	refH = ref.value("height").toInt();
+	QSet<QString> present;
+	for(int i = 0; i < frames.size(); ++i)
+		present.insert(frames.at(i));
+	faults.clear();
+	const QJsonArray faultNames = project.value("faults").toArray();
+	for(int i = 0; i < faultNames.size(); ++i)
+	{
+		const QString name = faultNames.at(i).toString();
+		if(present.contains(name))
+			faults.insert(name, tr("Bewaard in het project."));
+	}
+	kept.clear();
+	const QJsonArray keptNames = project.value("kept_faults").toArray();
+	for(int i = 0; i < keptNames.size(); ++i)
+	{
+		const QString name = keptNames.at(i).toString();
+		if(present.contains(name))
+			kept.insert(name, tr("Bewaard in het project."));
+	}
+	haveScanned = !faults.isEmpty() || !kept.isEmpty();
+}
+
+void FrameSnedeWindow::refreshProjects()
+{
+	if(!engineReady || baseUrl.isEmpty())
+		return;
+	send("GET", "/api/projects", QByteArray(),
+			[this](const QJsonObject &result) {
+		const QString current = projectList->currentData().toString();
+		QSignalBlocker block(projectList);
+		projectList->clear();
+		const QJsonArray items = result.value("projects").toArray();
+		for(int i = 0; i < items.size(); ++i)
+		{
+			const QJsonObject item = items.at(i).toObject();
+			const QString name = item.value("name").toString();
+			if(!name.isEmpty())
+				projectList->addItem(name, name);
+		}
+		const QString wanted = projectName.isEmpty() ? current : projectName;
+		const int pick = projectList->findData(wanted);
+		if(pick >= 0)
+			projectList->setCurrentIndex(pick);
+		paintButtons();
+	},
+			[this](const QString &) {});
+}
+
+void FrameSnedeWindow::openNamedProject(const QString &name)
+{
+	const QString clean = name.trimmed();
+	if(clean.isEmpty())
+	{
+		setStatus(tr("Er is geen bewaard project."), true);
+		return;
+	}
+	if(!engineReady)
+	{
+		queuedProject = clean;
+		return;
+	}
+	if(jobActive)
+	{
+		setStatus(tr("Wacht tot de lopende verwerking klaar is."), true);
+		return;
+	}
+	const QString path = QString("/api/project?name=%1")
+			.arg(QString::fromUtf8(QUrl::toPercentEncoding(clean)));
+	send("GET", path, QByteArray(),
+			[this](const QJsonObject &project) {
+		const QString folder = project.value("input_dir").toString();
+		if(folder.isEmpty())
+		{
+			setStatus(tr("Het project heeft geen bronmap."), true);
+			return;
+		}
+		pendingRestore = project;
+		openSource(folder);
+	},
+			[this](const QString &message) { setStatus(message, true); });
+}
+
+bool FrameSnedeWindow::saveLinkedProject()
+{
+	if(!engineReady)
+	{
+		setStatus(tr("FrameSnede is nog niet gestart."), true);
+		return false;
+	}
+	if(inputDir.isEmpty() || !haveOffsets || jobSide().isEmpty())
+	{
+		setStatus(tr("Open een bronmap en zet de lijnen vast voor je het project bewaart."), true);
+		return false;
+	}
+	if(outputDir.trimmed().isEmpty())
+	{
+		setStatus(tr("Kies een doelmap. Het project wordt samen met die map bewaard."), true);
+		return false;
+	}
+	QJsonObject body = jobBody(false);
+	const QString typed = projectNameEdit->text().trimmed();
+	if(!typed.isEmpty())
+		body.insert("name", typed);
+	body.insert("input_dir", inputDir);
+	body.insert("output_dir", outputDir);
+	body.insert("crop_locked", cropLocked);
+	QJsonArray faultNames;
+	QJsonArray keptNames;
+	for(int i = 0; i < frames.size(); ++i)
+	{
+		const QString name = frames.at(i);
+		if(faults.contains(name))
+			faultNames.append(name);
+		if(kept.contains(name))
+			keptNames.append(name);
+	}
+	body.insert("faults", faultNames);
+	body.insert("kept_faults", keptNames);
+	QJsonObject saved;
+	QString error;
+	if(!waitForJson("POST", "/api/project", QJsonDocument(body).toJson(QJsonDocument::Compact), &saved, &error))
+	{
+		setStatus(error, true);
+		return false;
+	}
+	projectName = saved.value("name").toString();
+	if(projectName.isEmpty())
+		projectName = typed;
+	projectNameEdit->setText(projectName);
+	projectSaved = true;
+	const QString message = saved.value("message").toString();
+	setStatus(message.isEmpty() ? tr("Project bewaard.") : message, false);
+	refreshProjects();
+	return true;
+}
+
+void FrameSnedeWindow::closeLinkedProject()
+{
+	if(!engineReady)
+	{
+		setStatus(tr("FrameSnede is nog niet gestart."), true);
+		return;
+	}
+	if(jobActive)
+	{
+		setStatus(tr("Wacht tot de lopende verwerking klaar is."), true);
+		return;
+	}
+	send("POST", "/api/close", QByteArray("{}"),
+			[this](const QJsonObject &) {
+		inputDir.clear();
+		outputDir.clear();
+		sourceEdit->clear();
+		outputEdit->clear();
+		frames.clear();
+		faults.clear();
+		kept.clear();
+		haveOffsets = false;
+		fallback = true;
+		anchorModeHole = false;
+		haveScanned = false;
+		fullRescan = false;
+		skippedOnly = false;
+		realPerf = false;
+		haveManual = false;
+		refW = 0;
+		refH = 0;
+		index = 0;
+		projectName.clear();
+		projectSaved = false;
+		projectNameEdit->clear();
+		pendingRestore = QJsonObject();
+		{
+			QSignalBlocker block(skippedBox);
+			skippedBox->setChecked(false);
+		}
+		view->clearImage();
+		countLabel->setText(tr("Geen bronmap"));
+		scanSummary->clear();
+		rebuildFaults();
+		updateTransport();
+		paintButtons();
+		setStatus(tr("Project gesloten."), false);
+	},
+			[this](const QString &message) { setStatus(message, true); });
+}
+
+void FrameSnedeWindow::goToFrame()
+{
+	if(frames.isEmpty())
+	{
+		setStatus(tr("Open eerst een bronmap."), true);
+		return;
+	}
+	const int number = gotoSpin->value();
+	if(number < 1 || number > frames.size())
+	{
+		setStatus(tr("Kies een frame tussen 1 en %1.").arg(frames.size()), true);
+		return;
+	}
+	const int next = number - 1;
+	if(next == index)
+		return;
+	if(skippedOnly && !faults.contains(frames.value(next)))
+	{
+		setStatus(tr("Frame %1 hoort niet bij de foute frames.").arg(number), true);
+		return;
+	}
+	loadFrame(next);
+}
+
+void FrameSnedeWindow::armMove(ConfirmKind kind)
+{
+	if(jobActive || frames.isEmpty() || inputDir.isEmpty())
+	{
+		setStatus(tr("Open eerst een bronmap."), true);
+		return;
+	}
+	QStringList names;
+	if(kind == ConfirmWipe)
+		names << frames.value(index);
+	else
+	{
+		const QList<QListWidgetItem *> selected = faultList->selectedItems();
+		for(int i = 0; i < selected.size(); ++i)
+		{
+			const int frameIndex = selected.at(i)->data(Qt::UserRole).toInt();
+			const QString name = frames.value(frameIndex);
+			if(!name.isEmpty() && !names.contains(name))
+				names << name;
+		}
+		if(names.isEmpty())
+			names << frames.value(index);
+	}
+	names.removeAll(QString());
+	if(names.isEmpty())
+	{
+		setStatus(tr("Kies een frame."), true);
+		return;
+	}
+	if(confirmKind != kind)
+	{
+		confirmKind = kind;
+		armTimer->start(5000);
+		paintButtons();
+		if(kind == ConfirmWipe)
+			setStatus(tr("Het frame verhuist naar de map Foute frames in de bronmap. Het bestand blijft daar staan. Klik nogmaals om te wissen."), false);
+		else
+			setStatus(tr("De gekozen frames verhuizen naar de map Foute frames in de bronmap. Het bestand blijft daar staan. Klik nogmaals om te verplaatsen."), false);
+		return;
+	}
+	confirmKind = ConfirmNone;
+	armTimer->stop();
+	paintButtons();
+	moveToFaultFolder(names);
+}
+
+void FrameSnedeWindow::moveToFaultFolder(const QStringList &names)
+{
+	if(names.isEmpty() || jobActive || inputDir.isEmpty())
+		return;
+	QJsonArray arr;
+	for(int i = 0; i < names.size(); ++i)
+		arr.append(names.at(i));
+	QJsonObject body;
+	body.insert("names", arr);
+	body.insert("folder", QString("Foute frames"));
+	send("POST", "/api/frame/remove", QJsonDocument(body).toJson(QJsonDocument::Compact),
+			[this](const QJsonObject &result) { applyMoved(result); },
+			[this](const QString &message) { setStatus(message, true); });
+}
+
+void FrameSnedeWindow::applyMoved(const QJsonObject &result)
+{
+	frames.clear();
+	const QJsonArray arr = result.value("frames").toArray();
+	for(int i = 0; i < arr.size(); ++i)
+		frames.append(arr.at(i).toString());
+	QSet<QString> present;
+	for(int i = 0; i < frames.size(); ++i)
+		present.insert(frames.at(i));
+	QHash<QString, QString> nextFaults;
+	QHash<QString, QString>::const_iterator it = faults.constBegin();
+	while(it != faults.constEnd())
+	{
+		if(present.contains(it.key()))
+			nextFaults.insert(it.key(), it.value());
+		++it;
+	}
+	faults = nextFaults;
+	QHash<QString, QString> nextKept;
+	it = kept.constBegin();
+	while(it != kept.constEnd())
+	{
+		if(present.contains(it.key()))
+			nextKept.insert(it.key(), it.value());
+		++it;
+	}
+	kept = nextKept;
+	index = result.value("index").toInt(0);
+	if(frames.isEmpty())
+		index = 0;
+	else if(index >= frames.size())
+		index = frames.size() - 1;
+	if(skippedOnly)
+	{
+		if(faults.isEmpty())
+		{
+			skippedOnly = false;
+			QSignalBlocker block(skippedBox);
+			skippedBox->setChecked(false);
+		}
+		else if(!faults.contains(frames.value(index)))
+		{
+			const int first = firstFaultIndex();
+			if(first >= 0)
+				index = first;
+		}
+	}
+	countLabel->setText(frames.size() == 1
+			? tr("1 beeld")
+			: tr("%1 beelden").arg(frames.size()));
+	rebuildFaults();
+	paintButtons();
+	const QString message = result.value("message").toString();
+	setStatus(message, false);
+	if(frames.isEmpty())
+	{
+		view->clearImage();
+		updateTransport();
+		return;
+	}
+	loadFrame(index);
+}
+
+bool FrameSnedeWindow::waitForJson(const QString &method, const QString &path, const QByteArray &body,
+		QJsonObject *out, QString *error)
+{
+	if(baseUrl.isEmpty())
+	{
+		if(error)
+			*error = tr("FrameSnede is nog niet gestart.");
+		return false;
+	}
+	QNetworkRequest request(QUrl(baseUrl + path));
+	request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+	QNetworkReply *reply = 0;
+	if(method == "POST")
+		reply = net->post(request, body.isEmpty() ? QByteArray("{}") : body);
+	else
+		reply = net->get(request);
+	QEventLoop loop;
+	QTimer timer;
+	timer.setSingleShot(true);
+	connect(&timer, &QTimer::timeout, &loop, &QEventLoop::quit);
+	connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+	timer.start(8000);
+	loop.exec();
+	if(!timer.isActive())
+	{
+		reply->abort();
+		reply->deleteLater();
+		if(error)
+			*error = tr("FrameSnede antwoordt niet.");
+		return false;
+	}
+	timer.stop();
+	const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+	const QByteArray raw = reply->readAll();
+	reply->deleteLater();
+	const QJsonObject obj = QJsonDocument::fromJson(raw).object();
+	if(status == 0 || status >= 400)
+	{
+		const QString message = obj.value("error").toString();
+		if(error)
+			*error = message.isEmpty() ? QString::fromUtf8(raw) : message;
+		return false;
+	}
+	if(out)
+		*out = obj;
+	return true;
 }
 
 void FrameSnedeWindow::send(const QString &method, const QString &path, const QByteArray &body,

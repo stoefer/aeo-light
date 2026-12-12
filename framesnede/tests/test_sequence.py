@@ -65,6 +65,19 @@ def test_remove_moves_the_frame_into_verwijderd(tmp_path: Path):
     assert not again.exists()
 
 
+def test_remove_can_move_a_frame_into_foute_frames(tmp_path: Path):
+    image = np.zeros((8, 8, 3), dtype=np.uint8)
+    Image.fromarray(image, mode="RGB").save(tmp_path / "b.png")
+    Image.fromarray(image, mode="RGB").save(tmp_path / "a.png")
+    target = remove_frame(tmp_path, "b.png", "Foute frames")
+    assert target.parent.name == "Foute frames"
+    assert target.is_file()
+    assert [path.name for path in list_frames(tmp_path)] == ["a.png"]
+    restored = insert_frame(tmp_path, ["a.png"], 0, "after", target)
+    assert (tmp_path / restored).is_file()
+    assert not target.exists()
+
+
 def test_insert_copies_a_frame_before_or_after_the_visible_one(tmp_path: Path):
     image = np.zeros((8, 8, 3), dtype=np.uint8)
     for name in ("scan_0001.png", "scan_0002.png", "scan_0003.png"):

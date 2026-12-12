@@ -59,6 +59,7 @@ class QGroupBox;
 class QSlider;
 class QComboBox;
 class QCheckBox;
+class FrameSnedeWindow;
 
 #define FPS_NTSC 0
 #define FPS_24 1
@@ -454,6 +455,7 @@ private:
 	bool paramCopyLock;
 	bool requestCancel;
 	QString prevProjectDir;
+	QString pendingFrameSnedeProject;
 	QString prevExportDir;
 	MetaData *currentMeta;
 	FrameTexture *currentFrameTexture;
@@ -698,6 +700,11 @@ private:
 			long vidFrameOffset, QProgressDialog &progress);
 
 #endif
+
+private:
+	void InstallFrameSnedeProjectMenu();
+	FrameSnedeWindow *EnsureFrameSnede();
+	void OpenLinkedFrameSnede();
 
 };
 

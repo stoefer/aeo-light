@@ -43,6 +43,7 @@ class QProcess;
 class QPushButton;
 class QSlider;
 class QSpinBox;
+class QTabWidget;
 class QTimer;
 class FrameSnedeView;
 
@@ -52,13 +53,21 @@ class FrameSnedeWindow : public QDialog
 {
 public:
 	explicit FrameSnedeWindow(const QString &folder, QWidget *parent = 0);
+	QString linkedProjectName() const;
+	bool hasOpenFolder() const;
+	bool saveLinkedProject();
+	void openNamedProject(const QString &name);
+	void closeLinkedProject();
+	void showProjectPage();
 
 private:
 	enum ConfirmKind {
 		ConfirmNone = 0,
 		ConfirmScan,
 		ConfirmRescan,
-		ConfirmFolder
+		ConfirmFolder,
+		ConfirmWipe,
+		ConfirmMove
 	};
 
 	void buildUi();
@@ -99,6 +108,14 @@ private:
 	void chooseSource();
 	void chooseOutput();
 	void openSource(const QString &path);
+	void applyRestore(const QJsonObject &project);
+	void refreshProjects();
+	void goToFrame();
+	void armMove(ConfirmKind kind);
+	void moveToFaultFolder(const QStringList &names);
+	void applyMoved(const QJsonObject &result);
+	bool waitForJson(const QString &method, const QString &path, const QByteArray &body,
+			QJsonObject *out, QString *error);
 	void resetLines();
 	void changeOffset(int edge, int value);
 	void send(const QString &method, const QString &path, const QByteArray &body,
@@ -108,6 +125,9 @@ private:
 	void hideConsole(QProcess *process) const;
 
 	QString appFolder;
+	QString projectName;
+	QString queuedProject;
+	QJsonObject pendingRestore;
 	QString pythonProgram;
 	QStringList pythonPrefix;
 	QString baseUrl;
@@ -127,6 +147,7 @@ private:
 	QTimer *pollTimer = 0;
 	QTimer *armTimer = 0;
 	FrameSnedeView *view = 0;
+	QTabWidget *tabs = 0;
 
 	QLineEdit *sourceEdit = 0;
 	QLineEdit *outputEdit = 0;
@@ -161,6 +182,15 @@ private:
 	QCheckBox *lockBox = 0;
 	QCheckBox *skippedBox = 0;
 	QListWidget *faultList = 0;
+	QLineEdit *projectNameEdit = 0;
+	QComboBox *projectList = 0;
+	QPushButton *saveProjectButton = 0;
+	QPushButton *openProjectButton = 0;
+	QPushButton *closeProjectButton = 0;
+	QSpinBox *gotoSpin = 0;
+	QPushButton *gotoButton = 0;
+	QPushButton *wipeButton = 0;
+	QPushButton *moveButton = 0;
 
 	double band = 0.36;
 	int sensitivity = 50;
@@ -190,6 +220,7 @@ private:
 	bool engineReady = false;
 	bool applying = false;
 	bool pipTried = false;
+	bool projectSaved = false;
 	ConfirmKind confirmKind = ConfirmNone;
 };
 

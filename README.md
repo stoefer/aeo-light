@@ -1,8 +1,14 @@
-# AEO-Light 3.1.75 (fork release)
+# AEO-Light 3.1.76 (fork release)
 
-Het menu **FrameSnede** opent een venster in AEO-Light, met hetzelfde thema. Links het beeld, rechts de tabs. De map `framesnede` zit in het zip-bestand, naast `AEO-Light.exe`. Python 3.10 of nieuwer blijft nodig; de browser gaat niet meer open.
+Het menu **FrameSnede** opent een venster in AEO-Light, met hetzelfde thema. Links het beeld, rechts de tabs. De map `framesnede` zit in het zip-bestand, naast `AEO-Light.exe`. Python 3.10 of nieuwer blijft nodig.
 
-## Nieuw in 3.1.75
+## Nieuw in 3.1.76
+- De tab heet **Foute frames** en blijft helemaal leesbaar.
+- **Wis frame** en **Verplaats frame** zetten het beeld in de map `Foute frames` in de bronmap. Het bestand blijft daar staan. Beide vragen een tweede klik.
+- **Ga naar** springt naar een framenummer. **Bewaar project**, **Open project** en **Close project** zitten in het venster en in het menu FrameSnede.
+- **Save Project** en **Open Project** in AEO-Light bewaren en openen het FrameSnede-project mee.
+
+## Eerder in 3.1.75
 - **Start FrameSnede** opent een venster: bronmap, perforatie, lijnen, uitsnijden, foute frames en her-scan.
 - Het groene gat blijft staan. De gouden lijnen hangen aan de ankerhoek. **Zet de maat vast** verschuift het kader zonder de maat te veranderen.
 - Her-scan meet alleen de foute frames, of de hele map. De lijst van voor die scan kun je terugzetten.
@@ -456,14 +462,14 @@ Deze 3.1.73 patchrelease bewaart de Image Proc-instellingen in het projectbestan
 4. Als SmartScreen waarschuwt: klik **Meer informatie** → **Toch uitvoeren**.
 
 ## Ultra-korte package checklist (5 punten)
-- [ ] Release-tag = `v3.1.75`.
+- [ ] Release-tag = `v3.1.76`.
 - [ ] Asset `AEO-Light-Windows-x64.zip` staat op de release.
 - [ ] ZIP uitgepakt naar een lokale map.
-- [ ] `AEO-Light.exe` start en toont versie **3.1.75**.
+- [ ] `AEO-Light.exe` start en toont versie **3.1.76**.
 - [ ] Korte **Test Run** slaagt en maakt output aan.
 
-## Package checklist (v3.1.75, Windows x64)
-- [ ] Release-tag is `v3.1.75`.
+## Package checklist (v3.1.76, Windows x64)
+- [ ] Release-tag is `v3.1.76`.
 - [ ] Asset `AEO-Light-Windows-x64.zip` is aanwezig op de releasepagina.
 - [ ] ZIP uitgepakt naar een lokale map (niet rechtstreeks uit de ZIP starten).
 - [ ] In de uitgepakte map staan minimaal:
@@ -471,15 +477,16 @@ Deze 3.1.73 patchrelease bewaart de Image Proc-instellingen in het projectbestan
   - `LICENSE.txt`
   - `ffmpeg.exe`
   - `framesnede\starten.bat`
-- [ ] App start zonder crash en toont in de titel/over dialoog versie **3.1.75**.
-- [ ] Menu **FrameSnede** opent een venster, geen browser.
+- [ ] App start zonder crash en toont in de titel/over dialoog versie **3.1.76**.
+- [ ] Menu **FrameSnede** opent een venster. De tab **Foute frames** is volledig leesbaar.
+- [ ] **Save Project** bewaart het FrameSnede-project mee. **Open Project** opent het weer.
 - [ ] Snelle rooktest:
   - bron laden
   - korte **Test Run** uitvoeren
   - outputbestand wordt aangemaakt
 - [ ] (Optioneel) checksumcontrole van download:
   - `certutil -hashfile AEO-Light-Windows-x64.zip SHA256`
-  - verwacht: waarde op de `v3.1.75` releasepagina
+  - verwacht: waarde op de `v3.1.76` releasepagina
 
 ## Snelle start (aanbevolen)
 - Container: **MP4**
