@@ -293,6 +293,7 @@ private slots:
 	void on_actionLoad_Settings_Preset_triggered();
 	void on_actionDelete_Settings_Preset_triggered();
 	void on_actionQuit_triggered();
+	void on_actionStartFrameSnede_triggered();
 	void on_frame_numberSpinBox_editingFinished();
 	void on_frameOutSpinBox_valueChanged(int arg1);
 	void on_playSampleButton_clicked();
