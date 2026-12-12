@@ -1,4 +1,13 @@
-# AEO-Light 3.1.73 (fork release)
+# AEO-Light 3.1.74 (fork release)
+
+Het menu **FrameSnede** start FrameSnede. De bediening opent in de browser. De map `framesnede` zit in het zip-bestand, naast `AEO-Light.exe`.
+
+## Nieuw in 3.1.74
+- Menu **FrameSnede** met **Start FrameSnede**.
+- Op Windows opent dat `starten.bat`. Op andere systemen start `python3 -m framesnede`.
+- De Windows-release neemt de map `framesnede` mee.
+
+## Eerder in 3.1.73
 
 Deze 3.1.73 patchrelease bewaart de Image Proc-instellingen in het projectbestand.
 
@@ -438,28 +447,29 @@ Deze 3.1.73 patchrelease bewaart de Image Proc-instellingen in het projectbestan
 4. Als SmartScreen waarschuwt: klik **Meer informatie** → **Toch uitvoeren**.
 
 ## Ultra-korte package checklist (5 punten)
-- [ ] Release-tag = `v3.1.73`.
+- [ ] Release-tag = `v3.1.74`.
 - [ ] Asset `AEO-Light-Windows-x64.zip` staat op de release.
 - [ ] ZIP uitgepakt naar een lokale map.
-- [ ] `AEO-Light.exe` start en toont versie **3.1.73**.
+- [ ] `AEO-Light.exe` start en toont versie **3.1.74**.
 - [ ] Korte **Test Run** slaagt en maakt output aan.
 
-## Package checklist (v3.1.73, Windows x64)
-- [ ] Release-tag is `v3.1.73`.
+## Package checklist (v3.1.74, Windows x64)
+- [ ] Release-tag is `v3.1.74`.
 - [ ] Asset `AEO-Light-Windows-x64.zip` is aanwezig op de releasepagina.
 - [ ] ZIP uitgepakt naar een lokale map (niet rechtstreeks uit de ZIP starten).
 - [ ] In de uitgepakte map staan minimaal:
   - `AEO-Light.exe`
   - `LICENSE.txt`
   - `ffmpeg.exe`
-- [ ] App start zonder crash en toont in de titel/over dialoog versie **3.1.73**.
+  - `framesnede\starten.bat`
+- [ ] App start zonder crash en toont in de titel/over dialoog versie **3.1.74**.
 - [ ] Snelle rooktest:
   - bron laden
   - korte **Test Run** uitvoeren
   - outputbestand wordt aangemaakt
 - [ ] (Optioneel) checksumcontrole van download:
   - `certutil -hashfile AEO-Light-Windows-x64.zip SHA256`
-  - verwacht: waarde op de `v3.1.73` releasepagina
+  - verwacht: waarde op de `v3.1.74` releasepagina
 
 ## Snelle start (aanbevolen)
 - Container: **MP4**
