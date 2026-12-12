@@ -28,6 +28,7 @@
 #include <QByteArray>
 #include <QDialog>
 #include <QHash>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QRect>
 #include <QString>
@@ -69,7 +70,10 @@ private:
 		ConfirmWipe,
 		ConfirmMove,
 		ConfirmDuplicates,
-		ConfirmExtract
+		ConfirmExtract,
+		ConfirmRange,
+		ConfirmTween,
+		ConfirmDeleteFormat
 	};
 
 	void buildUi();
@@ -99,7 +103,18 @@ private:
 	QString jobSide() const;
 	QJsonObject jobBody(bool subset) const;
 	void arm(ConfirmKind kind);
-	void startScanJob(bool subset, bool fullFolder);
+	void startScanJob(bool subset, bool fullFolder, const QStringList &onlyNames = QStringList());
+	void armRange(int from, int to);
+	void armTween();
+	void startTween();
+	void refreshFormats();
+	void saveFormat();
+	void useFormat();
+	void deleteFormat();
+	void refreshImprintList();
+	void loadImprintRow(int row);
+	void writeImprintRow();
+	void pushStamps();
 	void startProcess();
 	void cancelJob();
 	void beginJob();
@@ -151,6 +166,7 @@ private:
 	QStringList frames;
 	QStringList duplicateNames;
 	QStringList duplicateMessages;
+	QJsonArray imprints;
 	QHash<QString, QString> faults;
 	QHash<QString, QString> kept;
 	QJsonObject lastSuggestion;
@@ -221,6 +237,32 @@ private:
 	QPushButton *extractDupButton = 0;
 	QSpinBox *shiftSpin = 0;
 	QListWidget *dupList = 0;
+	QLineEdit *formatNameEdit = 0;
+	QListWidget *formatList = 0;
+	QPushButton *saveFormatButton = 0;
+	QPushButton *useFormatButton = 0;
+	QPushButton *deleteFormatButton = 0;
+	QSpinBox *rangeFromSpin = 0;
+	QSpinBox *rangeToSpin = 0;
+	QPushButton *rangeButton = 0;
+	QPushButton *sourceRescanButton = 0;
+	QSpinBox *sourceRangeFrom = 0;
+	QSpinBox *sourceRangeTo = 0;
+	QPushButton *sourceRangeButton = 0;
+	QSpinBox *tweenSpanSpin = 0;
+	QSpinBox *tweenCountSpin = 0;
+	QPushButton *tweenButton = 0;
+	QListWidget *imprintList = 0;
+	QLineEdit *imprintText = 0;
+	QComboBox *imprintPlace = 0;
+	QPushButton *imprintColorButton = 0;
+	QSpinBox *imprintTransparency = 0;
+	QSpinBox *imprintSize = 0;
+	QSpinBox *imprintShift = 0;
+	QSpinBox *imprintStart = 0;
+	QSpinBox *imprintEnd = 0;
+	QPushButton *addImprintButton = 0;
+	QPushButton *removeImprintButton = 0;
 
 	double band = 0.36;
 	int sensitivity = 50;
@@ -240,6 +282,9 @@ private:
 	int outputImages = -1;
 	int outputBase = 0;
 	int outputCountToken = 0;
+	int pendingRangeFrom = 1;
+	int pendingRangeTo = 1;
+	int imprintRow = -1;
 	qint64 jobStartedMs = 0;
 	bool haveOffsets = false;
 	bool fallback = true;
@@ -250,12 +295,15 @@ private:
 	bool skippedOnly = false;
 	bool jobActive = false;
 	bool fullRescan = false;
+	bool partialRange = false;
+	bool imprintGuard = false;
 	bool haveScanned = false;
 	bool engineReady = false;
 	bool applying = false;
 	bool pipTried = false;
 	bool outputExists = false;
 	QString jobKind;
+	QString pendingFormatName;
 	bool projectSaved = false;
 	ConfirmKind confirmKind = ConfirmNone;
 };
