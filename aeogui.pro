@@ -37,7 +37,7 @@
 # dspfilters
 # openexr
 
-QT       += core gui multimedia xml
+QT       += core gui multimedia xml network
 
 win32: QT += opengl
 
@@ -48,7 +48,7 @@ TEMPLATE = app
 
 # The version of AEO-Light
 APP_NAME = AEO-Light
-VERSION = 3.1.74
+VERSION = 3.1.75
 
 # nb: when updating the version number, be sure to update LICENSE.txt too
 
@@ -110,6 +110,7 @@ SOURCES += \
     savesampledialog.cpp \
     preferencesdialog.cpp \
     extractdialog.cpp \
+    framesnedewindow.cpp \
     metadata.cpp \
     videoencoder.cpp
 
@@ -132,6 +133,7 @@ HEADERS  += mainwindow.h \
     savesampledialog.h \
     preferencesdialog.h \
     extractdialog.h \
+    framesnedewindow.h \
     metadata.h \
     videoencoder.h
 

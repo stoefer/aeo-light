@@ -4043,7 +4043,7 @@ QPushButton:disabled {
     <string>Start FrameSnede</string>
    </property>
    <property name="toolTip">
-    <string>Open FrameSnede in de browser om 16mm-scans uit te snijden.</string>
+    <string>Open FrameSnede als venster om 16mm-scans uit te snijden.</string>
    </property>
   </action>
   <action name="actionOpen_Source">

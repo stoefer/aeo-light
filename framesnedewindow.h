@@ -1,0 +1,196 @@
+//-----------------------------------------------------------------------------
+// This file is part of AEO-Light
+//
+// Copyright (c) 2016-2026 University of South Carolina
+//
+// This program is free software; you can redistribute it and/or modify it
+// under the terms of the GNU General Public License as published by the
+// Free Software Foundation; either version 2 of the License, or (at your
+// option) any later version.
+//
+// AEO-Light is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY
+// or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License
+// for more details.
+//
+// You should have received a copy of the GNU General Public License along
+// with this program; if not, write to the Free Software Foundation, Inc.,
+// 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
+//
+// Funding for AEO-Light development was provided through a grant from the
+// National Endowment for the Humanities
+//-----------------------------------------------------------------------------
+#ifndef FRAMESNEDEWINDOW_H
+#define FRAMESNEDEWINDOW_H
+
+#include <functional>
+
+#include <QByteArray>
+#include <QDialog>
+#include <QHash>
+#include <QJsonObject>
+#include <QRect>
+#include <QString>
+#include <QStringList>
+
+class QCheckBox;
+class QComboBox;
+class QLabel;
+class QLineEdit;
+class QListWidget;
+class QNetworkAccessManager;
+class QProcess;
+class QPushButton;
+class QSlider;
+class QSpinBox;
+class QTimer;
+class FrameSnedeView;
+
+// Native FrameSnede window. It starts the existing Python server without a
+// browser and drives the crop, fault list and rescan over HTTP.
+class FrameSnedeWindow : public QDialog
+{
+public:
+	explicit FrameSnedeWindow(const QString &folder, QWidget *parent = 0);
+
+private:
+	enum ConfirmKind {
+		ConfirmNone = 0,
+		ConfirmScan,
+		ConfirmRescan,
+		ConfirmFolder
+	};
+
+	void buildUi();
+	void startEngine();
+	void checkPython();
+	void installRequirements();
+	void startServer();
+	void readEngineOutput();
+	void pingEngine(int attempt);
+	void setStatus(const QString &text, bool error);
+	void paintButtons();
+	void syncView();
+	bool applyOffsets(int left, int right, int top, int bottom, bool fromUser);
+	void applyInfo(const QJsonObject &info);
+	void loadFrame(int nextIndex);
+	void loadPreview(const QString &path, int token);
+	void updateTransport();
+	void stepFrame(int direction);
+	QList<int> faultIndexes() const;
+	int firstFaultIndex() const;
+	void selectFaultRow();
+	void rebuildFaults();
+	void rememberFaults();
+	bool readyForJob() const;
+	QString jobSide() const;
+	QJsonObject jobBody(bool subset) const;
+	void arm(ConfirmKind kind);
+	void startScanJob(bool subset, bool fullFolder);
+	void startProcess();
+	void cancelJob();
+	void beginJob();
+	void pollOnce();
+	void onJob(const QJsonObject &job);
+	void showProgress(const QJsonObject &job);
+	void finishScan(const QJsonObject &job);
+	void finishProcess(const QJsonObject &job);
+	void restoreFaults();
+	void chooseSource();
+	void chooseOutput();
+	void openSource(const QString &path);
+	void resetLines();
+	void changeOffset(int edge, int value);
+	void send(const QString &method, const QString &path, const QByteArray &body,
+			const std::function<void(const QJsonObject &)> &ok,
+			const std::function<void(const QString &)> &fail);
+	QStringList pythonCommand(const QStringList &tail) const;
+	void hideConsole(QProcess *process) const;
+
+	QString appFolder;
+	QString pythonProgram;
+	QStringList pythonPrefix;
+	QString baseUrl;
+	QString inputDir;
+	QString outputDir;
+	QString perfSide;
+	QStringList frames;
+	QHash<QString, QString> faults;
+	QHash<QString, QString> kept;
+	QJsonObject lastSuggestion;
+	QRect perfRect;
+	QRect manualRect;
+	QByteArray engineOut;
+
+	QNetworkAccessManager *net = 0;
+	QProcess *engine = 0;
+	QTimer *pollTimer = 0;
+	QTimer *armTimer = 0;
+	FrameSnedeView *view = 0;
+
+	QLineEdit *sourceEdit = 0;
+	QLineEdit *outputEdit = 0;
+	QLabel *countLabel = 0;
+	QLabel *processSummary = 0;
+	QLabel *perfLabel = 0;
+	QLabel *cropSize = 0;
+	QLabel *lineHint = 0;
+	QLabel *scanSummary = 0;
+	QLabel *frameLabel = 0;
+	QLabel *statusLabel = 0;
+	QLabel *sensitivityLabel = 0;
+	QLabel *bandLabel = 0;
+	QPushButton *chooseSourceButton = 0;
+	QPushButton *chooseOutputButton = 0;
+	QPushButton *processButton = 0;
+	QPushButton *stopButton = 0;
+	QPushButton *scanButton = 0;
+	QPushButton *rescanButton = 0;
+	QPushButton *folderButton = 0;
+	QPushButton *restoreButton = 0;
+	QPushButton *resetButton = 0;
+	QPushButton *prevButton = 0;
+	QPushButton *nextButton = 0;
+	QComboBox *sideBox = 0;
+	QSlider *sensitivitySlider = 0;
+	QSlider *bandSlider = 0;
+	QSpinBox *spinLeft = 0;
+	QSpinBox *spinRight = 0;
+	QSpinBox *spinTop = 0;
+	QSpinBox *spinBottom = 0;
+	QCheckBox *lockBox = 0;
+	QCheckBox *skippedBox = 0;
+	QListWidget *faultList = 0;
+
+	double band = 0.36;
+	int sensitivity = 50;
+	int index = 0;
+	int loadGeneration = 0;
+	int offLeft = 0;
+	int offRight = 0;
+	int offTop = 0;
+	int offBottom = 0;
+	int anchorX = 0;
+	int anchorY = 0;
+	int fullW = 0;
+	int fullH = 0;
+	int refW = 0;
+	int refH = 0;
+	int pollErrors = 0;
+	bool haveOffsets = false;
+	bool fallback = true;
+	bool anchorModeHole = false;
+	bool realPerf = false;
+	bool haveManual = false;
+	bool cropLocked = false;
+	bool skippedOnly = false;
+	bool jobActive = false;
+	bool fullRescan = false;
+	bool haveScanned = false;
+	bool engineReady = false;
+	bool applying = false;
+	bool pipTried = false;
+	ConfirmKind confirmKind = ConfirmNone;
+};
+
+#endif

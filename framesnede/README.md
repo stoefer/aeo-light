@@ -62,7 +62,7 @@ Film met één perforatierij heeft aan de andere kant een optische geluidstrack.
 
 Kies *Bij het beeld houden* als het spoor in het frame moet blijven. De verste lijn van het beeld schuift dan tot de buitenkant van de strook. Er komt geen aparte uitsnede.
 
-De twee oranje lijnen van een aparte strook bepalen de breedte. Boven en onder vallen samen met het beeld, zodat elke strook bij één frame hoort. Zet je de stroken in volgorde onder elkaar (perforatie links of rechts) of naast elkaar (perforatie boven of onder), dan sluiten ze aan. Die map `geluid` kun je daarna in AEO-Light openen om de geluidsfilm samen te stellen. FrameSnede roept AEO-Light niet aan. In AEO-Light start het menu **FrameSnede** dit programma.
+De twee oranje lijnen van een aparte strook bepalen de breedte. Boven en onder vallen samen met het beeld, zodat elke strook bij één frame hoort. Zet je de stroken in volgorde onder elkaar (perforatie links of rechts) of naast elkaar (perforatie boven of onder), dan sluiten ze aan. Die map `geluid` kun je daarna in AEO-Light openen om de geluidsfilm samen te stellen. FrameSnede roept AEO-Light niet aan. In AEO-Light opent het menu **FrameSnede** een venster in het programma zelf. `python -m framesnede` opent dezelfde motor nog in de browser.
 
 Een gele of oranje strook over de volle hoogte wordt als beginpunt voorgesteld. Randletters, zoals de oranje filmcodes, zijn te kort en worden niet als geluidstrack genomen. De lijnen die je zelf zet, blijven de maat.
 

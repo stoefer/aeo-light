@@ -114,6 +114,7 @@
 #include "savesampledialog.h"
 #include "preferencesdialog.h"
 #include "extractdialog.h"
+#include "framesnedewindow.h"
 
 #ifdef USE_MUX_HACK
 #include <stdlib.h>
@@ -12004,6 +12005,8 @@ void MainWindow::on_actionQuit_triggered()
 	close();
 }
 
+static QPointer<FrameSnedeWindow> framesnedeWindow;
+
 static QString FrameSnedeDirectory()
 {
 	QStringList starts;
@@ -12041,38 +12044,11 @@ void MainWindow::on_actionStartFrameSnede_triggered()
 				tr("FrameSnede is niet gevonden. Zet de map framesnede naast AEO-Light, of start vanuit de bronmap."));
 		return;
 	}
-
-	bool started = false;
-#ifdef Q_OS_WIN
-	const QString bat = QDir(folder).filePath("starten.bat");
-	started = QDesktopServices::openUrl(QUrl::fromLocalFile(bat));
-#else
-	const QStringList pythons = QStringList()
-			<< QStandardPaths::findExecutable("python3")
-			<< QStandardPaths::findExecutable("python");
-	for(int i = 0; i < pythons.size(); ++i)
-	{
-		if(pythons.at(i).isEmpty())
-			continue;
-		started = QProcess::startDetached(
-				pythons.at(i),
-				QStringList() << "-m" << "framesnede",
-				folder);
-		if(started)
-			break;
-	}
-#endif
-	if(!started)
-	{
-		QMessageBox::warning(
-				this,
-				tr("FrameSnede"),
-				tr("FrameSnede kon niet starten. Op Windows hoort starten.bat in de map framesnede. Elders is Python 3.10 of nieuwer nodig."));
-		return;
-	}
-	statusBar()->showMessage(
-			tr("FrameSnede gestart. De bediening opent in de browser."),
-			8000);
+	if(framesnedeWindow.isNull())
+		framesnedeWindow = new FrameSnedeWindow(folder, this);
+	framesnedeWindow->show();
+	framesnedeWindow->raise();
+	framesnedeWindow->activateWindow();
 }
 
 void MainWindow::on_frame_numberSpinBox_editingFinished()
