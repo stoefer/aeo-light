@@ -26,6 +26,7 @@
 #include <QAbstractItemView>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDateTime>
 #include <QDir>
 #include <QEvent>
 #include <QEventLoop>
@@ -159,6 +160,40 @@ void keepTabTextWhole(QTabWidget *tabs)
 			" border-color: #74a6d8; font-weight: 500; }"
 			"QTabBar::tab:hover:!selected { background: #454545; }")
 			.arg(widest + 48));
+}
+
+void paintCount(QLabel *label, bool large)
+{
+	label->setAlignment(Qt::AlignCenter);
+	label->setWordWrap(true);
+	label->setStyleSheet(large
+			? QString("QLabel { background: #1f1f1f; color: #f0f0f0; border: 1px solid #555555; padding: 10px 8px; font-size: 15px; }")
+			: QString("QLabel { background: #1a1a1a; color: #d8d8d8; border: 1px solid #444444; padding: 4px 6px; font-size: 11px; }"));
+}
+
+void paintEta(QLabel *label)
+{
+	label->setWordWrap(true);
+	label->setStyleSheet("QLabel { color: #f0c14a; font-size: 12px; }");
+	label->setText(QObject::tr("Resterende tijd: -"));
+}
+
+QString formatDuration(qint64 milliseconds)
+{
+	qint64 seconds = qMax(qint64(1), milliseconds / 1000);
+	const qint64 minutes = seconds / 60;
+	const qint64 rest = seconds % 60;
+	if(minutes < 60)
+	{
+		if(rest)
+			return QObject::tr("%1 min %2 s").arg(minutes).arg(rest);
+		return QObject::tr("%1 min").arg(minutes);
+	}
+	const qint64 hours = minutes / 60;
+	const qint64 minuteRest = minutes % 60;
+	if(minuteRest)
+		return QObject::tr("%1 u %2 min").arg(hours).arg(minuteRest);
+	return QObject::tr("%1 u").arg(hours);
 }
 
 QProcessEnvironment pythonEnvironment()
@@ -531,6 +566,34 @@ void FrameSnedeWindow::buildUi()
 	paintGold(prevButton);
 	paintGold(nextButton);
 	paintGold(gotoButton);
+	findDupButton = new QPushButton(tr("Zoek identieke frames"), this);
+	extractDupButton = new QPushButton(tr("Verplaats naar dubbel"), this);
+	paintDanger(findDupButton);
+	paintGold(extractDupButton);
+	shiftSpin = new QSpinBox(this);
+	shiftSpin->setRange(0, 4000);
+	shiftSpin->setSpecialValueText(tr("automatisch"));
+	shiftSpin->setValue(0);
+	inputCountDisplay = new QLabel(tr("Bronmap: geen map"), this);
+	outputCountDisplay = new QLabel(tr("Doelmap: niet gekozen"), this);
+	faultCountDisplay = new QLabel(tr("Foute frames: 0"), this);
+	dupCountDisplay = new QLabel(tr("Dubbele frames: 0"), this);
+	processEta = new QLabel(this);
+	scanEta = new QLabel(this);
+	dupEta = new QLabel(this);
+	statusEta = new QLabel(this);
+	dupSummary = new QLabel(this);
+	dupSummary->setWordWrap(true);
+	dupList = new QListWidget(this);
+	dupList->setMaximumHeight(96);
+	paintCount(inputCountDisplay, true);
+	paintCount(outputCountDisplay, true);
+	paintCount(faultCountDisplay, false);
+	paintCount(dupCountDisplay, false);
+	paintEta(processEta);
+	paintEta(scanEta);
+	paintEta(dupEta);
+	paintEta(statusEta);
 
 	sideBox = new QComboBox(this);
 	sideBox->addItem(tr("Automatisch"), QString("auto"));
@@ -598,10 +661,32 @@ void FrameSnedeWindow::buildUi()
 	outputRow->addWidget(outputEdit, 1);
 	outputRow->addWidget(chooseOutputButton);
 	sourceLayout->addLayout(sourceRow);
-	sourceLayout->addWidget(countLabel);
+	QHBoxLayout *bigCounts = new QHBoxLayout();
+	bigCounts->addWidget(inputCountDisplay, 1);
+	bigCounts->addWidget(outputCountDisplay, 1);
+	sourceLayout->addLayout(bigCounts);
+	QHBoxLayout *smallCounts = new QHBoxLayout();
+	smallCounts->addWidget(faultCountDisplay, 1);
+	smallCounts->addWidget(dupCountDisplay, 1);
+	sourceLayout->addLayout(smallCounts);
 	sourceLayout->addLayout(outputRow);
 	sourceLayout->addWidget(processButton);
+	sourceLayout->addWidget(processEta);
 	sourceLayout->addWidget(processSummary);
+	QLabel *dupHint = new QLabel(
+			tr("Zoek identieke frames vergelijkt opeenvolgende opnames. De afwijkende opname gaat naar de map dubbel in de bronmap. De andere blijft staan."),
+			this);
+	dupHint->setWordWrap(true);
+	sourceLayout->addWidget(dupHint);
+	QHBoxLayout *shiftRow = new QHBoxLayout();
+	shiftRow->addWidget(new QLabel(tr("Verschuiving in pixels"), this));
+	shiftRow->addWidget(shiftSpin, 1);
+	sourceLayout->addLayout(shiftRow);
+	sourceLayout->addWidget(findDupButton);
+	sourceLayout->addWidget(dupEta);
+	sourceLayout->addWidget(dupSummary);
+	sourceLayout->addWidget(dupList);
+	sourceLayout->addWidget(extractDupButton);
 	sourceLayout->addStretch(1);
 
 	QWidget *perfTab = new QWidget(this);
@@ -635,6 +720,7 @@ void FrameSnedeWindow::buildUi()
 	faultLayout->addWidget(rescanButton);
 	faultLayout->addWidget(folderButton);
 	faultLayout->addWidget(restoreButton);
+	faultLayout->addWidget(scanEta);
 	faultLayout->addWidget(scanSummary);
 	QLabel *moveHint = new QLabel(
 			tr("Wis frame en Verplaats frame zetten het beeld in de map Foute frames in de bronmap. Het bestand blijft daar staan."),
@@ -681,6 +767,7 @@ void FrameSnedeWindow::buildUi()
 
 	QHBoxLayout *statusRow = new QHBoxLayout();
 	statusRow->addWidget(statusLabel, 1);
+	statusRow->addWidget(statusEta);
 	statusRow->addWidget(stopButton);
 
 	QVBoxLayout *root = new QVBoxLayout(this);
@@ -707,11 +794,14 @@ void FrameSnedeWindow::buildUi()
 		openNamedProject(projectList->currentData().toString());
 	});
 	connect(closeProjectButton, &QPushButton::clicked, this, [this]() { closeLinkedProject(); });
+	connect(findDupButton, &QPushButton::clicked, this, [this]() { armDuplicates(); });
+	connect(extractDupButton, &QPushButton::clicked, this, [this]() { armExtract(); });
 	{
 		QList<QPushButton *> pressButtons;
 		pressButtons << saveProjectButton << openProjectButton << closeProjectButton
 				<< scanButton << rescanButton << folderButton << restoreButton
-				<< wipeButton << moveButton << prevButton << nextButton << gotoButton;
+				<< wipeButton << moveButton << prevButton << nextButton << gotoButton
+				<< findDupButton << extractDupButton;
 		for(int i = 0; i < pressButtons.size(); ++i)
 		{
 			QPushButton *button = pressButtons.at(i);
@@ -1012,6 +1102,11 @@ void FrameSnedeWindow::paintButtons()
 	wipeButton->setEnabled(canShift);
 	moveButton->setEnabled(canShift);
 	gotoButton->setEnabled(canShift);
+	findDupButton->setEnabled(canRun);
+	extractDupButton->setEnabled(!jobActive && !duplicateNames.isEmpty());
+	extractDupButton->setVisible(!duplicateNames.isEmpty());
+	dupList->setVisible(!duplicateNames.isEmpty());
+	shiftSpin->setEnabled(!jobActive && !frames.isEmpty());
 	saveProjectButton->setEnabled(engineReady && !jobActive && !inputDir.isEmpty());
 	openProjectButton->setEnabled(engineReady && !jobActive && projectList->count() > 0);
 	closeProjectButton->setEnabled(engineReady && !jobActive);
@@ -1039,6 +1134,16 @@ void FrameSnedeWindow::paintButtons()
 		folderButton->setText(tr("Her-scan de hele map"));
 	else
 		folderButton->setText(tr("Ja, hele map"));
+	if(confirmKind != ConfirmDuplicates)
+		findDupButton->setText(tr("Zoek identieke frames"));
+	else
+		findDupButton->setText(tr("Ja, zoek"));
+	if(confirmKind != ConfirmExtract)
+		extractDupButton->setText(duplicateNames.size() == 1
+				? tr("Verplaats naar dubbel")
+				: tr("Verplaats %1 naar dubbel").arg(duplicateNames.size()));
+	else
+		extractDupButton->setText(tr("Ja, verplaats"));
 	const int keptCount = kept.size();
 	restoreButton->setText(keptCount == 1
 			? tr("Zet het vorige foute frame terug")
@@ -1380,6 +1485,7 @@ void FrameSnedeWindow::rebuildFaults()
 		item->setData(Qt::UserRole, i);
 	}
 	selectFaultRow();
+	paintCounts();
 }
 
 void FrameSnedeWindow::rememberFaults()
@@ -1498,6 +1604,9 @@ void FrameSnedeWindow::startScanJob(bool subset, bool fullFolder)
 	}
 	rememberFaults();
 	fullRescan = fullFolder;
+	jobKind = QString("scan");
+	scanEta->setText(tr("Resterende tijd: berekenen..."));
+	statusEta->setText(scanEta->text());
 	scanSummary->setText(subset
 			? tr("Foute frames opnieuw meten...")
 			: (fullFolder ? tr("Hele map opnieuw meten...") : tr("Map scannen...")));
@@ -1534,7 +1643,11 @@ void FrameSnedeWindow::startProcess()
 	}
 	QJsonObject body = jobBody(false);
 	body.insert("output_dir", outputDir);
+	outputBase = qMax(0, outputImages);
+	jobKind = QString("process");
 	processSummary->setText(tr("Bezig met uitsnijden..."));
+	processEta->setText(tr("Resterende tijd: berekenen..."));
+	statusEta->setText(processEta->text());
 	setStatus(processSummary->text(), false);
 	send("POST", "/api/process", QJsonDocument(body).toJson(QJsonDocument::Compact),
 			[this](const QJsonObject &) { beginJob(); },
@@ -1557,6 +1670,7 @@ void FrameSnedeWindow::cancelJob()
 void FrameSnedeWindow::beginJob()
 {
 	jobActive = true;
+	jobStartedMs = QDateTime::currentMSecsSinceEpoch();
 	pollErrors = 0;
 	confirmKind = ConfirmNone;
 	armTimer->stop();
@@ -1602,8 +1716,12 @@ void FrameSnedeWindow::onJob(const QJsonObject &job)
 	const QString kind = job.value("kind").toString();
 	if(kind == "scan")
 		finishScan(job);
+	else if(kind == "duplicates")
+		finishDuplicates(job);
 	else
 		finishProcess(job);
+	resetEta();
+	paintCounts();
 	paintButtons();
 	syncView();
 }
@@ -1614,18 +1732,42 @@ void FrameSnedeWindow::showProgress(const QJsonObject &job)
 	const QString kind = job.value("kind").toString();
 	if(kind == "scan")
 		label = (job.value("rescan").toBool() || fullRescan) ? tr("Her-scan") : tr("Scannen");
+	else if(kind == "duplicates")
+		label = tr("Identieke frames");
 	else if(kind == "process")
 		label = tr("Uitsnijden");
+	jobKind = kind;
+	const int current = job.value("current").toInt();
+	const int total = job.value("total").toInt();
 	const QString text = tr("%1 %2 / %3 - %4")
 			.arg(label)
-			.arg(job.value("current").toInt())
-			.arg(job.value("total").toInt())
+			.arg(current)
+			.arg(total)
 			.arg(job.value("name").toString());
+	const QString eta = remainingTime(current, total);
 	setStatus(text, false);
+	statusEta->setText(eta);
 	if(kind == "scan")
+	{
 		scanSummary->setText(text);
+		scanEta->setText(eta);
+	}
+	else if(kind == "duplicates")
+	{
+		dupSummary->setText(text);
+		dupEta->setText(eta);
+	}
 	else
+	{
 		processSummary->setText(text);
+		processEta->setText(eta);
+		if(kind == "process")
+		{
+			outputImages = outputBase + job.value("succeeded").toInt();
+			outputExists = outputImages > 0 || outputExists;
+			paintCounts();
+		}
+	}
 }
 
 void FrameSnedeWindow::finishScan(const QJsonObject &job)
@@ -1797,6 +1939,241 @@ void FrameSnedeWindow::finishProcess(const QJsonObject &job)
 		summary += tr(" Rapport: %1").arg(report);
 	processSummary->setText(summary);
 	setStatus(summary, false);
+	refreshOutputCount();
+}
+
+QString FrameSnedeWindow::remainingTime(int current, int total) const
+{
+	const int done = qMax(0, current - 1);
+	if(total <= 0 || done < 1 || jobStartedMs <= 0)
+		return tr("Resterende tijd: berekenen...");
+	const qint64 elapsed = QDateTime::currentMSecsSinceEpoch() - jobStartedMs;
+	if(elapsed <= 0)
+		return tr("Resterende tijd: berekenen...");
+	const double remaining = (double(elapsed) / double(done)) * double(total - done);
+	if(remaining < 1000.0)
+		return tr("Resterende tijd: minder dan een seconde");
+	return tr("Resterende tijd: nog %1").arg(formatDuration(qint64(remaining)));
+}
+
+void FrameSnedeWindow::resetEta()
+{
+	const QString idle = tr("Resterende tijd: -");
+	processEta->setText(idle);
+	scanEta->setText(idle);
+	dupEta->setText(idle);
+	statusEta->setText(idle);
+	jobStartedMs = 0;
+}
+
+void FrameSnedeWindow::paintCounts()
+{
+	if(inputDir.isEmpty())
+		inputCountDisplay->setText(tr("Bronmap: geen map"));
+	else if(frames.size() == 1)
+		inputCountDisplay->setText(tr("Bronmap: 1 frame"));
+	else
+		inputCountDisplay->setText(tr("Bronmap: %1 frames").arg(frames.size()));
+	if(outputDir.trimmed().isEmpty())
+		outputCountDisplay->setText(tr("Doelmap: niet gekozen"));
+	else if(!outputExists && outputImages < 0)
+		outputCountDisplay->setText(tr("Doelmap: nog geen map"));
+	else if(outputImages == 1)
+		outputCountDisplay->setText(tr("Doelmap: 1 frame"));
+	else
+		outputCountDisplay->setText(tr("Doelmap: %1 frames").arg(qMax(0, outputImages)));
+	faultCountDisplay->setText(faults.size() == 1
+			? tr("Foute frames: 1")
+			: tr("Foute frames: %1").arg(faults.size()));
+	dupCountDisplay->setText(duplicateNames.size() == 1
+			? tr("Dubbele frames: 1")
+			: tr("Dubbele frames: %1").arg(duplicateNames.size()));
+}
+
+void FrameSnedeWindow::refreshOutputCount()
+{
+	const int token = ++outputCountToken;
+	if(!engineReady || outputDir.trimmed().isEmpty())
+	{
+		outputImages = -1;
+		outputExists = false;
+		paintCounts();
+		return;
+	}
+	const QString path = QString("/api/count?path=%1")
+			.arg(QString::fromUtf8(QUrl::toPercentEncoding(outputDir)));
+	send("GET", path, QByteArray(),
+			[this, token](const QJsonObject &result) {
+		if(token != outputCountToken)
+			return;
+		if(jobActive && jobKind == "process")
+			return;
+		outputExists = result.value("exists").toBool();
+		outputImages = result.value("images").toInt();
+		paintCounts();
+	},
+			[this, token](const QString &) {
+		if(token != outputCountToken || (jobActive && jobKind == "process"))
+			return;
+		outputImages = -1;
+		outputExists = false;
+		paintCounts();
+	});
+}
+
+void FrameSnedeWindow::rebuildDuplicates()
+{
+	dupList->clear();
+	for(int i = 0; i < duplicateNames.size() && i < duplicateMessages.size(); ++i)
+	{
+		QListWidgetItem *item = new QListWidgetItem(duplicateMessages.at(i), dupList);
+		item->setData(Qt::UserRole, duplicateNames.at(i));
+	}
+	paintCounts();
+	paintButtons();
+}
+
+void FrameSnedeWindow::armDuplicates()
+{
+	if(!readyForJob() || jobSide().isEmpty())
+	{
+		setStatus(tr("Er is nog geen perforatie gevonden om de opnames te vergelijken."), true);
+		return;
+	}
+	if(confirmKind != ConfirmDuplicates)
+	{
+		confirmKind = ConfirmDuplicates;
+		armTimer->start(5000);
+		paintButtons();
+		setStatus(tr("Het zoeken kan even duren. Klik nogmaals om identieke frames te zoeken."), false);
+		return;
+	}
+	confirmKind = ConfirmNone;
+	armTimer->stop();
+	paintButtons();
+	startDuplicates();
+}
+
+void FrameSnedeWindow::startDuplicates()
+{
+	const QString side = jobSide();
+	if(!readyForJob() || side.isEmpty())
+	{
+		setStatus(tr("Er is nog geen perforatie gevonden om de opnames te vergelijken."), true);
+		return;
+	}
+	duplicateNames.clear();
+	duplicateMessages.clear();
+	rebuildDuplicates();
+	QJsonObject body = jobBody(false);
+	if(shiftSpin->value() > 0)
+		body.insert("shift_pixels", shiftSpin->value());
+	jobKind = QString("duplicates");
+	dupSummary->setText(tr("Identieke frames zoeken..."));
+	dupEta->setText(tr("Resterende tijd: berekenen..."));
+	statusEta->setText(dupEta->text());
+	setStatus(dupSummary->text(), false);
+	send("POST", "/api/duplicates", QJsonDocument(body).toJson(QJsonDocument::Compact),
+			[this](const QJsonObject &) { beginJob(); },
+			[this](const QString &message) {
+		dupSummary->setText(message);
+		setStatus(message, true);
+		resetEta();
+	});
+}
+
+void FrameSnedeWindow::finishDuplicates(const QJsonObject &job)
+{
+	const QString error = job.value("error").toString();
+	if(!error.isEmpty())
+	{
+		dupSummary->setText(error);
+		setStatus(error, true);
+		return;
+	}
+	duplicateNames.clear();
+	duplicateMessages.clear();
+	const QJsonArray found = job.value("duplicates").toArray();
+	for(int i = 0; i < found.size(); ++i)
+	{
+		const QJsonObject item = found.at(i).toObject();
+		const QString name = item.value("name").toString();
+		if(name.isEmpty() || duplicateNames.contains(name))
+			continue;
+		duplicateNames.append(name);
+		const QString message = item.value("message").toString();
+		duplicateMessages.append(message.isEmpty() ? name : message);
+	}
+	const QString stopped = job.value("cancelled").toBool() ? tr("Gestopt. ") : QString();
+	if(duplicateNames.isEmpty())
+		dupSummary->setText(stopped + tr("Geen identieke frames gevonden."));
+	else if(duplicateNames.size() == 1)
+		dupSummary->setText(stopped + tr("1 identiek frame. Verplaats het naar de map dubbel."));
+	else
+		dupSummary->setText(stopped + tr("%1 identieke frames. Verplaats ze naar de map dubbel.").arg(duplicateNames.size()));
+	setStatus(dupSummary->text(), false);
+	rebuildDuplicates();
+}
+
+void FrameSnedeWindow::armExtract()
+{
+	if(jobActive || duplicateNames.isEmpty())
+	{
+		setStatus(tr("Er zijn geen identieke frames om te verplaatsen."), true);
+		return;
+	}
+	if(confirmKind != ConfirmExtract)
+	{
+		confirmKind = ConfirmExtract;
+		armTimer->start(5000);
+		paintButtons();
+		setStatus(tr("De afwijkende opnames verhuizen naar de map dubbel in de bronmap. De andere opname blijft staan. Klik nogmaals om te verplaatsen."), false);
+		return;
+	}
+	confirmKind = ConfirmNone;
+	armTimer->stop();
+	paintButtons();
+	extractDuplicates();
+}
+
+void FrameSnedeWindow::extractDuplicates()
+{
+	if(duplicateNames.isEmpty() || jobActive)
+		return;
+	QJsonArray names;
+	for(int i = 0; i < duplicateNames.size(); ++i)
+		names.append(duplicateNames.at(i));
+	QJsonObject body;
+	body.insert("names", names);
+	send("POST", "/api/duplicates/extract", QJsonDocument(body).toJson(QJsonDocument::Compact),
+			[this](const QJsonObject &result) {
+		const QString message = result.value("moved").toArray().size() == 1
+				? tr("1 opname staat nu in de map dubbel. De andere blijft staan.")
+				: tr("%1 opnames staan nu in de map dubbel. De andere blijven staan.")
+						.arg(result.value("moved").toArray().size());
+		duplicateNames.clear();
+		duplicateMessages.clear();
+		QJsonObject moved = result;
+		moved.insert("message", message);
+		if(!moved.contains("index"))
+		{
+			const QString current = frames.value(index);
+			const QJsonArray next = result.value("frames").toArray();
+			int place = next.isEmpty() ? 0 : qMin(index, next.size() - 1);
+			for(int i = 0; i < next.size(); ++i)
+			{
+				if(next.at(i).toString() == current)
+				{
+					place = i;
+					break;
+				}
+			}
+			moved.insert("index", place);
+		}
+		applyMoved(moved);
+		dupSummary->setText(message);
+	},
+			[this](const QString &message) { setStatus(message, true); });
 }
 
 void FrameSnedeWindow::restoreFaults()
@@ -1856,6 +2233,7 @@ void FrameSnedeWindow::chooseOutput()
 	outputDir = picked;
 	outputEdit->setText(outputDir);
 	paintButtons();
+	refreshOutputCount();
 }
 
 void FrameSnedeWindow::openSource(const QString &path)
@@ -1889,6 +2267,9 @@ void FrameSnedeWindow::openSource(const QString &path)
 		refH = 0;
 		index = 0;
 		lastSuggestion = QJsonObject();
+		duplicateNames.clear();
+		duplicateMessages.clear();
+		rebuildDuplicates();
 		setBrowseChecked(false);
 		if(restoring)
 			applyRestore(restore);
@@ -2221,6 +2602,11 @@ void FrameSnedeWindow::closeLinkedProject()
 		refW = 0;
 		refH = 0;
 		index = 0;
+		outputImages = -1;
+		outputExists = false;
+		duplicateNames.clear();
+		duplicateMessages.clear();
+		dupSummary->clear();
 		projectName.clear();
 		projectSaved = false;
 		projectNameEdit->clear();
@@ -2229,6 +2615,7 @@ void FrameSnedeWindow::closeLinkedProject()
 		view->clearImage();
 		countLabel->setText(tr("Geen bronmap"));
 		scanSummary->clear();
+		rebuildDuplicates();
 		rebuildFaults();
 		updateTransport();
 		paintButtons();
@@ -2331,6 +2718,19 @@ void FrameSnedeWindow::applyMoved(const QJsonObject &result)
 	QSet<QString> present;
 	for(int i = 0; i < frames.size(); ++i)
 		present.insert(frames.at(i));
+	QStringList nextNames;
+	QStringList nextMessages;
+	for(int i = 0; i < duplicateNames.size() && i < duplicateMessages.size(); ++i)
+	{
+		if(present.contains(duplicateNames.at(i)))
+		{
+			nextNames.append(duplicateNames.at(i));
+			nextMessages.append(duplicateMessages.at(i));
+		}
+	}
+	duplicateNames = nextNames;
+	duplicateMessages = nextMessages;
+	rebuildDuplicates();
 	QHash<QString, QString> nextFaults;
 	QHash<QString, QString>::const_iterator it = faults.constBegin();
 	while(it != faults.constEnd())
