@@ -48,16 +48,17 @@ def insertion_name(names: list[str], index: int, where: str, suffix: str) -> str
     return name_between(before, after, suffix, set(names))
 
 
-def remove_frame(folder: Path, name: str) -> Path:
-    """Verhuis één beeld naar de map verwijderd. Het bestand blijft staan."""
+def remove_frame(folder: Path, name: str, destination_name: str = "verwijderd") -> Path:
+    """Verhuis één beeld naar een map in de bronmap. Het bestand blijft staan."""
 
     folder = folder.resolve()
     source = _source_file(folder, name)
     if source is None:
         raise ValueError("Dat frame staat niet meer in de bronmap.")
-    destination = folder / "verwijderd"
+    folder_name = _folder_name(destination_name)
+    destination = folder / folder_name
     if destination.exists() and not destination.is_dir():
-        raise ValueError("Er staat al een bestand met de naam verwijderd in de bronmap.")
+        raise ValueError(f"Er staat al een bestand met de naam {folder_name} in de bronmap.")
     destination.mkdir(exist_ok=True)
     target = _free_target(destination, source.name)
     source.rename(target)
@@ -75,9 +76,8 @@ def insert_frame(folder: Path, names: list[str], index: int, where: str, source:
     target = folder / new_name
     if target.exists():
         raise ValueError("Die naam is intussen in gebruik.")
-    removed = folder / "verwijderd"
     try:
-        if source.parent == removed:
+        if source.parent in {folder / "verwijderd", folder / "Foute frames"}:
             source.rename(target)
         else:
             shutil.copy2(source, target)
@@ -143,6 +143,13 @@ def _trailing_number(stem: str) -> tuple[str, int, int] | None:
         return None
     raw = stem[end:]
     return stem[:end], int(raw), len(raw)
+
+
+def _folder_name(raw: str) -> str:
+    name = str(raw or "verwijderd").strip()
+    if not name or name in {".", ".."} or any(mark in name for mark in "/\\") or name.startswith("."):
+        raise ValueError("Die mapnaam kan niet.")
+    return name
 
 
 def _source_file(folder: Path, name: str) -> Path | None:

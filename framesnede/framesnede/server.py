@@ -1164,19 +1164,38 @@ def _replace_open_frames(folder: Path) -> list[Path]:
 
 
 def _remove_frame(payload: dict) -> dict:
-    index = int(payload.get("index", -1))
     folder, frames = _open_frames()
-    if index < 0 or index >= len(frames):
-        raise ValueError("Er is geen frame in beeld.")
-    name = frames[index].name
-    target = remove_frame(folder, name)
+    present = {frame.name: index for index, frame in enumerate(frames)}
+    requested = payload.get("names")
+    names: list[str] = []
+    if isinstance(requested, list) and requested:
+        for raw in requested:
+            name = raw if isinstance(raw, str) else ""
+            if name in present and name not in names:
+                names.append(name)
+        if not names:
+            raise ValueError("Die frames staan niet meer in de bronmap.")
+        first = present[names[0]]
+    else:
+        index = int(payload.get("index", -1))
+        if index < 0 or index >= len(frames):
+            raise ValueError("Er is geen frame in beeld.")
+        names = [frames[index].name]
+        first = index
+    destination = str(payload.get("folder") or "verwijderd")
+    target = remove_frame(folder, names[0], destination)
+    for name in names[1:]:
+        remove_frame(folder, name, destination)
     updated = _replace_open_frames(folder)
-    show = min(index, max(0, len(updated) - 1))
+    show = min(first, max(0, len(updated) - 1))
+    label = names[0] if len(names) == 1 else f"{len(names)} frames"
+    verb = "staat" if len(names) == 1 else "staan"
     return {
         "frames": [frame.name for frame in updated],
         "index": show,
-        "removed": name,
-        "message": f"{name} staat nu in de map verwijderd.",
+        "removed": names[0] if len(names) == 1 else names,
+        "moved": names,
+        "message": f"{label} {verb} nu in de map {target.parent.name}.",
         "folder": str(target.parent),
     }
 

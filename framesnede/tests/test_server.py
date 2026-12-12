@@ -681,3 +681,33 @@ def test_previous_faults_stay_when_the_new_list_is_empty(tmp_path: Path, monkeyp
         server.shutdown()
         server.server_close()
         reset_state()
+
+
+def test_remove_can_move_named_frames_into_foute_frames(tmp_path: Path):
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    source = tmp_path / "scans"
+    source.mkdir()
+    image = np.zeros((8, 8, 3), dtype=np.uint8)
+    for name in ("a.png", "b.png", "c.png"):
+        Image.fromarray(image, mode="RGB").save(source / name)
+    try:
+        _request(base, "/api/open", {"path": str(source)})
+        result = _request(
+            base,
+            "/api/frame/remove",
+            {"names": ["c.png", "a.png"], "folder": "Foute frames"},
+        )
+        assert result["frames"] == ["b.png"]
+        assert result["moved"] == ["c.png", "a.png"]
+        assert "Foute frames" in result["message"]
+        assert (source / "Foute frames" / "a.png").is_file()
+        assert (source / "Foute frames" / "c.png").is_file()
+        assert not (source / "a.png").exists()
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()

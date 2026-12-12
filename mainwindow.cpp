@@ -116,6 +116,10 @@
 #include "extractdialog.h"
 #include "framesnedewindow.h"
 
+#include <QPointer>
+
+static QPointer<FrameSnedeWindow> framesnedeWindow;
+
 #ifdef USE_MUX_HACK
 #include <stdlib.h>
 #include <stdio.h>
@@ -1322,6 +1326,7 @@ MainWindow::MainWindow(QWidget *parent) :
 	ui(new Ui::MainWindow)
 {
 	ui->setupUi(this);
+	InstallFrameSnedeProjectMenu();
 	ApplyThemeFromSettings();
 
     #ifdef Q_OS_WIN
@@ -5225,6 +5230,9 @@ bool MainWindow::NewSource(QString filename, SourceFormat ft)
 //********************* Project Load and Save *********************************
 bool MainWindow::saveproject(QString fn)
 {
+	if(!framesnedeWindow.isNull() && framesnedeWindow->hasOpenFolder())
+		framesnedeWindow->saveLinkedProject();
+
 	QFile file(fn);
 	if(!file.open(QIODevice::WriteOnly))
 	{
@@ -5394,6 +5402,9 @@ bool MainWindow::saveproject(QTextStream &out)
 	out<<"View Auto Detect Line = "
 			<<int(ui->showAutoDetectLineCheckBox->isChecked())<<"\n";
 	out<<"View Frame = "<<ui->frame_numberSpinBox->value()<<"\n";
+
+	if(!framesnedeWindow.isNull() && !framesnedeWindow->linkedProjectName().isEmpty())
+		out<<"FrameSnede Project = "<<framesnedeWindow->linkedProjectName()<<"\n";
 
 	return true;
 }
@@ -6340,8 +6351,14 @@ QString MainWindow::PromptRelinkProjectSource(
 
 bool MainWindow::OpenProject(QString fn)
 {
+	pendingFrameSnedeProject.clear();
 	if(LoadProjectSource(fn))
-		return LoadProjectSettings(fn);
+	{
+		const bool ok = LoadProjectSettings(fn);
+		if(ok)
+			OpenLinkedFrameSnede();
+		return ok;
+	}
 	return false;
 }
 
@@ -6781,6 +6798,8 @@ bool MainWindow::LoadProjectSettings(QString fn)
 			ui->showAutoDetectLineCheckBox->setChecked(value.toInt());
 		if (key == "View Frame")
 			ui->frame_numberSpinBox->setValue(value.toInt());
+		if (key == "FrameSnede Project")
+			pendingFrameSnedeProject = value.trimmed();
 
 		if(key.contains("DeleteMe"))
 			deleteMe = (value.contains("true"));
@@ -12005,8 +12024,6 @@ void MainWindow::on_actionQuit_triggered()
 	close();
 }
 
-static QPointer<FrameSnedeWindow> framesnedeWindow;
-
 static QString FrameSnedeDirectory()
 {
 	QStringList starts;
@@ -12035,6 +12052,11 @@ static QString FrameSnedeDirectory()
 
 void MainWindow::on_actionStartFrameSnede_triggered()
 {
+	EnsureFrameSnede();
+}
+
+FrameSnedeWindow *MainWindow::EnsureFrameSnede()
+{
 	const QString folder = FrameSnedeDirectory();
 	if(folder.isEmpty())
 	{
@@ -12042,13 +12064,48 @@ void MainWindow::on_actionStartFrameSnede_triggered()
 				this,
 				tr("FrameSnede"),
 				tr("FrameSnede is niet gevonden. Zet de map framesnede naast AEO-Light, of start vanuit de bronmap."));
-		return;
+		return 0;
 	}
 	if(framesnedeWindow.isNull())
 		framesnedeWindow = new FrameSnedeWindow(folder, this);
 	framesnedeWindow->show();
 	framesnedeWindow->raise();
 	framesnedeWindow->activateWindow();
+	return framesnedeWindow;
+}
+
+void MainWindow::OpenLinkedFrameSnede()
+{
+	if(pendingFrameSnedeProject.isEmpty())
+		return;
+	FrameSnedeWindow *window = EnsureFrameSnede();
+	if(window)
+		window->openNamedProject(pendingFrameSnedeProject);
+}
+
+void MainWindow::InstallFrameSnedeProjectMenu()
+{
+	ui->menuFrameSnede->addSeparator();
+	QAction *save = ui->menuFrameSnede->addAction(tr("Bewaar project"));
+	QAction *open = ui->menuFrameSnede->addAction(tr("Open project"));
+	QAction *close = ui->menuFrameSnede->addAction(tr("Close project"));
+	connect(save, &QAction::triggered, this, [this]() {
+		FrameSnedeWindow *window = EnsureFrameSnede();
+		if(!window)
+			return;
+		window->showProjectPage();
+		window->saveLinkedProject();
+	});
+	connect(open, &QAction::triggered, this, [this]() {
+		FrameSnedeWindow *window = EnsureFrameSnede();
+		if(window)
+			window->showProjectPage();
+	});
+	connect(close, &QAction::triggered, this, [this]() {
+		FrameSnedeWindow *window = EnsureFrameSnede();
+		if(window)
+			window->closeLinkedProject();
+	});
 }
 
 void MainWindow::on_frame_numberSpinBox_editingFinished()
