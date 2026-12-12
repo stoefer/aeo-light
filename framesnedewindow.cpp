@@ -30,6 +30,8 @@
 #include <QEvent>
 #include <QEventLoop>
 #include <QFileDialog>
+#include <QFont>
+#include <QFontMetrics>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QImage>
@@ -90,32 +92,73 @@ bool sameFaultSet(const QHash<QString, QString> &left, const QHash<QString, QStr
 	return true;
 }
 
+void paintButton(QPushButton *button, const QString &fill, const QString &ink, const QString &pressed, const QString &disabled)
+{
+	button->setStyleSheet(QString(
+			"QPushButton { background: %1; color: %2; padding: 6px 10px; font-weight: 500; }"
+			"QPushButton:hover { background: %1; }"
+			"QPushButton:pressed, QPushButton[held=\"true\"] { background: %3; }"
+			"QPushButton:disabled { background: %4; color: #c8c0b0; }")
+			.arg(fill, ink, pressed, disabled));
+}
+
 void paintDanger(QPushButton *button)
 {
-	button->setStyleSheet(
-			"QPushButton { background: #e15b4c; color: #2a0906; padding: 6px 10px; }"
-			"QPushButton:disabled { background: #6a4a44; color: #c8b8b4; }");
+	paintButton(button, "#e15b4c", "#2a0906", "#c44738", "#6a4a44");
 }
 
 void paintGold(QPushButton *button)
 {
-	button->setStyleSheet(
-			"QPushButton { background: #f0c14a; color: #2a2208; padding: 6px 10px; }"
-			"QPushButton:disabled { background: #6a6248; color: #c8c0b0; }");
+	paintButton(button, "#f0c14a", "#2a2208", "#c99a28", "#6a6248");
 }
 
 void paintOpen(QPushButton *button)
 {
-	button->setStyleSheet(
-			"QPushButton { background: #6fce8c; color: #14281c; padding: 6px 10px; }"
-			"QPushButton:disabled { background: #4a6a58; color: #c8d4cc; }");
+	paintButton(button, "#6fce8c", "#14281c", "#52b374", "#4a6a58");
 }
 
 void paintFresh(QPushButton *button)
 {
-	button->setStyleSheet(
-			"QPushButton { background: #8eb6ff; color: #1a2744; padding: 6px 10px; }"
-			"QPushButton:disabled { background: #4a5670; color: #c8d0dc; }");
+	paintButton(button, "#8eb6ff", "#1a2744", "#6d97e6", "#4a5670");
+}
+
+void rememberPress(QPushButton *button)
+{
+	button->setProperty("held", true);
+	button->style()->unpolish(button);
+	button->style()->polish(button);
+	button->update();
+	QTimer::singleShot(260, button, [button]() {
+		button->setProperty("held", false);
+		button->style()->unpolish(button);
+		button->style()->polish(button);
+		button->update();
+	});
+}
+
+void keepTabTextWhole(QTabWidget *tabs)
+{
+	QFont font = tabs->tabBar()->font();
+	font.setBold(false);
+	font.setWeight(QFont::Normal);
+	tabs->tabBar()->setFont(font);
+	QFont measure = font;
+	measure.setBold(true);
+	const QFontMetrics metrics(measure);
+	int widest = 0;
+	for(int i = 0; i < tabs->count(); ++i)
+		widest = qMax(widest, metrics.boundingRect(tabs->tabText(i)).width());
+	tabs->tabBar()->setExpanding(false);
+	tabs->tabBar()->setElideMode(Qt::ElideNone);
+	tabs->tabBar()->setUsesScrollButtons(true);
+	tabs->tabBar()->setStyleSheet(QString(
+			"QTabBar::tab { background: #363636; color: #e8e8e8; padding: 8px 18px;"
+			" margin-right: 2px; border: 1px solid #555555; border-bottom: none;"
+			" font-weight: 500; min-width: %1px; }"
+			"QTabBar::tab:selected { background: #4f8cc9; color: #ffffff;"
+			" border-color: #74a6d8; font-weight: 500; }"
+			"QTabBar::tab:hover:!selected { background: #454545; }")
+			.arg(widest + 48));
 }
 
 QProcessEnvironment pythonEnvironment()
@@ -485,6 +528,9 @@ void FrameSnedeWindow::buildUi()
 	paintDanger(saveProjectButton);
 	paintOpen(openProjectButton);
 	paintFresh(closeProjectButton);
+	paintGold(prevButton);
+	paintGold(nextButton);
+	paintGold(gotoButton);
 
 	sideBox = new QComboBox(this);
 	sideBox->addItem(tr("Automatisch"), QString("auto"));
@@ -521,7 +567,8 @@ void FrameSnedeWindow::buildUi()
 	faultList->setSelectionMode(QAbstractItemView::ExtendedSelection);
 	frameLabel = new QLabel(tr("Geen frame"), this);
 	frameLabel->setWordWrap(true);
-	skippedBox = new QCheckBox(tr("Alleen overgeslagen"), this);
+	skippedBox = new QCheckBox(tr("Alleen door foute frames"), this);
+	faultBrowseBox = new QCheckBox(tr("Alleen door foute frames"), this);
 	statusLabel = new QLabel(this);
 	statusLabel->setWordWrap(true);
 	statusLabel->setMinimumHeight(36);
@@ -583,6 +630,7 @@ void FrameSnedeWindow::buildUi()
 
 	QWidget *faultTab = new QWidget(this);
 	QVBoxLayout *faultLayout = new QVBoxLayout(faultTab);
+	faultLayout->addWidget(faultBrowseBox);
 	faultLayout->addWidget(scanButton);
 	faultLayout->addWidget(rescanButton);
 	faultLayout->addWidget(folderButton);
@@ -601,15 +649,13 @@ void FrameSnedeWindow::buildUi()
 
 	tabs = new QTabWidget(this);
 	tabs->setMinimumWidth(420);
-	tabs->tabBar()->setExpanding(false);
-	tabs->tabBar()->setElideMode(Qt::ElideNone);
-	tabs->tabBar()->setUsesScrollButtons(true);
 	tabs->addTab(projectTab, tr("Project"));
 	tabs->addTab(sourceTab, tr("Bronmap"));
 	tabs->addTab(perfTab, tr("Perforatie"));
 	tabs->addTab(lineTab, tr("Lijnen"));
 	tabs->addTab(faultTab, tr("Foute frames"));
 	tabs->setCurrentIndex(1);
+	keepTabTextWhole(tabs);
 
 	QHBoxLayout *transport = new QHBoxLayout();
 	transport->addWidget(prevButton);
@@ -617,13 +663,15 @@ void FrameSnedeWindow::buildUi()
 	transport->addWidget(gotoSpin);
 	transport->addWidget(gotoButton);
 	transport->addWidget(frameLabel, 1);
-	transport->addWidget(skippedBox);
+	QVBoxLayout *transportCol = new QVBoxLayout();
+	transportCol->addLayout(transport);
+	transportCol->addWidget(skippedBox);
 
 	QWidget *left = new QWidget(this);
 	QVBoxLayout *leftLayout = new QVBoxLayout(left);
 	leftLayout->setContentsMargins(0, 0, 0, 0);
 	leftLayout->addWidget(view, 1);
-	leftLayout->addLayout(transport);
+	leftLayout->addLayout(transportCol);
 
 	QSplitter *splitter = new QSplitter(Qt::Horizontal, this);
 	splitter->addWidget(left);
@@ -659,37 +707,24 @@ void FrameSnedeWindow::buildUi()
 		openNamedProject(projectList->currentData().toString());
 	});
 	connect(closeProjectButton, &QPushButton::clicked, this, [this]() { closeLinkedProject(); });
+	{
+		QList<QPushButton *> pressButtons;
+		pressButtons << saveProjectButton << openProjectButton << closeProjectButton
+				<< scanButton << rescanButton << folderButton << restoreButton
+				<< wipeButton << moveButton << prevButton << nextButton << gotoButton;
+		for(int i = 0; i < pressButtons.size(); ++i)
+		{
+			QPushButton *button = pressButtons.at(i);
+			connect(button, &QPushButton::clicked, button, [button]() { rememberPress(button); });
+		}
+	}
 	connect(lockBox, &QCheckBox::toggled, this, [this](bool checked) {
 		cropLocked = checked;
 		syncView();
 		paintButtons();
 	});
-	connect(skippedBox, &QCheckBox::toggled, this, [this](bool checked) {
-		if(applying)
-			return;
-		if(checked && faults.isEmpty())
-		{
-			QSignalBlocker block(skippedBox);
-			skippedBox->setChecked(false);
-			setStatus(tr("Er zijn geen foute frames."), true);
-			return;
-		}
-		skippedOnly = checked;
-		if(skippedOnly && !faults.contains(frames.value(index)))
-		{
-			const int first = firstFaultIndex();
-			if(first >= 0)
-			{
-				syncView();
-				paintButtons();
-				loadFrame(first);
-				return;
-			}
-		}
-		syncView();
-		paintButtons();
-		updateTransport();
-	});
+	connect(skippedBox, &QCheckBox::toggled, this, [this](bool checked) { applyBrowse(checked); });
+	connect(faultBrowseBox, &QCheckBox::toggled, this, [this](bool checked) { applyBrowse(checked); });
 	connect(sideBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
 			this, [this](int) {
 		if(!applying && !frames.isEmpty())
@@ -972,6 +1007,7 @@ void FrameSnedeWindow::paintButtons()
 	lockBox->setEnabled(haveOffsets && !jobActive);
 	resetButton->setEnabled(realPerf && boxOk(lastSuggestion) && !hold && !jobActive);
 	skippedBox->setEnabled(!faults.isEmpty());
+	faultBrowseBox->setEnabled(!faults.isEmpty());
 	const bool canShift = engineReady && !frames.isEmpty() && !jobActive;
 	wipeButton->setEnabled(canShift);
 	moveButton->setEnabled(canShift);
@@ -1009,7 +1045,7 @@ void FrameSnedeWindow::paintButtons()
 			: tr("Zet %1 vorige foute frames terug").arg(keptCount));
 	if(hold)
 	{
-		lineHint->setText(tr("Alleen overgeslagen houdt de lijnen vast. Zet de maat vast om het kader te verplaatsen."));
+		lineHint->setText(tr("Alleen door foute frames houdt de lijnen vast. Zet de maat vast om het kader te verplaatsen."));
 	}
 	else if(cropLocked)
 	{
@@ -1242,6 +1278,42 @@ void FrameSnedeWindow::updateTransport()
 		gotoSpin->setRange(1, qMax(1, frames.size()));
 		gotoSpin->setValue(frames.isEmpty() ? 1 : index + 1);
 	}
+}
+
+void FrameSnedeWindow::setBrowseChecked(bool on)
+{
+	QSignalBlocker blockSkipped(skippedBox);
+	QSignalBlocker blockFaults(faultBrowseBox);
+	skippedBox->setChecked(on);
+	faultBrowseBox->setChecked(on);
+}
+
+void FrameSnedeWindow::applyBrowse(bool checked)
+{
+	if(applying)
+		return;
+	if(checked && faults.isEmpty())
+	{
+		setBrowseChecked(false);
+		setStatus(tr("Er zijn geen foute frames."), true);
+		return;
+	}
+	skippedOnly = checked;
+	setBrowseChecked(checked);
+	if(skippedOnly && !faults.contains(frames.value(index)))
+	{
+		const int first = firstFaultIndex();
+		if(first >= 0)
+		{
+			syncView();
+			paintButtons();
+			loadFrame(first);
+			return;
+		}
+	}
+	syncView();
+	paintButtons();
+	updateTransport();
 }
 
 void FrameSnedeWindow::stepFrame(int direction)
@@ -1677,17 +1749,14 @@ void FrameSnedeWindow::finishScan(const QJsonObject &job)
 	if(keptLeft > 0)
 		summary += tr(" De vorige foute frames kun je terugzetten.");
 	if(!faults.isEmpty())
-		summary += tr(" Alleen overgeslagen loopt nu langs de foute frames.");
+		summary += tr(" Vorige en Volgende lopen nu alleen langs de foute frames.");
 	scanSummary->setText(summary);
 	setStatus(summary, false);
 	rebuildFaults();
 	if(!faults.isEmpty())
 	{
 		skippedOnly = true;
-		{
-			QSignalBlocker block(skippedBox);
-			skippedBox->setChecked(true);
-		}
+		setBrowseChecked(true);
 		syncView();
 		if(!faults.contains(frames.value(index)))
 		{
@@ -1703,10 +1772,7 @@ void FrameSnedeWindow::finishScan(const QJsonObject &job)
 	else if(skippedOnly)
 	{
 		skippedOnly = false;
-		{
-			QSignalBlocker block(skippedBox);
-			skippedBox->setChecked(false);
-		}
+		setBrowseChecked(false);
 		syncView();
 		updateTransport();
 	}
@@ -1745,10 +1811,7 @@ void FrameSnedeWindow::restoreFaults()
 			faults.insert(name, kept.value(name));
 	}
 	skippedOnly = !faults.isEmpty();
-	{
-		QSignalBlocker block(skippedBox);
-		skippedBox->setChecked(skippedOnly);
-	}
+	setBrowseChecked(skippedOnly);
 	rebuildFaults();
 	paintButtons();
 	syncView();
@@ -1826,10 +1889,7 @@ void FrameSnedeWindow::openSource(const QString &path)
 		refH = 0;
 		index = 0;
 		lastSuggestion = QJsonObject();
-		{
-			QSignalBlocker block(skippedBox);
-			skippedBox->setChecked(false);
-		}
+		setBrowseChecked(false);
 		if(restoring)
 			applyRestore(restore);
 		else
@@ -2165,10 +2225,7 @@ void FrameSnedeWindow::closeLinkedProject()
 		projectSaved = false;
 		projectNameEdit->clear();
 		pendingRestore = QJsonObject();
-		{
-			QSignalBlocker block(skippedBox);
-			skippedBox->setChecked(false);
-		}
+		setBrowseChecked(false);
 		view->clearImage();
 		countLabel->setText(tr("Geen bronmap"));
 		scanSummary->clear();
@@ -2302,8 +2359,7 @@ void FrameSnedeWindow::applyMoved(const QJsonObject &result)
 		if(faults.isEmpty())
 		{
 			skippedOnly = false;
-			QSignalBlocker block(skippedBox);
-			skippedBox->setChecked(false);
+			setBrowseChecked(false);
 		}
 		else if(!faults.contains(frames.value(index)))
 		{

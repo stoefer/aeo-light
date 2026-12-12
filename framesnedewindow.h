@@ -86,6 +86,8 @@ private:
 	void loadPreview(const QString &path, int token);
 	void updateTransport();
 	void stepFrame(int direction);
+	void setBrowseChecked(bool on);
+	void applyBrowse(bool checked);
 	QList<int> faultIndexes() const;
 	int firstFaultIndex() const;
 	void selectFaultRow();
@@ -181,6 +183,7 @@ private:
 	QSpinBox *spinBottom = 0;
 	QCheckBox *lockBox = 0;
 	QCheckBox *skippedBox = 0;
+	QCheckBox *faultBrowseBox = 0;
 	QListWidget *faultList = 0;
 	QLineEdit *projectNameEdit = 0;
 	QComboBox *projectList = 0;
