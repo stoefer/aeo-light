@@ -82,8 +82,8 @@ def main(argv: list[str] | None = None) -> int:
     server = serve(args.port)
     host, port = server.server_address[:2]
     url = f"http://{host}:{port}"
-    print(f"FrameSnede {__version__} draait op {url}")
-    print("Stoppen met Ctrl+C.")
+    print(f"FrameSnede {__version__} draait op {url}", flush=True)
+    print("Stoppen met Ctrl+C.", flush=True)
     if not args.no_browser:
         webbrowser.open(url)
     try:
