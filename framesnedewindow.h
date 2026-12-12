@@ -118,6 +118,11 @@ private:
 	void writeImprintRow();
 	void pushStamps();
 	void toggleRepair();
+	void toggleDrawFrame();
+	void setFrameRect(int x0, int y0, int x1, int y1);
+	void placeHole(int x, int y, int w, int h);
+	void applyHolePad();
+	void tieCropToHole();
 	void clearRepair();
 	void setRepairRect(int x0, int y0, int x1, int y1);
 	void startProcess();
@@ -168,6 +173,7 @@ private:
 	QString inputDir;
 	QString outputDir;
 	QString perfSide;
+	QString manualSide;
 	QStringList frames;
 	QStringList duplicateNames;
 	QStringList duplicateMessages;
@@ -176,6 +182,8 @@ private:
 	QHash<QString, QString> kept;
 	QJsonObject lastSuggestion;
 	QRect perfRect;
+	QRect rawPerf;
+	QRect rawManual;
 	QRect manualRect;
 	QByteArray engineOut;
 
@@ -270,6 +278,11 @@ private:
 	QPushButton *addImprintButton = 0;
 	QPushButton *removeImprintButton = 0;
 	QPushButton *repairButton = 0;
+	QPushButton *drawFrameButton = 0;
+	QSpinBox *padLeftSpin = 0;
+	QSpinBox *padRightSpin = 0;
+	QSpinBox *padTopSpin = 0;
+	QSpinBox *padBottomSpin = 0;
 	QPushButton *clearRepairButton = 0;
 	QLabel *repairHint = 0;
 
@@ -298,6 +311,10 @@ private:
 	int repairRight = 0;
 	int repairTop = 0;
 	int repairBottom = 0;
+	int padLeft = 0;
+	int padTop = 0;
+	int padRight = 0;
+	int padBottom = 0;
 	qint64 jobStartedMs = 0;
 	bool haveOffsets = false;
 	bool fallback = true;
@@ -312,6 +329,8 @@ private:
 	bool imprintGuard = false;
 	bool repairMode = false;
 	bool haveRepair = false;
+	bool drawFrameMode = false;
+	bool manualWindow = false;
 	bool haveScanned = false;
 	bool engineReady = false;
 	bool embedded = false;

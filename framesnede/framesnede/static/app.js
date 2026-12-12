@@ -47,6 +47,7 @@ const state = {
   perfPad: { left: 0, top: 0, right: 0, bottom: 0 },
   useManualWindow: false,
   cropLocked: false,
+  drawFrame: false,
   skippedOnly: false,
 };
 
@@ -113,6 +114,7 @@ function init() {
     loadFrame(state.index);
   });
   el("resetLines").addEventListener("click", resetLines);
+  el("drawFrame").addEventListener("click", toggleDrawFrame);
   el("resetPerf").addEventListener("click", () => {
     setPerfPad({ left: 0, top: 0, right: 0, bottom: 0 });
     confirmAction(el("resetPerf"), "Terug", "Het venster volgt weer de meting.");
@@ -1272,7 +1274,14 @@ function cropOnPreview() {
 function draw() {
   const info = state.info;
   overlay.replaceChildren();
-  if (!info || !state.offsets) return;
+  if (!info) return;
+  if (!state.offsets) {
+    if (state.drag && state.drag.kind === "frame") {
+      overlay.setAttribute("viewBox", `0 0 ${info.preview_width} ${info.preview_height}`);
+      overlay.innerHTML = frameRubber();
+    }
+    return;
+  }
   const crop = cropOnPreview();
   if (!crop) return;
   const pw = info.preview_width;
@@ -1374,6 +1383,7 @@ function draw() {
     }
   }
   parts.push(imprintMarkup(crop, scaleX, scaleY));
+  parts.push(frameRubber());
   overlay.innerHTML = parts.join("");
 }
 
@@ -1392,9 +1402,69 @@ function fmt(value) {
   return `${rounded > 0 ? "+" : ""}${rounded} px`;
 }
 
+function toggleDrawFrame() {
+  if (!state.info) return;
+  state.drawFrame = !state.drawFrame;
+  el("drawFrame").textContent = state.drawFrame ? "Sleep de rechthoek" : "Teken frame";
+  setStatus(state.drawFrame
+    ? "Sleep een rechthoek om het beeld. Die rechthoek wordt het kader."
+    : "Het kader blijft staan.");
+  stage.style.cursor = state.drawFrame ? "crosshair" : "grab";
+}
+
+function commitDrawnFrame(drag) {
+  const info = state.info;
+  if (!info) return;
+  const x0 = Math.round(Math.min(drag.x0, drag.x1) * info.width / info.preview_width);
+  const y0 = Math.round(Math.min(drag.y0, drag.y1) * info.height / info.preview_height);
+  const x1 = Math.round(Math.max(drag.x0, drag.x1) * info.width / info.preview_width);
+  const y1 = Math.round(Math.max(drag.y0, drag.y1) * info.height / info.preview_height);
+  state.drawFrame = false;
+  el("drawFrame").textContent = "Teken frame";
+  stage.style.cursor = "grab";
+  if (x1 - x0 < 8 || y1 - y0 < 8) {
+    setStatus("Teken een grotere rechthoek om het beeld.", true);
+    draw();
+    return;
+  }
+  const anchor = anchorOf();
+  state.offsets = {
+    ...(state.offsets || {}),
+    left: x0 - anchor.x,
+    right: x1 - anchor.x,
+    top: y0 - anchor.y,
+    bottom: y1 - anchor.y,
+  };
+  state.fallback = false;
+  if (info.perforation) state.anchorMode = "hole";
+  if (!state.referenceSize) state.referenceSize = { width: info.width, height: info.height };
+  setStatus("Het kader volgt de getekende rechthoek. Verschuif het groene venster om het op de perforatie te zetten.");
+  syncFields();
+  draw();
+}
+
+function frameRubber() {
+  if (!state.drag || state.drag.kind !== "frame" || !state.info) return "";
+  const x = Math.min(state.drag.x0, state.drag.x1);
+  const y = Math.min(state.drag.y0, state.drag.y1);
+  const w = Math.abs(state.drag.x1 - state.drag.x0);
+  const h = Math.abs(state.drag.y1 - state.drag.y0);
+  const unit = 1 / (state.view.scale || 1);
+  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(240,193,74,0.16)" stroke="#f0c14a" stroke-width="${2 * unit}" stroke-dasharray="${6 * unit} ${4 * unit}"/>`;
+}
+
 function onPointerDown(event) {
   if (!state.info) return;
   stage.focus();
+  if (state.drawFrame && event.button === 0) {
+    const point = screenToPreview(event.clientX, event.clientY);
+    if (!point) return;
+    state.drag = { kind: "frame", x0: point.x, y0: point.y, x1: point.x, y1: point.y };
+    stage.classList.add("dragging");
+    stage.setPointerCapture(event.pointerId);
+    draw();
+    return;
+  }
   const target = event.button === 0 && !event.altKey ? hitTarget(event) : null;
   if (target && target.kind === "perf") {
     state.selected = target.edge === "move" ? state.selected : `perf-${target.edge}`;
@@ -1442,12 +1512,24 @@ function onPointerDown(event) {
 
 function onPointerMove(event) {
   if (!state.drag) {
+    if (state.drawFrame) {
+      stage.style.cursor = "crosshair";
+      return;
+    }
     const target = hitTarget(event);
     if (!target) stage.style.cursor = "grab";
     else if (target.kind === "crop") stage.style.cursor = "move";
     else if (target.kind === "line") stage.style.cursor = lineIsVertical(target.line) ? "ew-resize" : "ns-resize";
     else if (target.edge === "move") stage.style.cursor = "move";
     else stage.style.cursor = target.edge === "left" || target.edge === "right" ? "ew-resize" : "ns-resize";
+    return;
+  }
+  if (state.drag.kind === "frame") {
+    const point = screenToPreview(event.clientX, event.clientY);
+    if (!point) return;
+    state.drag.x1 = point.x;
+    state.drag.y1 = point.y;
+    draw();
     return;
   }
   if (state.drag.kind === "perf") {
@@ -1468,8 +1550,13 @@ function onPointerMove(event) {
 }
 
 function onPointerUp() {
+  const drag = state.drag;
   state.drag = null;
   stage.classList.remove("dragging");
+  if (drag && drag.kind === "frame") {
+    commitDrawnFrame(drag);
+    return;
+  }
   if (state.mode !== "scan") layout();
 }
 
