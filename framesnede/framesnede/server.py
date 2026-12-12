@@ -142,13 +142,15 @@ class Handler(BaseHTTPRequestHandler):
                 side = query.get("side", ["auto"])[0]
                 band = float(query.get("band", [str(DEFAULT_BAND)])[0])
                 sensitivity = float(query.get("sensitivity", [str(DEFAULT_SENSITIVITY)])[0])
-                self._send_json(200, _frame(index, side, band, sensitivity))
+                edge = _edge_name(query.get("edge", ["dark"])[0])
+                self._send_json(200, _frame(index, side, band, sensitivity, edge))
             elif path.startswith("/api/preview/"):
                 index = int(path.removeprefix("/api/preview/").removesuffix(".jpg"))
                 side = query.get("side", ["auto"])[0]
                 band = float(query.get("band", [str(DEFAULT_BAND)])[0])
                 sensitivity = float(query.get("sensitivity", [str(DEFAULT_SENSITIVITY)])[0])
-                self._send_bytes(200, _preview(index, side, band, sensitivity), "image/jpeg")
+                edge = _edge_name(query.get("edge", ["dark"])[0])
+                self._send_bytes(200, _preview(index, side, band, sensitivity, edge), "image/jpeg")
             elif path == "/api/job":
                 self._send_json(200, _job_payload())
             elif path == "/api/projects":
@@ -445,26 +447,36 @@ def _close_folder() -> dict:
     return {"ok": True}
 
 
-def _frame(index: int, side: str, band: float, sensitivity: float) -> dict:
-    record = _record(index, side, band, sensitivity)
+def _edge_name(value) -> str:
+    text = str(value or "dark").strip().lower()
+    if text in ("", "dark"):
+        return "dark"
+    if text == "clear":
+        return "clear"
+    raise ValueError("Onbekende rand.")
+
+
+def _frame(index: int, side: str, band: float, sensitivity: float, edge: str = "dark") -> dict:
+    record = _record(index, side, band, sensitivity, edge)
     return {key: value for key, value in record.items() if key != "preview_bytes"}
 
 
-def _preview(index: int, side: str, band: float, sensitivity: float) -> bytes:
-    return _record(index, side, band, sensitivity)["preview_bytes"]
+def _preview(index: int, side: str, band: float, sensitivity: float, edge: str = "dark") -> bytes:
+    return _record(index, side, band, sensitivity, edge)["preview_bytes"]
 
 
-def _record(index: int, side: str, band: float, sensitivity: float) -> dict:
+def _record(index: int, side: str, band: float, sensitivity: float, edge: str = "dark") -> dict:
     if side not in ("auto",) + SIDES:
         raise ValueError("Onbekende kant.")
+    edge = _edge_name(edge)
     band = float(min(0.5, max(0.08, band)))
     sensitivity = float(min(100.0, max(0.0, sensitivity)))
     path, token = _frame_path(index)
-    key = (token, index, side, round(band, 3), round(sensitivity), path.stat().st_mtime_ns)
+    key = (token, index, side, edge, round(band, 3), round(sensitivity), path.stat().st_mtime_ns)
     with STATE.lock:
         cached = STATE.cache.get(key)
     if cached is None:
-        cached = _inspect(path, side, band, sensitivity, token, index)
+        cached = _inspect(path, side, band, sensitivity, edge, token, index)
         with STATE.lock:
             if len(STATE.cache) > 32:
                 STATE.cache.clear()
@@ -473,14 +485,14 @@ def _record(index: int, side: str, band: float, sensitivity: float) -> dict:
 
 
 def _inspect(
-    path: Path, side: str, band: float, sensitivity: float, token: int, index: int
+    path: Path, side: str, band: float, sensitivity: float, edge: str, token: int, index: int
 ) -> dict:
     image = load_frame(path)
     width, height = image.size
     preview_bytes, preview_width, preview_height = _jpeg_preview(image)
     rgb = to_rgb8(image)
     holes = find_perforations(
-        rgb, side=side, band_fraction=band, sensitivity=sensitivity
+        rgb, side=side, band_fraction=band, sensitivity=sensitivity, edge=edge
     )
     perforation = holes[0] if holes else None
     suggestion = None
@@ -489,7 +501,11 @@ def _inspect(
     manual = None
     manual_suggestion = None
     if perforation is None:
-        message = "Geen lichte perforatie in een donkere rand gevonden."
+        message = (
+            "Geen perforatie in de doorzichtige rand gevonden."
+            if edge == "clear"
+            else "Geen lichte perforatie in een donkere rand gevonden."
+        )
         anchor_text = (
             "Zet het groene venster op het zichtbare stuk van het gat. "
             "Je kunt het over het hele beeld schuiven."
@@ -527,7 +543,8 @@ def _inspect(
         soundtrack = soundtrack_box.to_dict()
         attached_suggestion = attached.to_dict()
         found = perforation.to_dict()
-        message = f"Perforatie gevonden, {SIDE_NL[perforation.side]}."
+        where = "op de doorzichtige rand, " if edge == "clear" else ""
+        message = f"Perforatie gevonden, {where}{SIDE_NL[perforation.side]}."
         anchor_text = ANCHOR_TEXT[perforation.side]
     return {
         "index": index,
@@ -539,7 +556,7 @@ def _inspect(
         "preview_height": preview_height,
         "preview_url": (
             f"/api/preview/{index}.jpg?s={token}&side={side}&band={band}"
-            f"&sensitivity={sensitivity}"
+            f"&sensitivity={sensitivity}&edge={edge}"
         ),
         "perforation": found,
         "manual_perforation": manual,
@@ -616,6 +633,7 @@ def _save_project(payload: dict) -> dict:
     name = project_store.safe_name(name)
     band = float(payload.get("band", DEFAULT_BAND))
     sensitivity = float(payload.get("sensitivity", DEFAULT_SENSITIVITY))
+    edge = _edge_name(payload.get("edge", "dark"))
     size = payload.get("reference_size") or None
     reference = None
     if isinstance(size, dict) and size.get("width") and size.get("height"):
@@ -630,6 +648,8 @@ def _save_project(payload: dict) -> dict:
         previous = project_store.load_project(name)
     except ValueError:
         previous = {}
+    if "edge" not in payload:
+        edge = _edge_name(previous.get("edge", "dark"))
     skipped = _clean_skipped(payload.get("skipped"), set(completed))
     if "skipped" not in payload:
         skipped = _clean_skipped(previous.get("skipped"), set(completed))
@@ -660,6 +680,7 @@ def _save_project(payload: dict) -> dict:
         "side": side,
         "band": band,
         "sensitivity": sensitivity,
+        "edge": edge,
         "shift_pixels": _shift_pixels(payload),
         "manual_window": bool(payload.get("manual_window")),
         "offsets": offsets.to_dict(),
@@ -797,6 +818,7 @@ def _start_job(payload: dict) -> dict:
         raise ValueError("De geluidstrack is te smal.")
     band = float(payload.get("band", DEFAULT_BAND))
     sensitivity = float(payload.get("sensitivity", DEFAULT_SENSITIVITY))
+    edge = _edge_name(payload.get("edge", "dark"))
     size = payload.get("reference_size") or {}
     reference = None
     if size:
@@ -843,6 +865,7 @@ def _start_job(payload: dict) -> dict:
         "side": side,
         "band": band,
         "sensitivity": sensitivity,
+        "edge": edge,
         "shift_pixels": _shift_pixels(payload),
         "manual_window": manual_window,
         "offsets": offsets.to_dict(),
@@ -904,6 +927,7 @@ def _start_job(payload: dict) -> dict:
                 side=side,
                 band_fraction=band,
                 sensitivity=sensitivity,
+                edge=edge,
                 reference_size=reference,
                 on_progress=on_progress,
                 on_result=on_result,
@@ -1009,6 +1033,7 @@ def _start_scan(payload: dict) -> dict:
         raise ValueError("De geluidstrack is te smal.")
     band = float(payload.get("band", DEFAULT_BAND))
     sensitivity = float(payload.get("sensitivity", DEFAULT_SENSITIVITY))
+    edge = _edge_name(payload.get("edge", "dark"))
     size = payload.get("reference_size") or {}
     reference = None
     if size:
@@ -1051,6 +1076,7 @@ def _start_scan(payload: dict) -> dict:
                 side=side,
                 band_fraction=band,
                 sensitivity=sensitivity,
+                edge=edge,
                 reference_size=reference,
                 on_progress=on_progress,
                 on_result=on_result,
@@ -1104,6 +1130,7 @@ def _start_duplicates(payload: dict) -> dict:
         raise ValueError("Zet eerst de kant van de perforatie vast.")
     band = float(payload.get("band", DEFAULT_BAND))
     sensitivity = float(payload.get("sensitivity", DEFAULT_SENSITIVITY))
+    edge = _edge_name(payload.get("edge", "dark"))
     shift_pixels = _shift_pixels(payload)
     STATE.cancel.clear()
     with STATE.lock:
@@ -1127,6 +1154,7 @@ def _start_duplicates(payload: dict) -> dict:
                 side=side,
                 band_fraction=band,
                 sensitivity=sensitivity,
+                edge=edge,
                 shift_pixels=shift_pixels,
                 on_progress=on_progress,
                 should_cancel=STATE.cancel.is_set,

@@ -108,6 +108,7 @@ def process_folder(
     side: str,
     band_fraction: float = 0.36,
     sensitivity: float = DEFAULT_SENSITIVITY,
+    edge: str = "dark",
     reference_size: tuple[int, int] | None = None,
     on_progress: ProgressFn | None = None,
     on_result: ResultFn | None = None,
@@ -169,6 +170,7 @@ def process_folder(
             side=side,
             band_fraction=band_fraction,
             sensitivity=sensitivity,
+            edge=edge,
             reference_size=reference_size,
             geluid_dir=geluid_dir,
             perf_pad=perf_pad,
@@ -286,6 +288,7 @@ def scan_folder(
     side: str,
     band_fraction: float = 0.36,
     sensitivity: float = DEFAULT_SENSITIVITY,
+    edge: str = "dark",
     reference_size: tuple[int, int] | None = None,
     on_progress: ProgressFn | None = None,
     on_result: ResultFn | None = None,
@@ -330,6 +333,7 @@ def scan_folder(
             side=side,
             band_fraction=band_fraction,
             sensitivity=sensitivity,
+            edge=edge,
             reference_size=reference_size,
             geluid_dir=geluid_dir,
             save=False,
@@ -362,6 +366,7 @@ def _process_one(
     side: str,
     band_fraction: float,
     sensitivity: float = DEFAULT_SENSITIVITY,
+    edge: str = "dark",
     reference_size: tuple[int, int] | None = None,
     geluid_dir: Path | None = None,
     save: bool = True,
@@ -393,6 +398,7 @@ def _process_one(
                 side=side,
                 band_fraction=band_fraction,
                 sensitivity=sensitivity,
+                edge=edge,
             )
             if hole.side == side
         ]
@@ -409,7 +415,9 @@ def _process_one(
             return FrameResult(
                 source.name,
                 False,
-                "Geen lichte perforatie in de donkere rand gevonden.",
+                "Geen perforatie in de doorzichtige rand gevonden."
+                if edge == "clear"
+                else "Geen lichte perforatie in de donkere rand gevonden.",
             )
         holes = [manual_perforation(width, height, side)]
     holes = [adjust_perforation(hole, perf_pad, width, height) for hole in holes]

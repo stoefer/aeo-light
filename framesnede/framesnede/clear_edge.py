@@ -1,0 +1,227 @@
+"""Zoek een perforatie in een doorzichtige, gekleurde filmrand.
+
+De rand is niet zwart. Het filmblad laat het scannerlicht gekleurd door,
+en het gat laat meer licht door. Het gat is daardoor helderder dan de
+rand eromheen, in de kleuren die de rand tegenhoudt. De uitsnede hangt
+daarna aan dezelfde ankerhoek als bij een gat in een zwarte rand.
+"""
+
+from __future__ import annotations
+
+import cv2
+import numpy as np
+
+from .detect import (
+    DEFAULT_BAND,
+    DEFAULT_SENSITIVITY,
+    MAX_EDGE,
+    SIDES,
+    Perforation,
+    _Hit,
+    _TARGET_ASPECT,
+    _as_rgb8,
+    _band_rect,
+    _edge_distances,
+    _luminance,
+    _matches_perf_shape,
+    _perforation,
+    _pitch_pairs,
+    cover_perforation_rim,
+)
+
+
+def clear_threshold(sensitivity: float) -> float:
+    """Hoeveel het gat helderder moet zijn dan de filmrand.
+
+    50 is de beginwaarde voor een duidelijk cyaan of wit gat in een
+    gekleurde rand. Hoger vindt een zwakker gat, lager eist een sterker gat.
+    """
+
+    shift = float(np.clip(sensitivity, 0, 100)) - DEFAULT_SENSITIVITY
+    return float(np.clip(46.0 - shift * 0.55, 16.0, 88.0))
+
+
+def find_clear_perforations(
+    rgb: np.ndarray,
+    side: str = "auto",
+    band_fraction: float = DEFAULT_BAND,
+    sensitivity: float = DEFAULT_SENSITIVITY,
+) -> list[Perforation]:
+    """Gaten die helderder zijn dan de doorzichtige rand."""
+
+    image = _as_rgb8(rgb)
+    height, width = image.shape[:2]
+    if side not in ("auto",) + SIDES:
+        raise ValueError(f"Onbekende kant: {side}")
+    fraction = float(np.clip(band_fraction, 0.08, 0.5))
+    sensitivity = float(np.clip(sensitivity, 0, 100))
+    work = image
+    reduced_w, reduced_h = width, height
+    if max(width, height) > MAX_EDGE:
+        factor = MAX_EDGE / max(width, height)
+        reduced_w = max(1, int(round(width * factor)))
+        reduced_h = max(1, int(round(height * factor)))
+        work = cv2.resize(image, (reduced_w, reduced_h), interpolation=cv2.INTER_AREA)
+
+    found = _detect(work, side, fraction, sensitivity)
+    if not found:
+        return []
+    gray = _luminance(image)
+    holes: list[Perforation] = []
+    for hit in found:
+        x, y, w, h = hit.x, hit.y, hit.w, hit.h
+        if (reduced_w, reduced_h) != (width, height):
+            x = int(round(x * width / reduced_w))
+            y = int(round(y * height / reduced_h))
+            w = max(1, int(round(w * width / reduced_w)))
+            h = max(1, int(round(h * height / reduced_h)))
+            x = min(x, width - 1)
+            y = min(y, height - 1)
+            w = min(w, width - x)
+            h = min(h, height - y)
+        x, y, w, h = cover_perforation_rim(gray, x, y, w, h, hit.side)
+        holes.append(_perforation(x, y, w, h, hit.side, hit.confidence))
+    anchor = holes[0]
+    rest = holes[1:]
+    rest.sort(key=lambda hole: hole.y if anchor.side in ("left", "right") else hole.x)
+    return [anchor, *rest]
+
+
+def _detect(
+    rgb: np.ndarray, side: str, fraction: float, sensitivity: float
+) -> list[_Hit]:
+    sides = SIDES if side == "auto" else (side,)
+    measured: list[_Hit] = []
+    for candidate in sides:
+        measured.extend(_hits_on_side(rgb, candidate, fraction, sensitivity))
+    if not measured:
+        return []
+    if side != "auto":
+        measured.sort(key=lambda hit: hit.score, reverse=True)
+        return measured
+    best_key: tuple[int, float] | None = None
+    chosen_side = measured[0].side
+    for candidate in SIDES:
+        hits = [hit for hit in measured if hit.side == candidate]
+        if not hits:
+            continue
+        side_key = (1 if _pitch_pairs(hits) else 0, max(hit.score for hit in hits))
+        if best_key is None or side_key > best_key:
+            best_key = side_key
+            chosen_side = candidate
+    chosen = [hit for hit in measured if hit.side == chosen_side]
+    chosen.sort(key=lambda hit: hit.score, reverse=True)
+    return chosen
+
+
+def _hits_on_side(
+    rgb: np.ndarray, side: str, fraction: float, sensitivity: float
+) -> list[_Hit]:
+    height, width = rgb.shape[:2]
+    bx, by, bw, bh = _band_rect(width, height, side, fraction)
+    band = rgb[by : by + bh, bx : bx + bw].astype(np.float32)
+    if band.size == 0:
+        return []
+    base = _film_color(band, side)
+    rise = np.maximum(band - base, 0.0).sum(axis=2)
+    threshold = clear_threshold(sensitivity)
+    mask = (rise >= threshold).astype(np.uint8)
+    kernel = np.ones((7, 7), np.uint8)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+    count, _, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+    band_area = bw * bh
+    min_area = max(36, int(band_area * 0.0015))
+    max_area = int(band_area * 0.28)
+    thickness = bw if side in ("left", "right") else bh
+    hits: list[_Hit] = []
+    for index in range(1, count):
+        x, y, w, h, area = (int(value) for value in stats[index])
+        if area < min_area or area > max_area or w < 8 or h < 8:
+            continue
+        fill = area / float(w * h)
+        if fill < 0.72 or not _matches_perf_shape(w, h, side):
+            continue
+        outer_dist, inner_gap = _edge_distances(x, y, w, h, bw, bh, side)
+        if inner_gap < 2:
+            continue
+        if not _outer_is_film(rise, x, y, w, h, side, threshold * 0.55):
+            continue
+        mean_rise = float(rise[y : y + h, x : x + w].mean())
+        if mean_rise < threshold * 0.75:
+            continue
+        if side in ("left", "right"):
+            center = (by + y + h / 2.0) / height
+            across, along = w, h
+        else:
+            center = (bx + x + w / 2.0) / width
+            across, along = h, w
+        aspect = across / float(along)
+        aspect_score = max(0.0, 1.0 - abs(aspect - _TARGET_ASPECT) / 0.95)
+        center_score = 1.0 - min(abs(center - 0.5) * 2.0, 1.0)
+        outer_score = 1.0 - min(outer_dist / max(1, thickness), 1.0)
+        contrast = min(mean_rise / 80.0, 1.0)
+        score = (
+            0.15 * aspect_score
+            + 0.10 * fill
+            + 0.35 * center_score
+            + 0.25 * outer_score
+            + 0.15 * contrast
+        )
+        confidence = float(np.clip(0.55 * contrast + 0.25 * fill + 0.20 * aspect_score, 0, 1))
+        hits.append(_Hit(bx + x, by + y, w, h, side, score, confidence))
+    if len(hits) >= 2:
+        paired = {id(hit) for pair in _pitch_pairs(hits) for hit in pair}
+        if paired:
+            for hit in hits:
+                if id(hit) in paired:
+                    hit.score += 1.0
+    hits.sort(key=lambda hit: hit.score, reverse=True)
+    return hits
+
+
+def _film_color(band: np.ndarray, side: str) -> np.ndarray:
+    """De kleur van de rand, niet van het gat.
+
+    Eerst de buitenste strook. Zit het gat daar zelf tegenaan, dan is die
+    strook helderder dan de rest en geldt het donkerdere deel van de rand.
+    """
+
+    height, width = band.shape[:2]
+    if side in ("left", "right"):
+        outer_n = max(6, int(round(width * 0.22)))
+        outer = band[:, :outer_n] if side == "left" else band[:, -outer_n:]
+    else:
+        outer_n = max(6, int(round(height * 0.22)))
+        outer = band[:outer_n] if side == "top" else band[-outer_n:]
+    flat = outer.reshape(-1, 3)
+    base = np.median(flat, axis=0)
+    # Zit het gat zelf in de buitenste strook, dan is de mediaan het gat
+    # en het donkerdere deel de filmrand.
+    low = np.percentile(flat, 20, axis=0)
+    if float(np.mean(base)) > float(np.mean(low)) + 18.0:
+        return low.astype(np.float32)
+    return base.astype(np.float32)
+
+
+def _outer_is_film(
+    rise: np.ndarray, x: int, y: int, w: int, h: int, side: str, limit: float
+) -> bool:
+    """Naar de buitenrand toe moet de filmrand liggen, niet nog een gat."""
+
+    pad = max(3, int(round(0.18 * min(w, h))))
+    height, width = rise.shape[:2]
+    if side == "left":
+        x0, x1 = max(0, x - pad), x
+        y0, y1 = y, y + h
+    elif side == "right":
+        x0, x1 = x + w, min(width, x + w + pad)
+        y0, y1 = y, y + h
+    elif side == "top":
+        x0, x1 = x, x + w
+        y0, y1 = max(0, y - pad), y
+    else:
+        x0, x1 = x, x + w
+        y0, y1 = y + h, min(height, y + h + pad)
+    if x1 - x0 < 1 or y1 - y0 < 1:
+        return True
+    return float(np.percentile(rise[y0:y1, x0:x1], 70)) < limit

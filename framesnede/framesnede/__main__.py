@@ -37,6 +37,7 @@ def main(argv: list[str] | None = None) -> int:
     batch.add_argument("--bottom", type=int, required=True)
     batch.add_argument("--band", type=float, default=0.36)
     batch.add_argument("--sensitivity", type=float, default=50)
+    batch.add_argument("--edge", choices=("dark", "clear"), default="dark")
     batch.add_argument("--sound-left", type=int, default=None)
     batch.add_argument("--sound-right", type=int, default=None)
 
@@ -69,6 +70,7 @@ def main(argv: list[str] | None = None) -> int:
             side=args.side,
             band_fraction=args.band,
             sensitivity=args.sensitivity,
+            edge=args.edge,
         )
         sound = f" Geluid: {result.geluid_dir}." if result.geluid_dir else ""
         print(

@@ -1,8 +1,19 @@
-# AEO-Light 3.1.82 (fork release)
+# AEO-Light 3.1.85 (fork release)
 
 **AEO-Light** en **FrameSnede** zijn tabbladen bovenaan het venster. Het menu **FrameSnede** schakelt naar dat tabblad. De map `framesnede` zit in het zip-bestand, naast `AEO-Light.exe`. Python 3.10 of nieuwer blijft nodig.
 
-## Nieuw in 3.1.82
+## Nieuw in 3.1.85
+- Het groene vlak dekt de perforatie tot de rand, niet alleen de heldere kern.
+- Sleep een zijde van dat vlak, of gebruik **Groene rand links/rechts/boven/onder**, om de rand bij te stellen. Het kader volgt die hoek.
+
+## Eerder in 3.1.84
+- **Teken frame** zet het kader met een rechthoek op het beeld.
+- Het groene perforatievenster kun je verschuiven en van rand veranderen. Het kader blijft aan die hoek hangen, ook op de volgende frames.
+
+## Eerder in 3.1.83
+- **Rand** in FrameSnede: **Doorzichtige rand** zoekt een gat dat helderder is dan de gekleurde film. **Donkere rand** blijft het lichte gat in het zwart. De uitsnede hangt aan dezelfde hoek.
+
+## Eerder in 3.1.82
 - Bovenaan staan de tabbladen **AEO-Light** en **FrameSnede**. FrameSnede opent in hetzelfde venster.
 
 ## Eerder in 3.1.81
@@ -491,14 +502,14 @@ Deze 3.1.73 patchrelease bewaart de Image Proc-instellingen in het projectbestan
 4. Als SmartScreen waarschuwt: klik **Meer informatie** → **Toch uitvoeren**.
 
 ## Ultra-korte package checklist (5 punten)
-- [ ] Release-tag = `v3.1.82`.
+- [ ] Release-tag = `v3.1.85`.
 - [ ] Asset `AEO-Light-Windows-x64.zip` staat op de release.
 - [ ] ZIP uitgepakt naar een lokale map.
-- [ ] `AEO-Light.exe` start en toont versie **3.1.82**.
+- [ ] `AEO-Light.exe` start en toont versie **3.1.85**.
 - [ ] Korte **Test Run** slaagt en maakt output aan.
 
-## Package checklist (v3.1.82, Windows x64)
-- [ ] Release-tag is `v3.1.82`.
+## Package checklist (v3.1.85, Windows x64)
+- [ ] Release-tag is `v3.1.85`.
 - [ ] Asset `AEO-Light-Windows-x64.zip` is aanwezig op de releasepagina.
 - [ ] ZIP uitgepakt naar een lokale map (niet rechtstreeks uit de ZIP starten).
 - [ ] In de uitgepakte map staan minimaal:
@@ -506,7 +517,7 @@ Deze 3.1.73 patchrelease bewaart de Image Proc-instellingen in het projectbestan
   - `LICENSE.txt`
   - `ffmpeg.exe`
   - `framesnede\starten.bat`
-- [ ] App start zonder crash en toont in de titel/over dialoog versie **3.1.82**.
+- [ ] App start zonder crash en toont in de titel/over dialoog versie **3.1.85**.
 - [ ] Menu **FrameSnede** opent een venster. Een aangeklikte tab blijft volledig leesbaar.
 - [ ] **Alleen door foute frames** laat Vorige en Volgende alleen langs die lijst lopen.
 - [ ] **Save Project** bewaart het FrameSnede-project mee. **Open Project** opent het weer.
@@ -516,7 +527,7 @@ Deze 3.1.73 patchrelease bewaart de Image Proc-instellingen in het projectbestan
   - outputbestand wordt aangemaakt
 - [ ] (Optioneel) checksumcontrole van download:
   - `certutil -hashfile AEO-Light-Windows-x64.zip SHA256`
-  - verwacht: waarde op de `v3.1.82` releasepagina
+  - verwacht: waarde op de `v3.1.85` releasepagina
 
 ## Snelle start (aanbevolen)
 - Container: **MP4**

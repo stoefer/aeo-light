@@ -253,7 +253,12 @@ public:
 		DragBottom,
 		DragMove,
 		DragMoveX,
-		DragMoveY
+		DragMoveY,
+		DragPerfMove,
+		DragPerfLeft,
+		DragPerfRight,
+		DragPerfTop,
+		DragPerfBottom
 	};
 
 	struct Stamp {
@@ -269,6 +274,8 @@ public:
 
 	std::function<void(int, int, int, int)> onOffsets;
 	std::function<void(int, int, int, int)> onRepair;
+	std::function<void(int, int, int, int)> onFrame;
+	std::function<void(int, int, int, int)> onHole;
 
 	explicit FrameSnedeView(QWidget *parent = 0)
 		: QWidget(parent)
@@ -332,6 +339,20 @@ public:
 		update();
 	}
 
+	void setDrawFrame(bool on)
+	{
+		drawFrame = on;
+		if(!on)
+			draggingFrame = false;
+		setCursor(on ? Qt::CrossCursor : Qt::ArrowCursor);
+		update();
+	}
+
+	void setHoleDraggable(bool on)
+	{
+		holeDraggable = on;
+	}
+
 	void setRepair(bool present, int x0, int y0, int x1, int y1)
 	{
 		haveRepair = present;
@@ -356,7 +377,7 @@ protected:
 		}
 		if(showHole && !hole.isNull())
 		{
-			painter.setPen(QPen(QColor("#6fce8c"), 2));
+			painter.setPen(QPen(QColor("#6fce8c"), 2.5));
 			painter.setBrush(QColor(111, 206, 140, 48));
 			painter.drawRect(fullToWidget(hole.x(), hole.y(), hole.x() + hole.width(), hole.y() + hole.height()));
 		}
@@ -368,6 +389,14 @@ protected:
 					anchorX + left, anchorY + top, anchorX + right, anchorY + bottom);
 			painter.drawRect(crop);
 			paintStamps(painter, crop);
+		}
+		if(draggingFrame)
+		{
+			painter.setPen(QPen(QColor("#f0c14a"), 2, Qt::DashLine));
+			painter.setBrush(QColor(240, 193, 74, 36));
+			painter.drawRect(fullToWidget(
+					qMin(dragX0, dragX1), qMin(dragY0, dragY1),
+					qMax(dragX0, dragX1) + 1, qMax(dragY0, dragY1) + 1));
 		}
 		if(haveRepair || draggingRepair)
 		{
@@ -385,12 +414,29 @@ protected:
 	{
 		if(event->button() != Qt::LeftButton)
 			return;
+		if(drawFrame)
+		{
+			const QPointF full = widgetToFull(event->pos());
+			draggingFrame = true;
+			dragX0 = dragX1 = qRound(full.x());
+			dragY0 = dragY1 = qRound(full.y());
+			update();
+			return;
+		}
 		if(repairMode)
 		{
 			const QPointF full = widgetToFull(event->pos());
 			draggingRepair = true;
 			dragX0 = dragX1 = qRound(full.x());
 			dragY0 = dragY1 = qRound(full.y());
+			return;
+		}
+		const DragKind holeHit = hitHole(event->pos());
+		if(holeHit != DragNone)
+		{
+			drag = holeHit;
+			origin = widgetToFull(event->pos());
+			baseHole = hole;
 			return;
 		}
 		drag = hit(event->pos());
@@ -407,12 +453,18 @@ protected:
 
 	void mouseMoveEvent(QMouseEvent *event)
 	{
-		if(draggingRepair)
+		if(draggingFrame || draggingRepair)
 		{
 			const QPointF full = widgetToFull(event->pos());
 			dragX1 = qRound(full.x());
 			dragY1 = qRound(full.y());
 			update();
+			return;
+		}
+		if(drag == DragPerfMove || drag == DragPerfLeft || drag == DragPerfRight
+				|| drag == DragPerfTop || drag == DragPerfBottom)
+		{
+			moveHole(widgetToFull(event->pos()));
 			return;
 		}
 		if(drag == DragNone)
@@ -459,15 +511,23 @@ protected:
 
 	void mouseReleaseEvent(QMouseEvent *event)
 	{
-		if(draggingRepair)
+		if(draggingFrame || draggingRepair)
 		{
+			const bool frame = draggingFrame;
+			draggingFrame = false;
 			draggingRepair = false;
 			const int x0 = qMin(dragX0, dragX1);
 			const int y0 = qMin(dragY0, dragY1);
 			const int x1 = qMax(dragX0, dragX1) + 1;
 			const int y1 = qMax(dragY0, dragY1) + 1;
-			if(x1 - x0 >= 4 && y1 - y0 >= 4 && onRepair)
-				onRepair(x0, y0, x1, y1);
+			const int minSpan = frame ? 8 : 4;
+			if(x1 - x0 >= minSpan && y1 - y0 >= minSpan)
+			{
+				if(frame && onFrame)
+					onFrame(x0, y0, x1, y1);
+				else if(!frame && onRepair)
+					onRepair(x0, y0, x1, y1);
+			}
 			update();
 			return;
 		}
@@ -512,6 +572,92 @@ private:
 		return QRectF(
 				QPointF(dest.left() + x0 * sx, dest.top() + y0 * sy),
 				QPointF(dest.left() + x1 * sx, dest.top() + y1 * sy)).normalized();
+	}
+
+	void moveHole(const QPointF &now)
+	{
+		if(baseHole.isNull())
+			return;
+		const int fx = qRound(now.x());
+		const int fy = qRound(now.y());
+		const int ox = qRound(origin.x());
+		const int oy = qRound(origin.y());
+		int x = baseHole.x();
+		int y = baseHole.y();
+		int w = baseHole.width();
+		int h = baseHole.height();
+		const int right = x + w;
+		const int bottom = y + h;
+		if(drag == DragPerfMove)
+		{
+			x += fx - ox;
+			y += fy - oy;
+		}
+		else if(drag == DragPerfLeft)
+		{
+			x = qMin(x + (fx - ox), right - 8);
+			w = right - x;
+		}
+		else if(drag == DragPerfRight)
+			w = qMax(8, (right + (fx - ox)) - x);
+		else if(drag == DragPerfTop)
+		{
+			y = qMin(y + (fy - oy), bottom - 8);
+			h = bottom - y;
+		}
+		else if(drag == DragPerfBottom)
+			h = qMax(8, (bottom + (fy - oy)) - y);
+		if(onHole)
+			onHole(x, y, w, h);
+	}
+
+	DragKind hitHole(const QPoint &pos) const
+	{
+		if(!holeDraggable || !showHole || hole.isNull())
+			return DragNone;
+		const QRectF box = fullToWidget(hole.x(), hole.y(), hole.x() + hole.width(), hole.y() + hole.height());
+		if(box.isNull())
+			return DragNone;
+		const double thresh = 14.0;
+		const bool yNear = pos.y() >= box.top() - thresh && pos.y() <= box.bottom() + thresh;
+		const bool xNear = pos.x() >= box.left() - thresh && pos.x() <= box.right() + thresh;
+		DragKind edge = DragNone;
+		double best = thresh + 1.0;
+		if(yNear)
+		{
+			const double dl = qAbs(pos.x() - box.left());
+			const double dr = qAbs(pos.x() - box.right());
+			if(dl < best)
+			{
+				best = dl;
+				edge = DragPerfLeft;
+			}
+			if(dr < best)
+			{
+				best = dr;
+				edge = DragPerfRight;
+			}
+		}
+		if(xNear)
+		{
+			const double dt = qAbs(pos.y() - box.top());
+			const double db = qAbs(pos.y() - box.bottom());
+			if(dt < best)
+			{
+				best = dt;
+				edge = DragPerfTop;
+			}
+			if(db < best)
+			{
+				best = db;
+				edge = DragPerfBottom;
+			}
+		}
+		if(edge != DragNone && best <= thresh)
+			return edge;
+		if(box.contains(pos))
+			return DragPerfMove;
+		return DragNone;
 	}
 
 	DragKind hit(const QPoint &pos) const
@@ -699,8 +845,19 @@ private:
 
 	void updateCursor(const QPoint &pos)
 	{
-		const DragKind kind = hit(pos);
-		if(kind == DragLeft || kind == DragRight || kind == DragMoveX)
+		if(drawFrame)
+		{
+			setCursor(Qt::CrossCursor);
+			return;
+		}
+		const DragKind kind = hitHole(pos) != DragNone ? hitHole(pos) : hit(pos);
+		if(kind == DragPerfLeft || kind == DragPerfRight)
+			setCursor(Qt::SizeHorCursor);
+		else if(kind == DragPerfTop || kind == DragPerfBottom)
+			setCursor(Qt::SizeVerCursor);
+		else if(kind == DragPerfMove)
+			setCursor(Qt::SizeAllCursor);
+		else if(kind == DragLeft || kind == DragRight || kind == DragMoveX)
 			setCursor(Qt::SizeHorCursor);
 		else if(kind == DragTop || kind == DragBottom || kind == DragMoveY)
 			setCursor(Qt::SizeVerCursor);
@@ -734,6 +891,10 @@ private:
 	bool repairMode = false;
 	bool haveRepair = false;
 	bool draggingRepair = false;
+	bool drawFrame = false;
+	bool draggingFrame = false;
+	bool holeDraggable = true;
+	QRect baseHole;
 	DragKind drag = DragNone;
 	QList<Stamp> stamps;
 	int stampFrame = 1;
@@ -798,6 +959,12 @@ void FrameSnedeWindow::buildUi()
 	view->onRepair = [this](int x0, int y0, int x1, int y1) {
 		setRepairRect(x0, y0, x1, y1);
 	};
+	view->onFrame = [this](int x0, int y0, int x1, int y1) {
+		setFrameRect(x0, y0, x1, y1);
+	};
+	view->onHole = [this](int x, int y, int w, int h) {
+		placeHole(x, y, w, h);
+	};
 
 	sourceEdit = new QLineEdit(this);
 	sourceEdit->setReadOnly(true);
@@ -815,6 +982,8 @@ void FrameSnedeWindow::buildUi()
 	folderButton = new QPushButton(tr("Her-scan de hele map"), this);
 	restoreButton = new QPushButton(tr("Zet vorige foute frames terug"), this);
 	resetButton = new QPushButton(tr("Zet lijnen op het voorstel"), this);
+	drawFrameButton = new QPushButton(tr("Teken frame"), this);
+	paintGold(drawFrameButton);
 	stopButton = new QPushButton(tr("Stop"), this);
 	prevButton = new QPushButton(tr("Vorige"), this);
 	nextButton = new QPushButton(tr("Volgende"), this);
@@ -947,6 +1116,9 @@ void FrameSnedeWindow::buildUi()
 	paintGold(addImprintButton);
 	paintDanger(removeImprintButton);
 
+	edgeBox = new QComboBox(this);
+	edgeBox->addItem(tr("Donkere rand, licht gat"), QString("dark"));
+	edgeBox->addItem(tr("Doorzichtige rand"), QString("clear"));
 	sideBox = new QComboBox(this);
 	sideBox->addItem(tr("Automatisch"), QString("auto"));
 	sideBox->addItem(tr("Links"), QString("left"));
@@ -961,7 +1133,15 @@ void FrameSnedeWindow::buildUi()
 	bandSlider->setRange(8, 50);
 	bandSlider->setValue(36);
 	bandLabel = new QLabel("36%", this);
-	perfLabel = new QLabel(tr("Open een bronmap. FrameSnede zoekt een licht gat in een donkere rand."), this);
+	padLeftSpin = new QSpinBox(this);
+	padRightSpin = new QSpinBox(this);
+	padTopSpin = new QSpinBox(this);
+	padBottomSpin = new QSpinBox(this);
+	padLeftSpin->setRange(-4000, 4000);
+	padRightSpin->setRange(-4000, 4000);
+	padTopSpin->setRange(-4000, 4000);
+	padBottomSpin->setRange(-4000, 4000);
+	perfLabel = new QLabel(tr("Het groene vlak dekt de perforatie tot de rand. Sleep een zijde om die rand te zetten, of gebruik de groene randen hieronder. Het kader volgt die hoek."), this);
 	perfLabel->setWordWrap(true);
 
 	spinLeft = new QSpinBox(this);
@@ -1060,6 +1240,7 @@ void FrameSnedeWindow::buildUi()
 
 	QWidget *perfTab = new QWidget(this);
 	QFormLayout *perfForm = new QFormLayout(perfTab);
+	perfForm->addRow(tr("Rand"), edgeBox);
 	perfForm->addRow(tr("Kant"), sideBox);
 	QHBoxLayout *sensRow = new QHBoxLayout();
 	sensRow->addWidget(sensitivitySlider, 1);
@@ -1069,6 +1250,10 @@ void FrameSnedeWindow::buildUi()
 	bandRow->addWidget(bandSlider, 1);
 	bandRow->addWidget(bandLabel);
 	perfForm->addRow(tr("Zoekzone"), bandRow);
+	perfForm->addRow(tr("Groene rand links"), padLeftSpin);
+	perfForm->addRow(tr("Groene rand rechts"), padRightSpin);
+	perfForm->addRow(tr("Groene rand boven"), padTopSpin);
+	perfForm->addRow(tr("Groene rand onder"), padBottomSpin);
 	perfForm->addRow(perfLabel);
 
 	QWidget *lineTab = new QWidget(this);
@@ -1089,6 +1274,7 @@ void FrameSnedeWindow::buildUi()
 	lineLayout->addLayout(lineForm);
 	lineLayout->addWidget(cropSize);
 	lineLayout->addWidget(lineHint);
+	lineLayout->addWidget(drawFrameButton);
 	lineLayout->addWidget(resetButton);
 	QLabel *formatHint = new QLabel(
 			tr("Bewaar de afmetingen en de perforatie als een formaat. Kies het later in de lijst om het opnieuw te gebruiken."),
@@ -1215,6 +1401,7 @@ void FrameSnedeWindow::buildUi()
 	connect(folderButton, &QPushButton::clicked, this, [this]() { arm(ConfirmFolder); });
 	connect(restoreButton, &QPushButton::clicked, this, [this]() { restoreFaults(); });
 	connect(resetButton, &QPushButton::clicked, this, [this]() { resetLines(); });
+	connect(drawFrameButton, &QPushButton::clicked, this, [this]() { toggleDrawFrame(); });
 	connect(prevButton, &QPushButton::clicked, this, [this]() { stepFrame(-1); });
 	connect(nextButton, &QPushButton::clicked, this, [this]() { stepFrame(1); });
 	connect(gotoButton, &QPushButton::clicked, this, [this]() { goToFrame(); });
@@ -1299,7 +1486,7 @@ void FrameSnedeWindow::buildUi()
 				<< findDupButton << extractDupButton
 				<< saveFormatButton << useFormatButton << deleteFormatButton
 				<< rangeButton << sourceRescanButton << sourceRangeButton
-				<< tweenButton << repairButton << clearRepairButton
+				<< tweenButton << repairButton << clearRepairButton << drawFrameButton
 				<< addImprintButton << removeImprintButton;
 		for(int i = 0; i < pressButtons.size(); ++i)
 		{
@@ -1314,6 +1501,11 @@ void FrameSnedeWindow::buildUi()
 	});
 	connect(skippedBox, &QCheckBox::toggled, this, [this](bool checked) { applyBrowse(checked); });
 	connect(faultBrowseBox, &QCheckBox::toggled, this, [this](bool checked) { applyBrowse(checked); });
+	connect(edgeBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
+			this, [this](int) {
+		if(!applying && !frames.isEmpty())
+			loadFrame(index);
+	});
 	connect(sideBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
 			this, [this](int) {
 		if(!applying && !frames.isEmpty())
@@ -1339,6 +1531,23 @@ void FrameSnedeWindow::buildUi()
 		if(!frames.isEmpty())
 			loadFrame(index);
 	});
+	const auto readPad = [this](int) {
+		if(applying)
+			return;
+		padLeft = padLeftSpin->value();
+		padRight = padRightSpin->value();
+		padTop = padTopSpin->value();
+		padBottom = padBottomSpin->value();
+		if(!realPerf && haveManual)
+			manualWindow = padLeft || padTop || padRight || padBottom;
+		applyHolePad();
+		tieCropToHole();
+		syncView();
+	};
+	connect(padLeftSpin, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged), this, readPad);
+	connect(padRightSpin, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged), this, readPad);
+	connect(padTopSpin, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged), this, readPad);
+	connect(padBottomSpin, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged), this, readPad);
 	connect(spinLeft, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
 			this, [this](int value) { changeOffset(0, value); });
 	connect(spinRight, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
@@ -1598,6 +1807,7 @@ void FrameSnedeWindow::paintButtons()
 	stopButton->setEnabled(jobActive);
 	chooseSourceButton->setEnabled(engineReady && !jobActive);
 	chooseOutputButton->setEnabled(!jobActive);
+	edgeBox->setEnabled(!frames.isEmpty() && !jobActive);
 	sideBox->setEnabled(!frames.isEmpty() && !jobActive);
 	sensitivitySlider->setEnabled(!frames.isEmpty() && !jobActive);
 	bandSlider->setEnabled(!frames.isEmpty() && !jobActive);
@@ -1684,6 +1894,13 @@ void FrameSnedeWindow::paintButtons()
 	repairButton->setEnabled(!jobActive && !frames.isEmpty());
 	clearRepairButton->setEnabled(!jobActive && haveRepair);
 	repairButton->setText(repairMode ? tr("Sleep het herstelvak") : tr("Teken herstelvak"));
+	drawFrameButton->setEnabled(!jobActive && !frames.isEmpty());
+	drawFrameButton->setText(drawFrameMode ? tr("Sleep de rechthoek") : tr("Teken frame"));
+	const bool canPad = !jobActive && (realPerf || haveManual);
+	padLeftSpin->setEnabled(canPad);
+	padRightSpin->setEnabled(canPad);
+	padTopSpin->setEnabled(canPad);
+	padBottomSpin->setEnabled(canPad);
 	imprintPlace->setEnabled(editImprint);
 	imprintColorButton->setEnabled(editImprint);
 	imprintTransparency->setEnabled(editImprint);
@@ -1709,27 +1926,34 @@ void FrameSnedeWindow::paintButtons()
 	{
 		lineHint->setText(tr("Alleen door foute frames houdt de lijnen vast. Fixeer afmetingen om het kader te verplaatsen."));
 	}
+	else if(drawFrameMode)
+	{
+		lineHint->setText(tr("Sleep een rechthoek om het beeld. Die rechthoek wordt het kader en blijft aan de perforatie hangen."));
+	}
 	else if(cropLocked)
 	{
-		lineHint->setText(tr("De lijnen schuiven niet meer los van elkaar. Sleep het kader om het te verplaatsen. De maat blijft gelijk, en het kader blijft aan de perforatie hangen."));
+		lineHint->setText(tr("De lijnen schuiven niet meer los van elkaar. Sleep het kader om het te verplaatsen. Sleep een zijde van het groene vlak om de rand van de perforatie te zetten. Het kader schuift mee."));
 	}
 	else
 	{
-		lineHint->setText(tr("Positief is rechts of omlaag vanaf de ankerhoek. Sleep een lijn om hem te zetten."));
+		lineHint->setText(tr("Teken frame zet het kader met een rechthoek. Het groene vlak dekt de perforatie tot de rand. Sleep een zijde om die rand bij te stellen. Het kader volgt die hoek."));
 	}
 }
 
 void FrameSnedeWindow::syncView()
 {
 	const bool hold = skippedOnly && !cropLocked;
-	const bool canResize = haveOffsets && !hold && !cropLocked && !jobActive;
-	const bool canMove = haveOffsets && !hold && cropLocked && !jobActive;
+	const bool canResize = haveOffsets && !hold && !cropLocked && !jobActive && !drawFrameMode;
+	const bool canMove = haveOffsets && !hold && cropLocked && !jobActive && !drawFrameMode;
 	if(realPerf)
 		view->setPerforation(true, perfRect);
 	else
 		view->setPerforation(haveManual, manualRect);
-	const int ax = (anchorModeHole && realPerf) ? anchorX : 0;
-	const int ay = (anchorModeHole && realPerf) ? anchorY : 0;
+	view->setDrawFrame(drawFrameMode && !jobActive);
+	view->setHoleDraggable(!jobActive && !drawFrameMode && !repairMode && (realPerf || haveManual));
+	const bool tied = anchorModeHole && (realPerf || haveManual);
+	const int ax = tied ? anchorX : 0;
+	const int ay = tied ? anchorY : 0;
 	view->setCrop(haveOffsets, ax, ay, offLeft, offRight, offTop, offBottom, canResize, canMove);
 	view->setRepairMode(repairMode && !jobActive);
 	if(haveRepair)
@@ -1745,6 +1969,16 @@ void FrameSnedeWindow::syncView()
 		spinRight->setValue(offRight);
 		spinTop->setValue(offTop);
 		spinBottom->setValue(offBottom);
+	}
+	{
+		QSignalBlocker p1(padLeftSpin);
+		QSignalBlocker p2(padRightSpin);
+		QSignalBlocker p3(padTopSpin);
+		QSignalBlocker p4(padBottomSpin);
+		padLeftSpin->setValue(padLeft);
+		padRightSpin->setValue(padRight);
+		padTopSpin->setValue(padTop);
+		padBottomSpin->setValue(padBottom);
 	}
 	if(!haveOffsets)
 		cropSize->setText(tr("Nog geen kader"));
@@ -1786,30 +2020,31 @@ void FrameSnedeWindow::applyInfo(const QJsonObject &info)
 	realPerf = info.value("perforation").isObject();
 	haveManual = info.value("manual_perforation").isObject();
 	manualRect = QRect();
+	rawManual = QRect();
 	if(realPerf)
 	{
 		const QJsonObject perf = info.value("perforation").toObject();
 		perfSide = perf.value("side").toString();
-		anchorX = perf.value("anchor_x").toInt();
-		anchorY = perf.value("anchor_y").toInt();
-		perfRect = QRect(perf.value("x").toInt(), perf.value("y").toInt(),
+		rawPerf = QRect(perf.value("x").toInt(), perf.value("y").toInt(),
 				perf.value("width").toInt(), perf.value("height").toInt());
 		lastSuggestion = info.value("suggestion").toObject();
 	}
 	else
 	{
 		perfSide.clear();
-		anchorX = 0;
-		anchorY = 0;
-		perfRect = QRect();
+		rawPerf = QRect();
 		lastSuggestion = QJsonObject();
 		if(haveManual)
 		{
 			const QJsonObject perf = info.value("manual_perforation").toObject();
-			manualRect = QRect(perf.value("x").toInt(), perf.value("y").toInt(),
+			rawManual = QRect(perf.value("x").toInt(), perf.value("y").toInt(),
 					perf.value("width").toInt(), perf.value("height").toInt());
+			manualSide = perf.value("side").toString();
+			if(manualSide.isEmpty())
+				manualSide = QString("left");
 		}
 	}
+	applyHolePad();
 
 	const QJsonObject suggestion = info.value("suggestion").toObject();
 	if(realPerf && boxOk(suggestion) && (fallback || !haveOffsets))
@@ -1877,11 +2112,12 @@ void FrameSnedeWindow::loadFrame(int nextIndex)
 	updateTransport();
 	selectFaultRow();
 	view->clearImage();
-	const QString path = QString("/api/frame?index=%1&side=%2&band=%3&sensitivity=%4")
+	const QString path = QString("/api/frame?index=%1&side=%2&band=%3&sensitivity=%4&edge=%5")
 			.arg(index)
 			.arg(sideBox->currentData().toString())
 			.arg(QString::number(band, 'f', 3))
-			.arg(sensitivity);
+			.arg(sensitivity)
+			.arg(edgeName());
 	send("GET", path, QByteArray(),
 			[this, token](const QJsonObject &info) {
 		if(token != loadGeneration)
@@ -2078,6 +2314,12 @@ bool FrameSnedeWindow::readyForJob() const
 	return engineReady && !jobActive && !inputDir.isEmpty() && haveOffsets && anchorModeHole;
 }
 
+QString FrameSnedeWindow::edgeName() const
+{
+	const QString value = edgeBox ? edgeBox->currentData().toString() : QString("dark");
+	return value == QLatin1String("clear") ? QString("clear") : QString("dark");
+}
+
 QString FrameSnedeWindow::jobSide() const
 {
 	const QString chosen = sideBox->currentData().toString();
@@ -2099,6 +2341,14 @@ QJsonObject FrameSnedeWindow::jobBody(bool subset) const
 	body.insert("side", jobSide());
 	body.insert("band", band);
 	body.insert("sensitivity", sensitivity);
+	body.insert("edge", edgeName());
+	QJsonObject pad;
+	pad.insert("left", padLeft);
+	pad.insert("top", padTop);
+	pad.insert("right", padRight);
+	pad.insert("bottom", padBottom);
+	body.insert("perf_pad", pad);
+	body.insert("manual_window", manualWindow && !realPerf);
 	body.insert("offsets", offsets);
 	if(refW > 0 && refH > 0)
 	{
@@ -2934,6 +3184,11 @@ void FrameSnedeWindow::saveFormat()
 	stored.insert("side", side.isEmpty() ? sideBox->currentData().toString() : side);
 	stored.insert("sensitivity", sensitivity);
 	stored.insert("band", band);
+	stored.insert("edge", edgeName());
+	stored.insert("pad_left", padLeft);
+	stored.insert("pad_top", padTop);
+	stored.insert("pad_right", padRight);
+	stored.insert("pad_bottom", padBottom);
 	settings.setValue(name, QString::fromUtf8(QJsonDocument(stored).toJson(QJsonDocument::Compact)));
 	settings.endGroup();
 	refreshFormats();
@@ -2976,6 +3231,22 @@ void FrameSnedeWindow::useFormat()
 	}
 	sensitivity = qBound(0, stored.value("sensitivity").toInt(sensitivity), 100);
 	band = stored.value("band").toDouble(band);
+	if(stored.contains("pad_left"))
+	{
+		padLeft = stored.value("pad_left").toInt();
+		padTop = stored.value("pad_top").toInt();
+		padRight = stored.value("pad_right").toInt();
+		padBottom = stored.value("pad_bottom").toInt();
+		applyHolePad();
+	}
+	{
+		const int edgeIndex = edgeBox->findData(stored.value("edge").toString("dark"));
+		if(edgeIndex >= 0)
+		{
+			QSignalBlocker block(edgeBox);
+			edgeBox->setCurrentIndex(edgeIndex);
+		}
+	}
 	if(band < 0.08)
 		band = 0.08;
 	if(band > 0.50)
@@ -3126,6 +3397,173 @@ void FrameSnedeWindow::writeImprintRow()
 	pushStamps();
 }
 
+void FrameSnedeWindow::applyHolePad()
+{
+	const bool measured = realPerf && !rawPerf.isNull();
+	const bool manual = !measured && haveManual && !rawManual.isNull();
+	if(!measured && !manual)
+	{
+		anchorX = 0;
+		anchorY = 0;
+		perfRect = QRect();
+		return;
+	}
+	const QRect raw = measured ? rawPerf : rawManual;
+	const QString side = measured ? perfSide : manualSide;
+	int left = padLeft;
+	int top = padTop;
+	int right = padRight;
+	int bottom = padBottom;
+	if(raw.width() + left + right < 8)
+	{
+		const int overflow = 8 - (raw.width() + left + right);
+		if(qAbs(right) >= qAbs(left))
+			right += overflow;
+		else
+			left += overflow;
+	}
+	if(raw.height() + top + bottom < 8)
+	{
+		const int overflow = 8 - (raw.height() + top + bottom);
+		if(qAbs(bottom) >= qAbs(top))
+			bottom += overflow;
+		else
+			top += overflow;
+	}
+	padLeft = left;
+	padTop = top;
+	padRight = right;
+	padBottom = bottom;
+	int x1 = raw.x() - left;
+	int y1 = raw.y() - top;
+	int x2 = raw.x() + raw.width() + right;
+	int y2 = raw.y() + raw.height() + bottom;
+	if(fullW > 0 && fullH > 0)
+	{
+		const int limitX = qMax(0, fullW - 2);
+		const int limitY = qMax(0, fullH - 2);
+		x1 = qBound(0, x1, limitX);
+		y1 = qBound(0, y1, limitY);
+		x2 = qBound(x1 + 1, x2, qMax(1, fullW));
+		y2 = qBound(y1 + 1, y2, qMax(1, fullH));
+		if(x2 - x1 < 4)
+			x2 = qMin(qMax(1, fullW), x1 + 4);
+		if(y2 - y1 < 4)
+			y2 = qMin(qMax(1, fullH), y1 + 4);
+	}
+	padLeft = raw.x() - x1;
+	padTop = raw.y() - y1;
+	padRight = x2 - (raw.x() + raw.width());
+	padBottom = y2 - (raw.y() + raw.height());
+	const QRect shown(x1, y1, x2 - x1, y2 - y1);
+	if(measured)
+		perfRect = shown;
+	else
+		manualRect = shown;
+	if(side == QLatin1String("left"))
+	{
+		anchorX = x2;
+		anchorY = y1;
+	}
+	else if(side == QLatin1String("right"))
+	{
+		anchorX = x1;
+		anchorY = y1;
+	}
+	else if(side == QLatin1String("top"))
+	{
+		anchorX = x1;
+		anchorY = y2;
+	}
+	else
+	{
+		anchorX = x1;
+		anchorY = y1;
+	}
+}
+
+void FrameSnedeWindow::placeHole(int x, int y, int w, int h)
+{
+	const bool measured = realPerf && !rawPerf.isNull();
+	const QRect raw = measured ? rawPerf : rawManual;
+	if(raw.isNull() || w < 8 || h < 8)
+		return;
+	if(!measured)
+		manualWindow = true;
+	padLeft = raw.x() - x;
+	padRight = (x + w) - (raw.x() + raw.width());
+	padTop = raw.y() - y;
+	padBottom = (y + h) - (raw.y() + raw.height());
+	applyHolePad();
+	tieCropToHole();
+	syncView();
+}
+
+void FrameSnedeWindow::tieCropToHole()
+{
+	if(!(realPerf || haveManual))
+		return;
+	if(!anchorModeHole && haveOffsets)
+	{
+		offLeft -= anchorX;
+		offRight -= anchorX;
+		offTop -= anchorY;
+		offBottom -= anchorY;
+		fallback = false;
+	}
+	anchorModeHole = true;
+}
+
+void FrameSnedeWindow::toggleDrawFrame()
+{
+	if(jobActive || frames.isEmpty())
+	{
+		setStatus(tr("Open eerst een bronmap."), true);
+		return;
+	}
+	drawFrameMode = !drawFrameMode;
+	if(drawFrameMode)
+		repairMode = false;
+	setStatus(drawFrameMode
+			? tr("Sleep een rechthoek om het beeld. Die rechthoek wordt het kader.")
+			: tr("Het kader blijft staan."), false);
+	syncView();
+	paintButtons();
+}
+
+void FrameSnedeWindow::setFrameRect(int x0, int y0, int x1, int y1)
+{
+	drawFrameMode = false;
+	if(realPerf || haveManual)
+	{
+		applyHolePad();
+		anchorModeHole = true;
+	}
+	const bool tied = anchorModeHole && (realPerf || haveManual);
+	const int ax = tied ? anchorX : 0;
+	const int ay = tied ? anchorY : 0;
+	const int left = qMin(x0, x1) - ax;
+	const int right = qMax(x0, x1) - ax;
+	const int top = qMin(y0, y1) - ay;
+	const int bottom = qMax(y0, y1) - ay;
+	if(right - left < 8 || bottom - top < 8)
+	{
+		setStatus(tr("Teken een grotere rechthoek om het beeld."), true);
+		syncView();
+		paintButtons();
+		return;
+	}
+	fallback = false;
+	applyOffsets(left, right, top, bottom, true);
+	if(refW == 0)
+	{
+		refW = fullW;
+		refH = fullH;
+	}
+	setStatus(tr("Het kader volgt de getekende rechthoek. Verschuif het groene venster om het op de perforatie te zetten."), false);
+	paintButtons();
+}
+
 void FrameSnedeWindow::toggleRepair()
 {
 	if(jobActive || frames.isEmpty())
@@ -3134,6 +3572,8 @@ void FrameSnedeWindow::toggleRepair()
 		return;
 	}
 	repairMode = !repairMode;
+	if(repairMode)
+		drawFrameMode = false;
 	setStatus(repairMode
 			? tr("Sleep een rechthoek over het wit en het zwart dat in het beeld valt.")
 			: tr("Het herstelvak blijft staan."), false);
@@ -3152,8 +3592,9 @@ void FrameSnedeWindow::clearRepair()
 
 void FrameSnedeWindow::setRepairRect(int x0, int y0, int x1, int y1)
 {
-	const int ax = (anchorModeHole && realPerf) ? anchorX : 0;
-	const int ay = (anchorModeHole && realPerf) ? anchorY : 0;
+	const bool tied = anchorModeHole && (realPerf || haveManual);
+	const int ax = tied ? anchorX : 0;
+	const int ay = tied ? anchorY : 0;
 	repairLeft = qMin(x0, x1) - ax;
 	repairRight = qMax(x0, x1) - ax;
 	repairTop = qMin(y0, y1) - ay;
@@ -3289,6 +3730,15 @@ void FrameSnedeWindow::openSource(const QString &path)
 		refreshImprintList();
 		haveRepair = false;
 		repairMode = false;
+		drawFrameMode = false;
+		if(!restoring)
+		{
+			padLeft = 0;
+			padTop = 0;
+			padRight = 0;
+			padBottom = 0;
+			manualWindow = false;
+		}
 		setBrowseChecked(false);
 		if(restoring)
 			applyRestore(restore);
@@ -3420,6 +3870,22 @@ void FrameSnedeWindow::applyRestore(const QJsonObject &project)
 	}
 	sensitivity = qBound(0, qRound(project.value("sensitivity").toDouble(sensitivity)), 100);
 	band = project.value("band").toDouble(band);
+	{
+		const QJsonObject pad = project.value("perf_pad").toObject();
+		padLeft = pad.value("left").toInt();
+		padTop = pad.value("top").toInt();
+		padRight = pad.value("right").toInt();
+		padBottom = pad.value("bottom").toInt();
+		manualWindow = project.value("manual_window").toBool();
+	}
+	{
+		const int edgeIndex = edgeBox->findData(project.value("edge").toString("dark"));
+		if(edgeIndex >= 0)
+		{
+			QSignalBlocker block(edgeBox);
+			edgeBox->setCurrentIndex(edgeIndex);
+		}
+	}
 	if(band < 0.08)
 		band = 0.08;
 	if(band > 0.50)
@@ -3648,6 +4114,12 @@ void FrameSnedeWindow::closeLinkedProject()
 		refreshImprintList();
 		haveRepair = false;
 		repairMode = false;
+		drawFrameMode = false;
+		padLeft = 0;
+		padTop = 0;
+		padRight = 0;
+		padBottom = 0;
+		manualWindow = false;
 		projectName.clear();
 		projectSaved = false;
 		projectNameEdit->clear();
