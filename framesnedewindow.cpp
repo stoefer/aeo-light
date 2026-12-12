@@ -377,7 +377,7 @@ protected:
 		}
 		if(showHole && !hole.isNull())
 		{
-			painter.setPen(QPen(QColor("#6fce8c"), 2));
+			painter.setPen(QPen(QColor("#6fce8c"), 2.5));
 			painter.setBrush(QColor(111, 206, 140, 48));
 			painter.drawRect(fullToWidget(hole.x(), hole.y(), hole.x() + hole.width(), hole.y() + hole.height()));
 		}
@@ -618,7 +618,7 @@ private:
 		const QRectF box = fullToWidget(hole.x(), hole.y(), hole.x() + hole.width(), hole.y() + hole.height());
 		if(box.isNull())
 			return DragNone;
-		const double thresh = 8.0;
+		const double thresh = 14.0;
 		const bool yNear = pos.y() >= box.top() - thresh && pos.y() <= box.bottom() + thresh;
 		const bool xNear = pos.x() >= box.left() - thresh && pos.x() <= box.right() + thresh;
 		DragKind edge = DragNone;
@@ -1141,7 +1141,7 @@ void FrameSnedeWindow::buildUi()
 	padRightSpin->setRange(-4000, 4000);
 	padTopSpin->setRange(-4000, 4000);
 	padBottomSpin->setRange(-4000, 4000);
-	perfLabel = new QLabel(tr("Open een bronmap. Sleep het groene venster om de perforatie te zetten. Het kader schuift mee."), this);
+	perfLabel = new QLabel(tr("Het groene vlak dekt de perforatie tot de rand. Sleep een zijde om die rand te zetten, of gebruik de groene randen hieronder. Het kader volgt die hoek."), this);
 	perfLabel->setWordWrap(true);
 
 	spinLeft = new QSpinBox(this);
@@ -1250,10 +1250,10 @@ void FrameSnedeWindow::buildUi()
 	bandRow->addWidget(bandSlider, 1);
 	bandRow->addWidget(bandLabel);
 	perfForm->addRow(tr("Zoekzone"), bandRow);
-	perfForm->addRow(tr("Perforatie links"), padLeftSpin);
-	perfForm->addRow(tr("Perforatie rechts"), padRightSpin);
-	perfForm->addRow(tr("Perforatie boven"), padTopSpin);
-	perfForm->addRow(tr("Perforatie onder"), padBottomSpin);
+	perfForm->addRow(tr("Groene rand links"), padLeftSpin);
+	perfForm->addRow(tr("Groene rand rechts"), padRightSpin);
+	perfForm->addRow(tr("Groene rand boven"), padTopSpin);
+	perfForm->addRow(tr("Groene rand onder"), padBottomSpin);
 	perfForm->addRow(perfLabel);
 
 	QWidget *lineTab = new QWidget(this);
@@ -1932,11 +1932,11 @@ void FrameSnedeWindow::paintButtons()
 	}
 	else if(cropLocked)
 	{
-		lineHint->setText(tr("De lijnen schuiven niet meer los van elkaar. Sleep het kader om het te verplaatsen. Sleep het groene venster om de perforatie, dan schuift het kader mee."));
+		lineHint->setText(tr("De lijnen schuiven niet meer los van elkaar. Sleep het kader om het te verplaatsen. Sleep een zijde van het groene vlak om de rand van de perforatie te zetten. Het kader schuift mee."));
 	}
 	else
 	{
-		lineHint->setText(tr("Teken frame zet het kader met een rechthoek. Sleep het groene venster om de perforatie te verschuiven. Het kader volgt die hoek."));
+		lineHint->setText(tr("Teken frame zet het kader met een rechthoek. Het groene vlak dekt de perforatie tot de rand. Sleep een zijde om die rand bij te stellen. Het kader volgt die hoek."));
 	}
 }
 

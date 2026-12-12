@@ -123,14 +123,15 @@ def find_perforations(
     found = _detect_hits(work, side, fraction, sensitivity)
     if not found:
         return []
-    gray = _luminance(image) if (reduced_w, reduced_h) != (width, height) else None
+    gray = _luminance(image)
     holes: list[Perforation] = []
     for hit in found:
         x, y, w, h = hit.x, hit.y, hit.w, hit.h
-        if gray is not None:
+        if (reduced_w, reduced_h) != (width, height):
             x, w = _scale_span(x, w, reduced_w, width)
             y, h = _scale_span(y, h, reduced_h, height)
             x, y, w, h = measure_edges(gray, x, y, w, h)
+        x, y, w, h = cover_perforation_rim(gray, x, y, w, h, hit.side)
         holes.append(_perforation(x, y, w, h, hit.side, hit.confidence))
     anchor = holes[0]
     rest = holes[1:]
@@ -201,6 +202,133 @@ def measure_edges(
     if area > rough * 2.4 or area < rough * 0.62:
         return x, y, w, h
     return nx, ny, nw, nh
+
+
+def cover_perforation_rim(
+    gray: np.ndarray, x: int, y: int, w: int, h: int, side: str
+) -> tuple[int, int, int, int]:
+    """Trek het vlak tot de rand van de perforatie, niet alleen tot de kern.
+
+    De kern is helderder dan de rand van het gat. Elke zijde schuift mee
+    zolang de strook nog bij het gat hoort. De film of het beeld ernaast
+    blijft buiten het vlak. Een harde overgang schuift niet.
+    """
+
+    del side
+    height, width = gray.shape[:2]
+    x = int(np.clip(x, 0, max(0, width - 1)))
+    y = int(np.clip(y, 0, max(0, height - 1)))
+    w = int(np.clip(w, 1, width - x))
+    h = int(np.clip(h, 1, height - y))
+    if w < 8 or h < 8:
+        return x, y, w, h
+    original = min(w, h)
+    cap = max(6, int(round(0.6 * original)))
+    grown = {"left": 0, "right": 0, "top": 0, "bottom": 0}
+    for _ in range(3):
+        core = gray[y + h // 4 : y + (3 * h) // 4, x + w // 4 : x + (3 * w) // 4]
+        if core.size == 0:
+            break
+        hole_level = float(np.percentile(core, 60))
+        moved = False
+        for edge in ("left", "right", "top", "bottom"):
+            if grown[edge] >= cap:
+                continue
+            step = _rim_step(gray, x, y, w, h, edge, hole_level, cap - grown[edge])
+            if step <= 0:
+                continue
+            grown[edge] += step
+            moved = True
+            if edge == "left":
+                x -= step
+                w += step
+            elif edge == "right":
+                w += step
+            elif edge == "top":
+                y -= step
+                h += step
+            else:
+                h += step
+        if not moved:
+            break
+    return x, y, w, h
+
+
+def _rim_step(
+    gray: np.ndarray,
+    x: int,
+    y: int,
+    w: int,
+    h: int,
+    edge: str,
+    hole_level: float,
+    room: int,
+) -> int:
+    reach = min(room, max(8, int(round(0.45 * min(w, h)))))
+    samples: list[float] = []
+    for step in range(1, reach + 1):
+        if edge == "left":
+            value = _edge_strip(gray, x - step, y, h, vertical=True)
+        elif edge == "right":
+            value = _edge_strip(gray, x + w + step - 1, y, h, vertical=True)
+        elif edge == "top":
+            value = _edge_strip(gray, y - step, x, w, vertical=False)
+        else:
+            value = _edge_strip(gray, y + h + step - 1, x, w, vertical=False)
+        if value is None:
+            break
+        samples.append(value)
+    if len(samples) < 3:
+        return 0
+    # Nog in het gat: de hele strook blijft dicht bij de kern.
+    if float(np.min(samples)) >= hole_level - 14.0:
+        return len(samples)
+    leave = hole_level - 16.0
+    left_core = next((index for index, value in enumerate(samples) if value < leave), None)
+    if left_core is None:
+        return 0
+    # De film is het plateau net voorbij de kern. Een plotse val naar het
+    # beeld of de scanner telt niet mee, anders slokt het vlak de tussenrand op.
+    film_samples: list[float] = []
+    previous = samples[left_core]
+    for value in samples[left_core:]:
+        if film_samples and previous - value > 26.0:
+            break
+        film_samples.append(value)
+        previous = value
+        if len(film_samples) >= 14:
+            break
+    film = float(np.percentile(film_samples, 35))
+    if hole_level < film + 12.0:
+        return 0
+    threshold = film + 0.42 * (hole_level - film)
+    grown = 0
+    for value in samples:
+        if value < threshold:
+            break
+        grown += 1
+    return grown
+
+
+def _edge_strip(
+    gray: np.ndarray, index: int, start: int, length: int, *, vertical: bool
+) -> float | None:
+    height, width = gray.shape[:2]
+    if length < 8:
+        return None
+    cut0 = start + length // 6
+    cut1 = start + (5 * length) // 6
+    if vertical:
+        if index < 0 or index >= width or cut1 - cut0 < 4:
+            return None
+        cut0 = max(0, cut0)
+        cut1 = min(height, cut1)
+        return float(gray[cut0:cut1, index].mean())
+    if index < 0 or index >= height or cut1 - cut0 < 4:
+        return None
+    cut0 = max(0, cut0)
+    cut1 = min(width, cut1)
+    return float(gray[index, cut0:cut1].mean())
 
 
 def _detect_hits(

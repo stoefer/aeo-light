@@ -205,7 +205,7 @@
           <input id="sensitivity" type="range" min="0" max="100" value="50">
         </label>
         <p id="edgeHint" class="hint">50 is de beginwaarde. Hoger laat een lichtere rand nog als zwart tellen. Lager eist een donkerdere rand.</p>
-        <p class="hint">Sleep een rand van het groene venster, of typ hoeveel pixels die rand naar buiten schuift. Het venster kan over het hele beeld. 0 volgt de meting. Hetzelfde venster geldt voor elk volgend frame. Vindt de meting geen gat, dan gebruik je dit venster voor het stuk dat nog in beeld staat.</p>
+        <p class="hint">Het groene vlak dekt de perforatie tot de rand. Sleep een zijde, of typ hoeveel pixels die zijde naar buiten schuift. 0 volgt de meting. Hetzelfde vlak geldt voor elk volgend frame. Vindt de meting geen gat, dan zet je dit vlak op het stuk dat nog in beeld staat.</p>
         <div class="offsets">
           <div class="offset" data-line="perf-left">
             <label for="perfLeft">Venster links</label>
@@ -275,7 +275,7 @@
             <span class="chevron" aria-hidden="true"></span>
           </button>
         </h2>
-        <p id="lineHint" class="hint">Sleep de twee verticale en de twee horizontale lijnen. De getallen zijn de afstand tot de ankerhoek van de perforatie. Die afstand blijft voor elk volgend frame gelijk. Teken frame zet het kader met één rechthoek. Het groene venster verschuift de perforatie, en het kader schuift mee.</p>
+        <p id="lineHint" class="hint">Sleep de twee verticale en de twee horizontale lijnen. De getallen zijn de afstand tot de ankerhoek van de perforatie. Die afstand blijft voor elk volgend frame gelijk. Teken frame zet het kader met één rechthoek. Het groene vlak dekt de perforatie tot de rand; sleep een zijde om die rand te zetten. Het kader schuift mee.</p>
         <button type="button" id="drawFrame">Teken frame</button>
         <div class="offsets">
           <div class="offset" data-line="left">

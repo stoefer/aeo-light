@@ -22,9 +22,11 @@ from .detect import (
     _as_rgb8,
     _band_rect,
     _edge_distances,
+    _luminance,
     _matches_perf_shape,
     _perforation,
     _pitch_pairs,
+    cover_perforation_rim,
 )
 
 
@@ -64,6 +66,7 @@ def find_clear_perforations(
     found = _detect(work, side, fraction, sensitivity)
     if not found:
         return []
+    gray = _luminance(image)
     holes: list[Perforation] = []
     for hit in found:
         x, y, w, h = hit.x, hit.y, hit.w, hit.h
@@ -76,6 +79,7 @@ def find_clear_perforations(
             y = min(y, height - 1)
             w = min(w, width - x)
             h = min(h, height - y)
+        x, y, w, h = cover_perforation_rim(gray, x, y, w, h, hit.side)
         holes.append(_perforation(x, y, w, h, hit.side, hit.confidence))
     anchor = holes[0]
     rest = holes[1:]
