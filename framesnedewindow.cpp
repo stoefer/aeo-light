@@ -23,6 +23,8 @@
 
 #include "framesnedewindow.h"
 
+#include <QSizePolicy>
+
 #include <QAbstractItemView>
 #include <QCheckBox>
 #include <QColor>
@@ -745,17 +747,26 @@ private:
 	int dragY1 = 0;
 };
 
-FrameSnedeWindow::FrameSnedeWindow(const QString &folder, QWidget *parent)
-	: QDialog(parent), appFolder(folder)
+FrameSnedeWindow::FrameSnedeWindow(const QString &folder, QWidget *parent, bool asPage)
+	: QDialog(parent), appFolder(folder), embedded(asPage)
 {
-	setWindowFlags(Qt::Window
-			| Qt::WindowTitleHint
-			| Qt::WindowSystemMenuHint
-			| Qt::WindowMinimizeButtonHint
-			| Qt::WindowMaximizeButtonHint
-			| Qt::WindowCloseButtonHint);
+	if(asPage)
+	{
+		setWindowFlags(Qt::Widget);
+		setSizeGripEnabled(false);
+		setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+	}
+	else
+	{
+		setWindowFlags(Qt::Window
+				| Qt::WindowTitleHint
+				| Qt::WindowSystemMenuHint
+				| Qt::WindowMinimizeButtonHint
+				| Qt::WindowMaximizeButtonHint
+				| Qt::WindowCloseButtonHint);
+		resize(1180, 740);
+	}
 	setWindowTitle(tr("FrameSnede"));
-	resize(1180, 740);
 	net = new QNetworkAccessManager(this);
 	pollTimer = new QTimer(this);
 	pollTimer->setInterval(400);
@@ -769,6 +780,13 @@ FrameSnedeWindow::FrameSnedeWindow(const QString &folder, QWidget *parent)
 	});
 	buildUi();
 	startEngine();
+}
+
+void FrameSnedeWindow::reject()
+{
+	if(embedded)
+		return;
+	QDialog::reject();
 }
 
 void FrameSnedeWindow::buildUi()
