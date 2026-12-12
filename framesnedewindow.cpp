@@ -166,13 +166,28 @@ void keepTabTextWhole(QTabWidget *tabs)
 			.arg(widest + 48));
 }
 
-void paintCount(QLabel *label, bool large)
+void paintCount(QLabel *label, bool large, const QString &fill, const QString &ink, const QString &border)
 {
 	label->setAlignment(Qt::AlignCenter);
 	label->setWordWrap(true);
-	label->setStyleSheet(large
-			? QString("QLabel { background: #1f1f1f; color: #f0f0f0; border: 1px solid #555555; padding: 10px 8px; font-size: 15px; }")
-			: QString("QLabel { background: #1a1a1a; color: #d8d8d8; border: 1px solid #444444; padding: 4px 6px; font-size: 11px; }"));
+	label->setStyleSheet(QString(
+			"QLabel { background: %1; color: %2; border: 1px solid %3; padding: %4px %5px; font-size: %6px; }")
+			.arg(fill, ink, border)
+			.arg(large ? 10 : 4)
+			.arg(large ? 8 : 6)
+			.arg(large ? 15 : 11));
+}
+
+void paintRangeDisplay(QSpinBox *spin, const QString &caption)
+{
+	spin->setPrefix(caption);
+	spin->setAlignment(Qt::AlignCenter);
+	spin->setButtonSymbols(QAbstractSpinBox::NoButtons);
+	spin->setStyleSheet(
+			"QSpinBox { background: #5c5c5c; color: #ffffff; border: 1px solid #444444;"
+			" padding: 4px 6px; font-size: 11px; }"
+			"QSpinBox:disabled { background: #4a4a4a; color: #e4e4e4; }");
+	spin->setMinimumHeight(28);
 }
 
 void paintEta(QLabel *label)
@@ -619,7 +634,8 @@ void FrameSnedeWindow::buildUi()
 	processSummary->setWordWrap(true);
 	chooseSourceButton = new QPushButton(tr("Kies bronmap"), this);
 	chooseOutputButton = new QPushButton(tr("Kies doelmap"), this);
-	processButton = new QPushButton(tr("Snijd de map uit"), this);
+	processButton = new QPushButton(tr("Uitsnijden"), this);
+	paintOpen(processButton);
 	scanButton = new QPushButton(tr("Toon foute frames"), this);
 	rescanButton = new QPushButton(tr("Her-scan foute frames"), this);
 	folderButton = new QPushButton(tr("Her-scan de hele map"), this);
@@ -670,10 +686,10 @@ void FrameSnedeWindow::buildUi()
 	dupSummary->setWordWrap(true);
 	dupList = new QListWidget(this);
 	dupList->setMaximumHeight(96);
-	paintCount(inputCountDisplay, true);
-	paintCount(outputCountDisplay, true);
-	paintCount(faultCountDisplay, false);
-	paintCount(dupCountDisplay, false);
+	paintCount(inputCountDisplay, true, "#e15b4c", "#2a0906", "#9a3328");
+	paintCount(outputCountDisplay, true, "#6fce8c", "#14281c", "#3d8a5c");
+	paintCount(faultCountDisplay, false, "#6e2222", "#fff4f2", "#3d1212");
+	paintCount(dupCountDisplay, false, "#6e2222", "#fff4f2", "#3d1212");
 	paintEta(processEta);
 	paintEta(scanEta);
 	paintEta(dupEta);
@@ -697,6 +713,10 @@ void FrameSnedeWindow::buildUi()
 		spin->setRange(1, 1);
 		spin->setValue(1);
 	}
+	paintRangeDisplay(rangeFromSpin, tr("Van: "));
+	paintRangeDisplay(rangeToSpin, tr("Tot: "));
+	paintRangeDisplay(sourceRangeFrom, tr("Van: "));
+	paintRangeDisplay(sourceRangeTo, tr("Tot: "));
 	rangeButton = new QPushButton(tr("Her-scan dit bereik"), this);
 	sourceRescanButton = new QPushButton(tr("Her-scan de hele map"), this);
 	sourceRangeButton = new QPushButton(tr("Her-scan dit bereik"), this);
@@ -836,12 +856,10 @@ void FrameSnedeWindow::buildUi()
 	sourceLayout->addWidget(rescanHint);
 	sourceLayout->addWidget(sourceRescanButton);
 	QHBoxLayout *sourceRangeRow = new QHBoxLayout();
-	sourceRangeRow->addWidget(new QLabel(tr("Van"), this));
-	sourceRangeRow->addWidget(sourceRangeFrom);
-	sourceRangeRow->addWidget(new QLabel(tr("tot"), this));
-	sourceRangeRow->addWidget(sourceRangeTo);
-	sourceRangeRow->addWidget(sourceRangeButton, 1);
+	sourceRangeRow->addWidget(sourceRangeFrom, 1);
+	sourceRangeRow->addWidget(sourceRangeTo, 1);
 	sourceLayout->addLayout(sourceRangeRow);
+	sourceLayout->addWidget(sourceRangeButton);
 	QLabel *dupHint = new QLabel(
 			tr("Zoek identieke frames vergelijkt opeenvolgende opnames. De afwijkende opname gaat naar de map dubbel in de bronmap. De andere blijft staan."),
 			this);
@@ -911,12 +929,10 @@ void FrameSnedeWindow::buildUi()
 	faultLayout->addWidget(rescanButton);
 	faultLayout->addWidget(folderButton);
 	QHBoxLayout *rangeRow = new QHBoxLayout();
-	rangeRow->addWidget(new QLabel(tr("Van"), this));
-	rangeRow->addWidget(rangeFromSpin);
-	rangeRow->addWidget(new QLabel(tr("tot"), this));
-	rangeRow->addWidget(rangeToSpin);
-	rangeRow->addWidget(rangeButton, 1);
+	rangeRow->addWidget(rangeFromSpin, 1);
+	rangeRow->addWidget(rangeToSpin, 1);
 	faultLayout->addLayout(rangeRow);
+	faultLayout->addWidget(rangeButton);
 	faultLayout->addWidget(restoreButton);
 	faultLayout->addWidget(scanEta);
 	faultLayout->addWidget(scanSummary);
@@ -1086,7 +1102,7 @@ void FrameSnedeWindow::buildUi()
 			this, [this](int) { writeImprintRow(); });
 	{
 		QList<QPushButton *> pressButtons;
-		pressButtons << saveProjectButton << openProjectButton << closeProjectButton
+		pressButtons << saveProjectButton << openProjectButton << closeProjectButton << processButton
 				<< scanButton << rescanButton << folderButton << restoreButton
 				<< wipeButton << moveButton << prevButton << nextButton << gotoButton
 				<< findDupButton << extractDupButton
