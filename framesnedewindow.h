@@ -67,7 +67,9 @@ private:
 		ConfirmRescan,
 		ConfirmFolder,
 		ConfirmWipe,
-		ConfirmMove
+		ConfirmMove,
+		ConfirmDuplicates,
+		ConfirmExtract
 	};
 
 	void buildUi();
@@ -106,6 +108,16 @@ private:
 	void showProgress(const QJsonObject &job);
 	void finishScan(const QJsonObject &job);
 	void finishProcess(const QJsonObject &job);
+	void finishDuplicates(const QJsonObject &job);
+	void startDuplicates();
+	void extractDuplicates();
+	void armDuplicates();
+	void armExtract();
+	void paintCounts();
+	void refreshOutputCount();
+	void resetEta();
+	void rebuildDuplicates();
+	QString remainingTime(int current, int total) const;
 	void restoreFaults();
 	void chooseSource();
 	void chooseOutput();
@@ -137,6 +149,8 @@ private:
 	QString outputDir;
 	QString perfSide;
 	QStringList frames;
+	QStringList duplicateNames;
+	QStringList duplicateMessages;
 	QHash<QString, QString> faults;
 	QHash<QString, QString> kept;
 	QJsonObject lastSuggestion;
@@ -159,6 +173,15 @@ private:
 	QLabel *cropSize = 0;
 	QLabel *lineHint = 0;
 	QLabel *scanSummary = 0;
+	QLabel *inputCountDisplay = 0;
+	QLabel *outputCountDisplay = 0;
+	QLabel *faultCountDisplay = 0;
+	QLabel *dupCountDisplay = 0;
+	QLabel *processEta = 0;
+	QLabel *scanEta = 0;
+	QLabel *dupEta = 0;
+	QLabel *statusEta = 0;
+	QLabel *dupSummary = 0;
 	QLabel *frameLabel = 0;
 	QLabel *statusLabel = 0;
 	QLabel *sensitivityLabel = 0;
@@ -194,6 +217,10 @@ private:
 	QPushButton *gotoButton = 0;
 	QPushButton *wipeButton = 0;
 	QPushButton *moveButton = 0;
+	QPushButton *findDupButton = 0;
+	QPushButton *extractDupButton = 0;
+	QSpinBox *shiftSpin = 0;
+	QListWidget *dupList = 0;
 
 	double band = 0.36;
 	int sensitivity = 50;
@@ -210,6 +237,10 @@ private:
 	int refW = 0;
 	int refH = 0;
 	int pollErrors = 0;
+	int outputImages = -1;
+	int outputBase = 0;
+	int outputCountToken = 0;
+	qint64 jobStartedMs = 0;
 	bool haveOffsets = false;
 	bool fallback = true;
 	bool anchorModeHole = false;
@@ -223,6 +254,8 @@ private:
 	bool engineReady = false;
 	bool applying = false;
 	bool pipTried = false;
+	bool outputExists = false;
+	QString jobKind;
 	bool projectSaved = false;
 	ConfirmKind confirmKind = ConfirmNone;
 };
