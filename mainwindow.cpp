@@ -10097,6 +10097,77 @@ void MainWindow::on_actionQuit_triggered()
 	close();
 }
 
+static QString FrameSnedeDirectory()
+{
+	QStringList starts;
+	starts << qApp->applicationDirPath() << QDir::currentPath();
+	QStringList seen;
+	for(int s = 0; s < starts.size(); ++s)
+	{
+		QDir dir(starts.at(s));
+		for(int up = 0; up < 5; ++up)
+		{
+			const QString candidate = QDir(dir.absolutePath()).filePath("framesnede");
+			if(!seen.contains(candidate))
+			{
+				seen << candidate;
+				const QDir folder(candidate);
+				if(QFileInfo(folder.filePath("starten.bat")).isFile()
+						&& QFileInfo(folder.filePath("framesnede/__main__.py")).isFile())
+					return folder.absolutePath();
+			}
+			if(!dir.cdUp())
+				break;
+		}
+	}
+	return QString();
+}
+
+void MainWindow::on_actionStartFrameSnede_triggered()
+{
+	const QString folder = FrameSnedeDirectory();
+	if(folder.isEmpty())
+	{
+		QMessageBox::warning(
+				this,
+				tr("FrameSnede"),
+				tr("FrameSnede is niet gevonden. Zet de map framesnede naast AEO-Light, of start vanuit de bronmap."));
+		return;
+	}
+
+	bool started = false;
+#ifdef Q_OS_WIN
+	const QString bat = QDir(folder).filePath("starten.bat");
+	started = QDesktopServices::openUrl(QUrl::fromLocalFile(bat));
+#else
+	const QStringList pythons = QStringList()
+			<< QStandardPaths::findExecutable("python3")
+			<< QStandardPaths::findExecutable("python");
+	for(int i = 0; i < pythons.size(); ++i)
+	{
+		if(pythons.at(i).isEmpty())
+			continue;
+		started = QProcess::startDetached(
+				pythons.at(i),
+				QStringList() << "-m" << "framesnede",
+				folder);
+		if(started)
+			break;
+	}
+#endif
+	if(!started)
+	{
+		QMessageBox::warning(
+				this,
+				tr("FrameSnede"),
+				tr("FrameSnede kon niet starten. Op Windows hoort starten.bat in de map framesnede. Elders is Python 3.10 of nieuwer nodig."));
+		return;
+	}
+	statusBar()->showMessage(
+			tr("FrameSnede gestart. De bediening opent in de browser."),
+			8000);
+}
+
 void MainWindow::on_frame_numberSpinBox_editingFinished()
 {
 

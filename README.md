@@ -1,4 +1,13 @@
-# AEO-Light 3.1.62 (fork release)
+# AEO-Light 3.1.63 (fork release)
+
+Het menu **FrameSnede** start FrameSnede. De bediening opent in de browser.
+
+## Nieuw in 3.1.63
+- Menu **FrameSnede** met **Start FrameSnede**.
+- Op Windows opent dat `starten.bat` naast het programma. Op andere systemen start `python3 -m framesnede`.
+- De Windows-build neemt de map `framesnede` mee naast `AEO-Light.exe`.
+
+## Eerder in 3.1.62
 
 Deze 3.1.62 patchrelease herstelt het opstarten. 3.1.61 stopte direct omdat de view-opties-layout bij het verplaatsen werd vernietigd.
 
