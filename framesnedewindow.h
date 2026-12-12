@@ -102,6 +102,7 @@ private:
 	void rememberFaults();
 	bool readyForJob() const;
 	QString jobSide() const;
+	QString edgeName() const;
 	QJsonObject jobBody(bool subset) const;
 	void arm(ConfirmKind kind);
 	void startScanJob(bool subset, bool fullFolder, const QStringList &onlyNames = QStringList());
@@ -218,6 +219,7 @@ private:
 	QPushButton *prevButton = 0;
 	QPushButton *nextButton = 0;
 	QComboBox *sideBox = 0;
+	QComboBox *edgeBox = 0;
 	QSlider *sensitivitySlider = 0;
 	QSlider *bandSlider = 0;
 	QSpinBox *spinLeft = 0;

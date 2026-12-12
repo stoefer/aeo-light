@@ -947,6 +947,9 @@ void FrameSnedeWindow::buildUi()
 	paintGold(addImprintButton);
 	paintDanger(removeImprintButton);
 
+	edgeBox = new QComboBox(this);
+	edgeBox->addItem(tr("Donkere rand, licht gat"), QString("dark"));
+	edgeBox->addItem(tr("Doorzichtige rand"), QString("clear"));
 	sideBox = new QComboBox(this);
 	sideBox->addItem(tr("Automatisch"), QString("auto"));
 	sideBox->addItem(tr("Links"), QString("left"));
@@ -961,7 +964,7 @@ void FrameSnedeWindow::buildUi()
 	bandSlider->setRange(8, 50);
 	bandSlider->setValue(36);
 	bandLabel = new QLabel("36%", this);
-	perfLabel = new QLabel(tr("Open een bronmap. FrameSnede zoekt een licht gat in een donkere rand."), this);
+	perfLabel = new QLabel(tr("Open een bronmap. Kies een donkere rand of een doorzichtige rand."), this);
 	perfLabel->setWordWrap(true);
 
 	spinLeft = new QSpinBox(this);
@@ -1060,6 +1063,7 @@ void FrameSnedeWindow::buildUi()
 
 	QWidget *perfTab = new QWidget(this);
 	QFormLayout *perfForm = new QFormLayout(perfTab);
+	perfForm->addRow(tr("Rand"), edgeBox);
 	perfForm->addRow(tr("Kant"), sideBox);
 	QHBoxLayout *sensRow = new QHBoxLayout();
 	sensRow->addWidget(sensitivitySlider, 1);
@@ -1314,6 +1318,11 @@ void FrameSnedeWindow::buildUi()
 	});
 	connect(skippedBox, &QCheckBox::toggled, this, [this](bool checked) { applyBrowse(checked); });
 	connect(faultBrowseBox, &QCheckBox::toggled, this, [this](bool checked) { applyBrowse(checked); });
+	connect(edgeBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
+			this, [this](int) {
+		if(!applying && !frames.isEmpty())
+			loadFrame(index);
+	});
 	connect(sideBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
 			this, [this](int) {
 		if(!applying && !frames.isEmpty())
@@ -1598,6 +1607,7 @@ void FrameSnedeWindow::paintButtons()
 	stopButton->setEnabled(jobActive);
 	chooseSourceButton->setEnabled(engineReady && !jobActive);
 	chooseOutputButton->setEnabled(!jobActive);
+	edgeBox->setEnabled(!frames.isEmpty() && !jobActive);
 	sideBox->setEnabled(!frames.isEmpty() && !jobActive);
 	sensitivitySlider->setEnabled(!frames.isEmpty() && !jobActive);
 	bandSlider->setEnabled(!frames.isEmpty() && !jobActive);
@@ -1877,11 +1887,12 @@ void FrameSnedeWindow::loadFrame(int nextIndex)
 	updateTransport();
 	selectFaultRow();
 	view->clearImage();
-	const QString path = QString("/api/frame?index=%1&side=%2&band=%3&sensitivity=%4")
+	const QString path = QString("/api/frame?index=%1&side=%2&band=%3&sensitivity=%4&edge=%5")
 			.arg(index)
 			.arg(sideBox->currentData().toString())
 			.arg(QString::number(band, 'f', 3))
-			.arg(sensitivity);
+			.arg(sensitivity)
+			.arg(edgeName());
 	send("GET", path, QByteArray(),
 			[this, token](const QJsonObject &info) {
 		if(token != loadGeneration)
@@ -2078,6 +2089,12 @@ bool FrameSnedeWindow::readyForJob() const
 	return engineReady && !jobActive && !inputDir.isEmpty() && haveOffsets && anchorModeHole;
 }
 
+QString FrameSnedeWindow::edgeName() const
+{
+	const QString value = edgeBox ? edgeBox->currentData().toString() : QString("dark");
+	return value == QLatin1String("clear") ? QString("clear") : QString("dark");
+}
+
 QString FrameSnedeWindow::jobSide() const
 {
 	const QString chosen = sideBox->currentData().toString();
@@ -2099,6 +2116,7 @@ QJsonObject FrameSnedeWindow::jobBody(bool subset) const
 	body.insert("side", jobSide());
 	body.insert("band", band);
 	body.insert("sensitivity", sensitivity);
+	body.insert("edge", edgeName());
 	body.insert("offsets", offsets);
 	if(refW > 0 && refH > 0)
 	{
@@ -2934,6 +2952,7 @@ void FrameSnedeWindow::saveFormat()
 	stored.insert("side", side.isEmpty() ? sideBox->currentData().toString() : side);
 	stored.insert("sensitivity", sensitivity);
 	stored.insert("band", band);
+	stored.insert("edge", edgeName());
 	settings.setValue(name, QString::fromUtf8(QJsonDocument(stored).toJson(QJsonDocument::Compact)));
 	settings.endGroup();
 	refreshFormats();
@@ -2976,6 +2995,14 @@ void FrameSnedeWindow::useFormat()
 	}
 	sensitivity = qBound(0, stored.value("sensitivity").toInt(sensitivity), 100);
 	band = stored.value("band").toDouble(band);
+	{
+		const int edgeIndex = edgeBox->findData(stored.value("edge").toString("dark"));
+		if(edgeIndex >= 0)
+		{
+			QSignalBlocker block(edgeBox);
+			edgeBox->setCurrentIndex(edgeIndex);
+		}
+	}
 	if(band < 0.08)
 		band = 0.08;
 	if(band > 0.50)
@@ -3420,6 +3447,14 @@ void FrameSnedeWindow::applyRestore(const QJsonObject &project)
 	}
 	sensitivity = qBound(0, qRound(project.value("sensitivity").toDouble(sensitivity)), 100);
 	band = project.value("band").toDouble(band);
+	{
+		const int edgeIndex = edgeBox->findData(project.value("edge").toString("dark"));
+		if(edgeIndex >= 0)
+		{
+			QSignalBlocker block(edgeBox);
+			edgeBox->setCurrentIndex(edgeIndex);
+		}
+	}
 	if(band < 0.08)
 		band = 0.08;
 	if(band > 0.50)
