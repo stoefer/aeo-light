@@ -4040,10 +4040,10 @@ QPushButton:disabled {
   </action>
   <action name="actionStartFrameSnede">
    <property name="text">
-    <string>Start FrameSnede</string>
+    <string>Toon FrameSnede</string>
    </property>
    <property name="toolTip">
-    <string>Open FrameSnede als venster om 16mm-scans uit te snijden.</string>
+    <string>Schakel naar het tabblad FrameSnede om 16mm-scans uit te snijden.</string>
    </property>
   </action>
   <action name="actionOpen_Source">

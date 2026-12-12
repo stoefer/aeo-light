@@ -53,13 +53,14 @@ class FrameSnedeView;
 class FrameSnedeWindow : public QDialog
 {
 public:
-	explicit FrameSnedeWindow(const QString &folder, QWidget *parent = 0);
+	explicit FrameSnedeWindow(const QString &folder, QWidget *parent = 0, bool asPage = false);
 	QString linkedProjectName() const;
 	bool hasOpenFolder() const;
 	bool saveLinkedProject();
 	void openNamedProject(const QString &name);
 	void closeLinkedProject();
 	void showProjectPage();
+	void reject() override;
 
 private:
 	enum ConfirmKind {
@@ -311,6 +312,7 @@ private:
 	bool haveRepair = false;
 	bool haveScanned = false;
 	bool engineReady = false;
+	bool embedded = false;
 	bool applying = false;
 	bool pipTried = false;
 	bool outputExists = false;

@@ -59,6 +59,7 @@ class QGroupBox;
 class QSlider;
 class QComboBox;
 class QCheckBox;
+class QTabWidget;
 class FrameSnedeWindow;
 
 #define FPS_NTSC 0
@@ -703,8 +704,11 @@ private:
 
 private:
 	void InstallFrameSnedeProjectMenu();
+	void InstallAppTabs();
 	FrameSnedeWindow *EnsureFrameSnede();
 	void OpenLinkedFrameSnede();
+	QTabWidget *appTabs = 0;
+	QWidget *framesnedePage = 0;
 
 };
 

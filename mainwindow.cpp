@@ -77,6 +77,7 @@
 #include <QCheckBox>
 #include <QShortcut>
 #include <QTabBar>
+#include <QTabWidget>
 #include <QStatusBar>
 #include <QRegularExpression>
 #include <QHBoxLayout>
@@ -1616,6 +1617,7 @@ MainWindow::MainWindow(QWidget *parent) :
 	CaptureUiScaleBaseGeometry();
 	RestoreUiWindowSettings();
 	UpdateAdaptiveUiScale();
+	InstallAppTabs();
 
 	sessionAutosaveTimer = new QTimer(this);
 	sessionAutosaveTimer->setInterval(20000);
@@ -1836,7 +1838,7 @@ void MainWindow::resizeEvent(QResizeEvent *event)
 
 void MainWindow::CaptureUiScaleBaseGeometry()
 {
-	QWidget *cw = this->centralWidget();
+	QWidget *cw = (ui && ui->centralWidget) ? ui->centralWidget : this->centralWidget();
 	if(!cw) return;
 
 	uiScaleBaseSize = cw->size();
@@ -3224,7 +3226,7 @@ void MainWindow::ArrangeQueueActionBar()
 
 void MainWindow::UpdateAdaptiveUiScale()
 {
-	QWidget *cw = this->centralWidget();
+	QWidget *cw = (ui && ui->centralWidget) ? ui->centralWidget : this->centralWidget();
 	if(!cw) return;
 	if(!uiScaleGeometryCaptured)
 		CaptureUiScaleBaseGeometry();
@@ -7665,7 +7667,7 @@ void MainWindow::UpdateHelpTextVisibility(bool visible, bool persistSetting)
 void MainWindow::ApplyCompactModePreference()
 {
 	compactModeEnabled = ReadCompactModeSetting();
-	QWidget *cw = centralWidget();
+	QWidget *cw = (ui && ui->centralWidget) ? ui->centralWidget : centralWidget();
 	if(cw)
 	{
 		if(compactModeEnabled)
@@ -12055,22 +12057,72 @@ void MainWindow::on_actionStartFrameSnede_triggered()
 	EnsureFrameSnede();
 }
 
+void MainWindow::InstallAppTabs()
+{
+	if(appTabs || !ui || !ui->centralWidget)
+		return;
+	QWidget *aeoPage = takeCentralWidget();
+	if(!aeoPage)
+		return;
+	appTabs = new QTabWidget(this);
+	appTabs->setObjectName("appTabs");
+	appTabs->setDocumentMode(false);
+	QTabBar *bar = appTabs->tabBar();
+	bar->setObjectName("appTabBar");
+	bar->setExpanding(true);
+	bar->setUsesScrollButtons(false);
+	bar->setElideMode(Qt::ElideNone);
+	bar->setStyleSheet(
+			"QTabBar::tab { font-size: 14px; min-height: 28px; "
+			"min-width: 180px; padding: 8px 24px; }");
+	appTabs->addTab(aeoPage, tr("AEO-Light"));
+	framesnedePage = new QWidget(appTabs);
+	QVBoxLayout *hold = new QVBoxLayout(framesnedePage);
+	hold->setContentsMargins(12, 12, 12, 12);
+	QLabel *waiting = new QLabel(
+			tr("FrameSnede wordt geladen wanneer je dit tabblad opent."),
+			framesnedePage);
+	waiting->setObjectName("framesnedeWaiting");
+	waiting->setAlignment(Qt::AlignCenter);
+	waiting->setWordWrap(true);
+	hold->addWidget(waiting);
+	appTabs->addTab(framesnedePage, tr("FrameSnede"));
+	setCentralWidget(appTabs);
+	connect(appTabs, &QTabWidget::currentChanged, this, [this](int index) {
+		if(appTabs && appTabs->widget(index) == framesnedePage)
+			EnsureFrameSnede();
+	});
+}
+
 FrameSnedeWindow *MainWindow::EnsureFrameSnede()
 {
+	if(appTabs && framesnedePage)
+		appTabs->setCurrentWidget(framesnedePage);
 	const QString folder = FrameSnedeDirectory();
 	if(folder.isEmpty())
 	{
-		QMessageBox::warning(
-				this,
-				tr("FrameSnede"),
-				tr("FrameSnede is niet gevonden. Zet de map framesnede naast AEO-Light, of start vanuit de bronmap."));
+		if(QLabel *waiting = framesnedePage
+				? framesnedePage->findChild<QLabel*>("framesnedeWaiting") : 0)
+			waiting->setText(tr("FrameSnede is niet gevonden. Zet de map framesnede naast AEO-Light, of start vanuit de bronmap."));
 		return 0;
 	}
 	if(framesnedeWindow.isNull())
-		framesnedeWindow = new FrameSnedeWindow(folder, this);
+	{
+		QWidget *parent = framesnedePage ? framesnedePage : this;
+		framesnedeWindow = new FrameSnedeWindow(folder, parent, framesnedePage != 0);
+		if(framesnedePage && framesnedePage->layout())
+		{
+			QLayout *layout = framesnedePage->layout();
+			while(QLayoutItem *item = layout->takeAt(0))
+			{
+				delete item->widget();
+				delete item;
+			}
+			layout->setContentsMargins(0, 0, 0, 0);
+			layout->addWidget(framesnedeWindow);
+		}
+	}
 	framesnedeWindow->show();
-	framesnedeWindow->raise();
-	framesnedeWindow->activateWindow();
 	return framesnedeWindow;
 }
 
