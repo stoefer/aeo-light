@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+import numpy as np
+
 from .crop import ANCHOR_TEXT, SIDE_NL, CropOffsets, resolve_crop, resolve_soundtrack
 
 _OPPOSITE_SIDE = {"left": "right", "right": "left", "top": "bottom", "bottom": "top"}
@@ -19,6 +21,7 @@ from .detect import (
 )
 from .images import list_frames, load_frame, save_frame, to_rgb8
 from .imprint import apply_imprints, clean_imprints
+from .repair import clean_repair, repair_crop
 
 ProgressFn = Callable[[int, int, str], None]
 ResultFn = Callable[["FrameResult", int, int], None]
@@ -114,6 +117,7 @@ def process_folder(
     perf_pad: tuple[int, int, int, int] | dict | None = None,
     manual_window: bool = False,
     imprints: list | None = None,
+    repair: dict | None = None,
 ) -> BatchResult:
     if side == "auto":
         raise ValueError("Zet de kant vast voordat de map verwerkt wordt.")
@@ -170,6 +174,7 @@ def process_folder(
             perf_pad=perf_pad,
             manual_window=manual_window,
             imprints=texts,
+            repair=clean_repair(repair),
             frame_number=numbers[path.name],
         )
         results.append(outcome)
@@ -363,6 +368,7 @@ def _process_one(
     perf_pad: tuple[int, int, int, int] | dict | None = None,
     manual_window: bool = False,
     imprints: list | None = None,
+    repair: dict | None = None,
     frame_number: int = 1,
 ) -> FrameResult:
     try:
@@ -448,6 +454,19 @@ def _process_one(
             soundtrack=None if sound_box is None else sound_box.to_dict(),
         )
     cropped = image.crop((box.left, box.top, box.right, box.bottom))
+    if repair:
+        from PIL import Image
+
+        pixels = np.array(cropped.convert("RGB"))
+        pixels = repair_crop(
+            pixels,
+            repair,
+            anchor_x=perforation.anchor_x,
+            anchor_y=perforation.anchor_y,
+            origin_x=box.left,
+            origin_y=box.top,
+        )
+        cropped = Image.fromarray(pixels, mode="RGB")
     if imprints:
         cropped = apply_imprints(cropped, imprints, frame_number)
     sound = None

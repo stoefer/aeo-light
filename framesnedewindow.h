@@ -115,6 +115,9 @@ private:
 	void loadImprintRow(int row);
 	void writeImprintRow();
 	void pushStamps();
+	void toggleRepair();
+	void clearRepair();
+	void setRepairRect(int x0, int y0, int x1, int y1);
 	void startProcess();
 	void cancelJob();
 	void beginJob();
@@ -263,6 +266,9 @@ private:
 	QSpinBox *imprintEnd = 0;
 	QPushButton *addImprintButton = 0;
 	QPushButton *removeImprintButton = 0;
+	QPushButton *repairButton = 0;
+	QPushButton *clearRepairButton = 0;
+	QLabel *repairHint = 0;
 
 	double band = 0.36;
 	int sensitivity = 50;
@@ -285,6 +291,10 @@ private:
 	int pendingRangeFrom = 1;
 	int pendingRangeTo = 1;
 	int imprintRow = -1;
+	int repairLeft = 0;
+	int repairRight = 0;
+	int repairTop = 0;
+	int repairBottom = 0;
 	qint64 jobStartedMs = 0;
 	bool haveOffsets = false;
 	bool fallback = true;
@@ -297,6 +307,8 @@ private:
 	bool fullRescan = false;
 	bool partialRange = false;
 	bool imprintGuard = false;
+	bool repairMode = false;
+	bool haveRepair = false;
 	bool haveScanned = false;
 	bool engineReady = false;
 	bool applying = false;

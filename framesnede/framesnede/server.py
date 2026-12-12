@@ -35,6 +35,7 @@ from .detect import (
 from .duplicates import find_duplicate_frames, move_duplicates
 from .images import IMAGE_EXTENSIONS, entry_kind, list_frames, load_frame, natural_key, save_frame, to_rgb8
 from .imprint import clean_imprints
+from .repair import clean_repair
 from .sequence import insert_frame, name_between, remove_frame
 from .tween import frames_between
 from .picker import pick_folder, windows_drives
@@ -646,6 +647,10 @@ def _save_project(payload: dict) -> dict:
         imprints = clean_imprints(payload.get("imprints"))
     else:
         imprints = clean_imprints(previous.get("imprints"))
+    if "repair" in payload:
+        repair = clean_repair(payload.get("repair"))
+    else:
+        repair = clean_repair(previous.get("repair"))
     stored = {
         "version": 1,
         "name": name,
@@ -673,6 +678,7 @@ def _save_project(payload: dict) -> dict:
         "faults": faults,
         "kept_faults": kept_faults,
         "imprints": imprints,
+        "repair": repair,
         "done": done,
         "total": total,
         "remaining": remaining,
@@ -907,6 +913,7 @@ def _start_job(payload: dict) -> dict:
                 perf_pad=perf_pad,
                 manual_window=manual_window,
                 imprints=clean_imprints(payload.get("imprints")),
+                repair=clean_repair(payload.get("repair")),
             )
             with STATE.lock:
                 pause_payload = STATE.pause_request
