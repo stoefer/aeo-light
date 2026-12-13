@@ -309,6 +309,13 @@ public:
 		update();
 	}
 
+	void setPartner(bool present, const QRect &rect)
+	{
+		showPartner = present;
+		partner = rect;
+		update();
+	}
+
 	void setCrop(bool present, int ax, int ay, int cropLeft, int cropRight,
 			int cropTop, int cropBottom, bool resize, bool move)
 	{
@@ -381,6 +388,13 @@ protected:
 			painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
 			painter.drawImage(dest, shown);
 		}
+		if(showPartner && !partner.isNull())
+		{
+			painter.setPen(QPen(QColor("#8dcea0"), 2.0, Qt::DashLine));
+			painter.setBrush(QColor(141, 206, 160, 28));
+			painter.drawRect(fullToWidget(
+					partner.x(), partner.y(), partner.x() + partner.width(), partner.y() + partner.height()));
+		}
 		if(showHole && !hole.isNull())
 		{
 			painter.setPen(QPen(QColor("#6fce8c"), 2.5));
@@ -441,6 +455,13 @@ protected:
 		if(holeHit != DragNone)
 		{
 			drag = holeHit;
+			origin = widgetToFull(event->pos());
+			baseHole = hole;
+			return;
+		}
+		if(hitPartner(event->pos()))
+		{
+			drag = DragPerfMove;
 			origin = widgetToFull(event->pos());
 			baseHole = hole;
 			return;
@@ -666,6 +687,17 @@ private:
 		return DragNone;
 	}
 
+	bool hitPartner(const QPoint &pos) const
+	{
+		if(!holeDraggable || !showPartner || partner.isNull())
+			return false;
+		const QRectF box = fullToWidget(
+				partner.x(), partner.y(), partner.x() + partner.width(), partner.y() + partner.height());
+		if(box.isNull())
+			return false;
+		return box.adjusted(-8.0, -8.0, 8.0, 8.0).contains(pos);
+	}
+
 	DragKind hit(const QPoint &pos) const
 	{
 		if(!haveCrop)
@@ -886,7 +918,8 @@ private:
 			setCursor(Qt::CrossCursor);
 			return;
 		}
-		const DragKind kind = hitHole(pos) != DragNone ? hitHole(pos) : hit(pos);
+		const DragKind holeKind = hitHole(pos);
+		const DragKind kind = holeKind != DragNone ? holeKind : (hitPartner(pos) ? DragPerfMove : hit(pos));
 		if(kind == DragPerfLeft || kind == DragPerfRight)
 			setCursor(Qt::SizeHorCursor);
 		else if(kind == DragPerfTop || kind == DragPerfBottom)
@@ -921,6 +954,8 @@ private:
 	int baseAx = 0;
 	int baseAy = 0;
 	bool showHole = false;
+	bool showPartner = false;
+	QRect partner;
 	bool haveCrop = false;
 	bool resizeEdges = false;
 	bool moveCrop = false;
@@ -1170,6 +1205,13 @@ void FrameSnedeWindow::buildUi()
 	sensitivitySlider->setRange(0, 100);
 	sensitivitySlider->setValue(sensitivity);
 	sensitivityLabel = new QLabel(QString::number(sensitivity), this);
+	pairBox = new QCheckBox(tr("Tweede referentie"), this);
+	pairBox->setStyleSheet(
+			"QCheckBox { color: #d7ffe4; font-size: 14px; font-weight: 600; padding: 6px 4px; spacing: 8px; }");
+	pairSlider = new QSlider(Qt::Horizontal, this);
+	pairSlider->setRange(0, 100);
+	pairSlider->setValue(pairSens);
+	pairLabel = new QLabel(QString::number(pairSens), this);
 	bandSlider = new QSlider(Qt::Horizontal, this);
 	bandSlider->setRange(8, 50);
 	bandSlider->setValue(36);
@@ -1287,6 +1329,16 @@ void FrameSnedeWindow::buildUi()
 	sensRow->addWidget(sensitivitySlider, 1);
 	sensRow->addWidget(sensitivityLabel);
 	perfForm->addRow(tr("Gevoeligheid"), sensRow);
+	perfForm->addRow(pairBox);
+	QHBoxLayout *pairRow = new QHBoxLayout();
+	pairRow->addWidget(pairSlider, 1);
+	pairRow->addWidget(pairLabel);
+	perfForm->addRow(tr("Wisselgevoeligheid"), pairRow);
+	QLabel *pairHint = new QLabel(
+			tr("De lijnen en beide perforatievierkanten moeten aan elkaar vastzitten. Lukt het ene gat niet, dan geldt het andere. 0 wisselt alleen als een gat ontbreekt. Hoger wisselt ook bij een zwakke meting."),
+			this);
+	pairHint->setWordWrap(true);
+	perfForm->addRow(pairHint);
 	QHBoxLayout *bandRow = new QHBoxLayout();
 	bandRow->addWidget(bandSlider, 1);
 	bandRow->addWidget(bandLabel);
@@ -1547,8 +1599,30 @@ void FrameSnedeWindow::buildUi()
 	}
 	connect(lockBox, &QCheckBox::toggled, this, [this](bool checked) {
 		cropLocked = checked;
-		syncView();
-		paintButtons();
+		if(!checked && pairOn && !applying)
+		{
+			setStatus(tr("De tweede referentie gaat uit. De lijnen en de perforatievierkanten zitten niet meer aan elkaar vast."), false);
+			clearPair(true);
+		}
+		else
+		{
+			syncView();
+			paintButtons();
+		}
+	});
+	connect(pairBox, &QCheckBox::toggled, this, [this](bool checked) {
+		if(!applying)
+			setPairEnabled(checked);
+	});
+	connect(pairSlider, static_cast<void (QSlider::*)(int)>(&QSlider::valueChanged),
+			this, [this](int value) {
+		pairSens = value;
+		pairLabel->setText(QString::number(value));
+	});
+	connect(pairSlider, &QSlider::sliderReleased, this, [this]() {
+		pairSens = pairSlider->value();
+		if(pairOn && !frames.isEmpty())
+			loadFrame(index);
 	});
 	connect(skippedBox, &QCheckBox::toggled, this, [this](bool checked) { applyBrowse(checked); });
 	connect(faultBrowseBox, &QCheckBox::toggled, this, [this](bool checked) { applyBrowse(checked); });
@@ -1559,6 +1633,11 @@ void FrameSnedeWindow::buildUi()
 	});
 	connect(sideBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
 			this, [this](int) {
+		if(!applying && pairOn)
+		{
+			clearPair(false);
+			setStatus(tr("De tweede referentie gaat uit omdat de kant verandert."), false);
+		}
 		if(!applying && !frames.isEmpty())
 			loadFrame(index);
 	});
@@ -1861,6 +1940,8 @@ void FrameSnedeWindow::paintButtons()
 	edgeBox->setEnabled(!frames.isEmpty() && !jobActive);
 	sideBox->setEnabled(!frames.isEmpty() && !jobActive);
 	sensitivitySlider->setEnabled(!frames.isEmpty() && !jobActive);
+	pairBox->setEnabled(!frames.isEmpty() && !jobActive);
+	pairSlider->setEnabled(pairOn && !jobActive);
 	bandSlider->setEnabled(!frames.isEmpty() && !jobActive);
 	const bool hold = skippedOnly && !cropLocked;
 	const bool lines = haveOffsets && !hold && !jobActive;
@@ -1982,6 +2063,10 @@ void FrameSnedeWindow::paintButtons()
 	{
 		lineHint->setText(tr("Sleep een rechthoek om het beeld. Die rechthoek wordt het kader en blijft aan de perforatie hangen."));
 	}
+	else if(cropLocked && pairOn)
+	{
+		lineHint->setText(tr("De lijnen en beide perforatievierkanten zitten aan elkaar vast. Lukt het ene gat niet, dan geldt het andere. Sleep een vierkant om alles samen te verplaatsen."));
+	}
 	else if(cropLocked)
 	{
 		lineHint->setText(tr("De lijnen schuiven niet meer los van elkaar. Sleep het kader om het te verplaatsen. Sleep een zijde van het groene vlak om de rand van de perforatie te zetten. Het kader schuift mee."));
@@ -2001,6 +2086,10 @@ void FrameSnedeWindow::syncView()
 		view->setPerforation(true, perfRect);
 	else
 		view->setPerforation(haveManual, manualRect);
+	{
+		const QRect partner = partnerRect();
+		view->setPartner(pairOn && !partner.isNull(), partner);
+	}
 	view->setDrawFrame(drawFrameMode && !jobActive);
 	view->setHoleDraggable(!jobActive && !drawFrameMode && !repairMode && (realPerf || haveManual));
 	const bool tied = anchorModeHole && (realPerf || haveManual);
@@ -2098,6 +2187,28 @@ void FrameSnedeWindow::applyInfo(const QJsonObject &info)
 				manualSide = QString("left");
 		}
 	}
+	if(info.value("pair_role").toString() != QLatin1String("second"))
+	{
+		haveDetect = false;
+		havePartner = false;
+		if(realPerf)
+		{
+			const QJsonObject perf = info.value("perforation").toObject();
+			detectAx = perf.value("anchor_x").toInt();
+			detectAy = perf.value("anchor_y").toInt();
+			detectW = perf.value("width").toInt();
+			detectH = perf.value("height").toInt();
+			detectSide = perf.value("side").toString();
+			haveDetect = detectW >= 4 && detectH >= 4 && !detectSide.isEmpty();
+			const QJsonObject partner = info.value("partner").toObject();
+			if(partner.contains("anchor_x"))
+			{
+				partnerAx = partner.value("anchor_x").toInt();
+				partnerAy = partner.value("anchor_y").toInt();
+				havePartner = true;
+			}
+		}
+	}
 	applyHolePad();
 
 	const QJsonObject suggestion = info.value("suggestion").toObject();
@@ -2171,7 +2282,8 @@ void FrameSnedeWindow::loadFrame(int nextIndex)
 			.arg(sideBox->currentData().toString())
 			.arg(QString::number(band, 'f', 3))
 			.arg(sensitivity)
-			.arg(edgeName());
+			.arg(edgeName())
+			+ pairQuery();
 	send("GET", path, QByteArray(),
 			[this, token](const QJsonObject &info) {
 		if(token != loadGeneration)
@@ -2454,6 +2566,10 @@ QJsonObject FrameSnedeWindow::jobBody(bool subset) const
 	}
 	else
 		body.insert("repair", QJsonValue());
+	if(pairOn && cropLocked)
+		body.insert("pair", pairObject());
+	else
+		body.insert("pair", QJsonValue());
 	return body;
 }
 
@@ -3259,6 +3375,18 @@ void FrameSnedeWindow::saveFormat()
 	stored.insert("pad_top", padTop);
 	stored.insert("pad_right", padRight);
 	stored.insert("pad_bottom", padBottom);
+	if(pairOn && cropLocked)
+	{
+		stored.insert("pair", true);
+		stored.insert("pair_dx", pairDx);
+		stored.insert("pair_dy", pairDy);
+		stored.insert("pair_px", pairPx);
+		stored.insert("pair_py", pairPy);
+		stored.insert("pair_w", pairPw);
+		stored.insert("pair_h", pairPh);
+		stored.insert("pair_side", pairSide);
+		stored.insert("pair_sens", pairSens);
+	}
 	settings.setValue(name, QString::fromUtf8(QJsonDocument(stored).toJson(QJsonDocument::Compact)));
 	settings.endGroup();
 	refreshFormats();
@@ -3338,6 +3466,27 @@ void FrameSnedeWindow::useFormat()
 		QSignalBlocker block(lockBox);
 		lockBox->setChecked(true);
 	}
+	pairOn = stored.value("pair").toBool() && !stored.value("pair_side").toString().isEmpty();
+	if(pairOn)
+	{
+		pairDx = stored.value("pair_dx").toInt();
+		pairDy = stored.value("pair_dy").toInt();
+		pairPx = stored.value("pair_px").toDouble();
+		pairPy = stored.value("pair_py").toDouble();
+		pairPw = stored.value("pair_w").toInt();
+		pairPh = stored.value("pair_h").toInt();
+		pairSide = stored.value("pair_side").toString();
+		pairSens = qBound(0, stored.value("pair_sens").toInt(pairSens), 100);
+	}
+	{
+		QSignalBlocker block(pairBox);
+		pairBox->setChecked(pairOn);
+	}
+	{
+		QSignalBlocker block(pairSlider);
+		pairSlider->setValue(pairSens);
+	}
+	pairLabel->setText(QString::number(pairSens));
 	applyOffsets(left, right, top, bottom, true);
 	formatNameEdit->setText(name);
 	setStatus(tr("Formaat %1 staat aan. De maat blijft gelijk.").arg(name), false);
@@ -3584,6 +3733,130 @@ void FrameSnedeWindow::tieCropToHole()
 	anchorModeHole = true;
 }
 
+void FrameSnedeWindow::setPairEnabled(bool on)
+{
+	if(!on)
+	{
+		clearPair(true);
+		setStatus(tr("De tweede referentie staat uit. Het kader hangt weer aan één perforatie."), false);
+		return;
+	}
+	if(!cropLocked)
+	{
+		QSignalBlocker block(lockBox);
+		lockBox->setChecked(true);
+		cropLocked = true;
+	}
+	if(!capturePair())
+	{
+		QSignalBlocker block(pairBox);
+		pairBox->setChecked(false);
+		pairOn = false;
+		setStatus(tr("Er is geen tweede perforatie op dit frame om vast te zetten."), true);
+		syncView();
+		paintButtons();
+		return;
+	}
+	pairOn = true;
+	setStatus(tr("De twee perforaties en de lijnen zitten aan elkaar vast. Lukt het ene gat niet, dan geldt het andere."), false);
+	syncView();
+	paintButtons();
+	if(!frames.isEmpty())
+		loadFrame(index);
+}
+
+bool FrameSnedeWindow::capturePair()
+{
+	if(!haveDetect || !havePartner || fullW < 1 || fullH < 1)
+		return false;
+	if(qAbs(partnerAx - detectAx) < 4 && qAbs(partnerAy - detectAy) < 4)
+		return false;
+	pairDx = partnerAx - detectAx;
+	pairDy = partnerAy - detectAy;
+	pairPx = double(detectAx) / double(fullW);
+	pairPy = double(detectAy) / double(fullH);
+	pairPw = detectW;
+	pairPh = detectH;
+	pairSide = detectSide;
+	if(pairSlider)
+		pairSens = pairSlider->value();
+	return true;
+}
+
+void FrameSnedeWindow::clearPair(bool reload)
+{
+	pairOn = false;
+	pairDx = 0;
+	pairDy = 0;
+	pairPx = 0.0;
+	pairPy = 0.0;
+	pairPw = 0;
+	pairPh = 0;
+	pairSide.clear();
+	if(pairBox)
+	{
+		QSignalBlocker block(pairBox);
+		pairBox->setChecked(false);
+	}
+	syncView();
+	paintButtons();
+	if(reload && !frames.isEmpty())
+		loadFrame(index);
+}
+
+QRect FrameSnedeWindow::partnerRect() const
+{
+	if(!pairOn || !cropLocked)
+		return QRect();
+	const bool measured = realPerf && !perfRect.isNull();
+	const bool placed = !measured && haveManual && !manualRect.isNull();
+	if(!measured && !placed)
+		return QRect();
+	const QRect hole = measured ? perfRect : manualRect;
+	QString side = measured ? perfSide : manualSide;
+	if(side.isEmpty())
+		side = pairSide;
+	if(hole.width() < 4 || hole.height() < 4)
+		return QRect();
+	int x = anchorX + pairDx;
+	int y = anchorY + pairDy;
+	if(side == QLatin1String("left"))
+		x -= hole.width();
+	else if(side == QLatin1String("top"))
+		y -= hole.height();
+	return QRect(x, y, hole.width(), hole.height());
+}
+
+QString FrameSnedeWindow::pairQuery() const
+{
+	if(!pairOn || !cropLocked || pairSide.isEmpty())
+		return QString();
+	return QString("&pair=1&pdx=%1&pdy=%2&px=%3&py=%4&pw=%5&ph=%6&pside=%7&psens=%8")
+			.arg(pairDx)
+			.arg(pairDy)
+			.arg(QString::number(pairPx, 'f', 6))
+			.arg(QString::number(pairPy, 'f', 6))
+			.arg(pairPw)
+			.arg(pairPh)
+			.arg(pairSide)
+			.arg(pairSens);
+}
+
+QJsonObject FrameSnedeWindow::pairObject() const
+{
+	QJsonObject pair;
+	pair.insert("enabled", true);
+	pair.insert("sensitivity", pairSens);
+	pair.insert("dx", pairDx);
+	pair.insert("dy", pairDy);
+	pair.insert("primary_x", pairPx);
+	pair.insert("primary_y", pairPy);
+	pair.insert("primary_w", pairPw);
+	pair.insert("primary_h", pairPh);
+	pair.insert("side", pairSide);
+	return pair;
+}
+
 void FrameSnedeWindow::toggleDrawFrame()
 {
 	if(jobActive || frames.isEmpty())
@@ -3819,6 +4092,7 @@ void FrameSnedeWindow::openSource(const QString &path)
 			projectName = QDir(inputDir).dirName();
 			projectNameEdit->setText(projectName);
 			projectSaved = false;
+			clearPair(false);
 		}
 		countLabel->setText(frames.size() == 1
 				? tr("1 beeld")
@@ -3987,6 +4261,33 @@ void FrameSnedeWindow::applyRestore(const QJsonObject &project)
 	{
 		QSignalBlocker block(lockBox);
 		lockBox->setChecked(cropLocked);
+	}
+	{
+		const QJsonObject pair = project.value("pair").toObject();
+		pairOn = cropLocked && pair.value("enabled").toBool() && !pair.value("side").toString().isEmpty();
+		if(pairOn)
+		{
+			pairDx = pair.value("dx").toInt();
+			pairDy = pair.value("dy").toInt();
+			pairPx = pair.value("primary_x").toDouble();
+			pairPy = pair.value("primary_y").toDouble();
+			pairPw = pair.value("primary_w").toInt();
+			pairPh = pair.value("primary_h").toInt();
+			pairSide = pair.value("side").toString();
+			pairSens = qBound(0, qRound(pair.value("sensitivity").toDouble(pairSens)), 100);
+		}
+		if(pairBox)
+		{
+			QSignalBlocker block(pairBox);
+			pairBox->setChecked(pairOn);
+		}
+		if(pairSlider)
+		{
+			QSignalBlocker block(pairSlider);
+			pairSlider->setValue(pairSens);
+		}
+		if(pairLabel)
+			pairLabel->setText(QString::number(pairSens));
 	}
 	const QJsonObject repair = project.value("repair").toObject();
 	haveRepair = repair.contains("left") && repair.contains("right")
@@ -4214,6 +4515,7 @@ void FrameSnedeWindow::closeLinkedProject()
 			repairFeatherSpin->setValue(0);
 		}
 		drawFrameMode = false;
+		clearPair(false);
 		padLeft = 0;
 		padTop = 0;
 		padRight = 0;

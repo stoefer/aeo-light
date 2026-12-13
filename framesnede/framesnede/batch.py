@@ -19,6 +19,7 @@ from .detect import (
     manual_perforation,
     pad_values,
 )
+from .pair import choose_reference
 from .images import list_frames, load_frame, save_frame, to_rgb8
 from .imprint import apply_imprints, clean_imprints
 from .repair import clean_repair, repair_crop
@@ -119,6 +120,7 @@ def process_folder(
     manual_window: bool = False,
     imprints: list | None = None,
     repair: dict | None = None,
+    pair: dict | None = None,
 ) -> BatchResult:
     if side == "auto":
         raise ValueError("Zet de kant vast voordat de map verwerkt wordt.")
@@ -178,6 +180,7 @@ def process_folder(
             imprints=texts,
             repair=clean_repair(repair),
             frame_number=numbers[path.name],
+            pair=pair,
         )
         results.append(outcome)
         if on_result:
@@ -295,6 +298,7 @@ def scan_folder(
     should_cancel: CancelFn | None = None,
     perf_pad: tuple[int, int, int, int] | dict | None = None,
     only_names: set[str] | None = None,
+    pair: dict | None = None,
 ) -> ScanResult:
     """Zelfde oordeel als de verwerking, zonder beelden weg te schrijven."""
 
@@ -338,6 +342,7 @@ def scan_folder(
             geluid_dir=geluid_dir,
             save=False,
             perf_pad=perf_pad,
+            pair=pair,
         )
         checked.append(path.name)
         if outcome.ok:
@@ -375,6 +380,7 @@ def _process_one(
     imprints: list | None = None,
     repair: dict | None = None,
     frame_number: int = 1,
+    pair: dict | None = None,
 ) -> FrameResult:
     try:
         image = load_frame(source)
@@ -410,6 +416,10 @@ def _process_one(
         )
     except Exception as error:
         return FrameResult(source.name, False, f"Detectie mislukt: {error}")
+    pair_role = "off"
+    if pair:
+        chosen, pair_role = choose_reference(holes, pair, width, height)
+        holes = [chosen] if chosen is not None else []
     if not holes:
         if not manual_window:
             return FrameResult(
@@ -456,7 +466,7 @@ def _process_one(
         return FrameResult(
             source.name,
             True,
-            "Bruikbaar.",
+            _done_text(False, False, pair_role),
             perforation=perforation.to_dict(),
             crop=box.to_dict(),
             soundtrack=None if sound_box is None else sound_box.to_dict(),
@@ -493,8 +503,20 @@ def _process_one(
     return FrameResult(
         source.name,
         True,
-        "Uitgesneden, met geluidstrack." if sound is not None else "Uitgesneden.",
+        _done_text(True, sound is not None, pair_role),
         perforation=perforation.to_dict(),
         crop=box.to_dict(),
         soundtrack=None if sound_box is None else sound_box.to_dict(),
     )
+
+
+def _done_text(saved: bool, sound: bool, pair_role: str) -> str:
+    if not saved:
+        text = "Bruikbaar."
+    elif sound:
+        text = "Uitgesneden, met geluidstrack."
+    else:
+        text = "Uitgesneden."
+    if pair_role == "second":
+        return text + " De andere perforatie hield het kader op zijn plek."
+    return text

@@ -35,6 +35,7 @@ from .detect import (
 from .duplicates import find_duplicate_frames, move_duplicates
 from .images import IMAGE_EXTENSIONS, entry_kind, list_frames, load_frame, natural_key, save_frame, to_rgb8
 from .imprint import clean_imprints
+from .pair import choose_reference, clean_pair, pitch_partner
 from .repair import clean_repair
 from .sequence import insert_frame, name_between, remove_frame
 from .tween import frames_between
@@ -143,7 +144,7 @@ class Handler(BaseHTTPRequestHandler):
                 band = float(query.get("band", [str(DEFAULT_BAND)])[0])
                 sensitivity = float(query.get("sensitivity", [str(DEFAULT_SENSITIVITY)])[0])
                 edge = _edge_name(query.get("edge", ["dark"])[0])
-                self._send_json(200, _frame(index, side, band, sensitivity, edge))
+                self._send_json(200, _frame(index, side, band, sensitivity, edge, _pair_from_query(query)))
             elif path.startswith("/api/preview/"):
                 index = int(path.removeprefix("/api/preview/").removesuffix(".jpg"))
                 side = query.get("side", ["auto"])[0]
@@ -456,8 +457,34 @@ def _edge_name(value) -> str:
     raise ValueError("Onbekende rand.")
 
 
-def _frame(index: int, side: str, band: float, sensitivity: float, edge: str = "dark") -> dict:
-    record = _record(index, side, band, sensitivity, edge)
+def _pair_from_query(query) -> dict | None:
+    flag = query.get("pair", ["0"])[0]
+    if flag not in ("1", "true", "yes"):
+        return None
+    return clean_pair(
+        {
+            "enabled": True,
+            "dx": query.get("pdx", ["0"])[0],
+            "dy": query.get("pdy", ["0"])[0],
+            "primary_x": query.get("px", ["0"])[0],
+            "primary_y": query.get("py", ["0"])[0],
+            "primary_w": query.get("pw", ["0"])[0],
+            "primary_h": query.get("ph", ["0"])[0],
+            "side": query.get("pside", ["left"])[0],
+            "sensitivity": query.get("psens", ["40"])[0],
+        }
+    )
+
+
+def _frame(
+    index: int,
+    side: str,
+    band: float,
+    sensitivity: float,
+    edge: str = "dark",
+    pair: dict | None = None,
+) -> dict:
+    record = _record(index, side, band, sensitivity, edge, pair)
     return {key: value for key, value in record.items() if key != "preview_bytes"}
 
 
@@ -465,18 +492,32 @@ def _preview(index: int, side: str, band: float, sensitivity: float, edge: str =
     return _record(index, side, band, sensitivity, edge)["preview_bytes"]
 
 
-def _record(index: int, side: str, band: float, sensitivity: float, edge: str = "dark") -> dict:
+def _record(
+    index: int, side: str, band: float, sensitivity: float, edge: str = "dark", pair: dict | None = None
+) -> dict:
     if side not in ("auto",) + SIDES:
         raise ValueError("Onbekende kant.")
     edge = _edge_name(edge)
     band = float(min(0.5, max(0.08, band)))
     sensitivity = float(min(100.0, max(0.0, sensitivity)))
     path, token = _frame_path(index)
-    key = (token, index, side, edge, round(band, 3), round(sensitivity), path.stat().st_mtime_ns)
+    pair_key = None
+    if pair:
+        pair_key = (
+            pair["dx"],
+            pair["dy"],
+            round(pair["primary_x"], 5),
+            round(pair["primary_y"], 5),
+            pair["primary_w"],
+            pair["primary_h"],
+            pair["side"],
+            round(pair["sensitivity"]),
+        )
+    key = (token, index, side, edge, round(band, 3), round(sensitivity), path.stat().st_mtime_ns, pair_key)
     with STATE.lock:
         cached = STATE.cache.get(key)
     if cached is None:
-        cached = _inspect(path, side, band, sensitivity, edge, token, index)
+        cached = _inspect(path, side, band, sensitivity, edge, token, index, pair)
         with STATE.lock:
             if len(STATE.cache) > 32:
                 STATE.cache.clear()
@@ -485,7 +526,14 @@ def _record(index: int, side: str, band: float, sensitivity: float, edge: str = 
 
 
 def _inspect(
-    path: Path, side: str, band: float, sensitivity: float, edge: str, token: int, index: int
+    path: Path,
+    side: str,
+    band: float,
+    sensitivity: float,
+    edge: str,
+    token: int,
+    index: int,
+    pair: dict | None = None,
 ) -> dict:
     image = load_frame(path)
     width, height = image.size
@@ -494,7 +542,12 @@ def _inspect(
     holes = find_perforations(
         rgb, side=side, band_fraction=band, sensitivity=sensitivity, edge=edge
     )
-    perforation = holes[0] if holes else None
+    partner = pitch_partner(holes[0], holes) if holes else None
+    role = "off"
+    if pair:
+        perforation, role = choose_reference(holes, pair, width, height)
+    else:
+        perforation = holes[0] if holes else None
     suggestion = None
     soundtrack = None
     attached_suggestion = None
@@ -565,7 +618,14 @@ def _inspect(
         "attached": attached_suggestion,
         "soundtrack": soundtrack,
         "anchor_text": anchor_text,
-        "message": message,
+        "message": (
+            "De gekozen perforatie is te zwak. De andere perforatie houdt het kader op zijn plek."
+            if role == "second"
+            else message
+        ),
+        "perforations": [hole.to_dict() for hole in holes],
+        "partner": None if partner is None else partner.to_dict(),
+        "pair_role": role,
         "preview_bytes": preview_bytes,
     }
 
@@ -671,6 +731,10 @@ def _save_project(payload: dict) -> dict:
         repair = clean_repair(payload.get("repair"))
     else:
         repair = clean_repair(previous.get("repair"))
+    if "pair" in payload:
+        pair = clean_pair(payload.get("pair"))
+    else:
+        pair = clean_pair(previous.get("pair"))
     stored = {
         "version": 1,
         "name": name,
@@ -700,6 +764,7 @@ def _save_project(payload: dict) -> dict:
         "kept_faults": kept_faults,
         "imprints": imprints,
         "repair": repair,
+        "pair": pair,
         "done": done,
         "total": total,
         "remaining": remaining,
@@ -881,6 +946,7 @@ def _start_job(payload: dict) -> dict:
         "reference_size": (
             {"width": reference[0], "height": reference[1]} if reference else None
         ),
+        "pair": clean_pair(payload.get("pair")),
     }
     if "faults" in payload:
         resume_settings["faults"] = payload.get("faults")
@@ -938,6 +1004,7 @@ def _start_job(payload: dict) -> dict:
                 manual_window=manual_window,
                 imprints=clean_imprints(payload.get("imprints")),
                 repair=clean_repair(payload.get("repair")),
+                pair=clean_pair(payload.get("pair")),
             )
             with STATE.lock:
                 pause_payload = STATE.pause_request
@@ -1083,6 +1150,7 @@ def _start_scan(payload: dict) -> dict:
                 should_cancel=STATE.cancel.is_set,
                 perf_pad=perf_pad,
                 only_names=only_names,
+                pair=clean_pair(payload.get("pair")),
             )
             with STATE.lock:
                 STATE.job["running"] = False

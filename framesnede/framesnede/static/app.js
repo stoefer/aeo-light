@@ -47,6 +47,7 @@ const state = {
   perfPad: { left: 0, top: 0, right: 0, bottom: 0 },
   useManualWindow: false,
   cropLocked: false,
+  pair: null,
   drawFrame: false,
   skippedOnly: false,
 };
@@ -95,6 +96,8 @@ function init() {
   el("edge").addEventListener("change", onEdgeChange);
   el("band").addEventListener("input", onBand);
   el("sensitivity").addEventListener("input", onSensitivity);
+  el("pairOn").addEventListener("change", onPairToggle);
+  el("pairSensitivity").addEventListener("input", onPairSensitivity);
   el("resetDetection").addEventListener("click", resetDetection);
   el("scanErrors").addEventListener("click", requestScan);
   el("rescanFaults").addEventListener("click", requestRescan);
@@ -189,6 +192,12 @@ function init() {
   el("closeProject").addEventListener("click", closeProject);
   el("cropLock").addEventListener("change", () => {
     state.cropLocked = el("cropLock").checked;
+    if (pairGuard) return;
+    if (!state.cropLocked && state.pair) {
+      clearPair(true);
+      setStatus("De tweede referentie gaat uit. De lijnen en de perforatievierkanten zitten niet meer aan elkaar vast.");
+      return;
+    }
     setStatus(state.cropLocked
       ? "De maat staat vast. Sleep het kader om het te verplaatsen. Het blijft aan de perforatie hangen."
       : "");
@@ -323,7 +332,10 @@ function applyOpened(opened) {
     state.perfPad = clampPad(restore.perf_pad);
     state.useManualWindow = Boolean(restore.manual_window);
     state.cropLocked = Boolean(restore.crop_locked);
+    pairGuard = true;
     el("cropLock").checked = state.cropLocked;
+    pairGuard = false;
+    applyStoredPair(restore.pair);
     if ("shift_pixels" in restore) applyShiftPixels(restore.shift_pixels);
     const present = new Set(opened.frames);
     state.faults = new Set((restore.faults || []).filter((name) => present.has(name)));
@@ -344,7 +356,10 @@ function applyOpened(opened) {
     state.perfPad = { left: 0, top: 0, right: 0, bottom: 0 };
     state.useManualWindow = false;
     state.cropLocked = false;
+    pairGuard = true;
     el("cropLock").checked = false;
+    pairGuard = false;
+    applyStoredPair(null);
     el("projectName").value = state.projectName;
   }
   state.lastScan = null;
@@ -382,7 +397,7 @@ async function loadFrame(index) {
   el("perfSummary").textContent = "Perforatie meten…";
   try {
     const info = await getJson(
-      `/api/frame?index=${index}&side=${encodeURIComponent(requestSide())}&band=${state.band}&sensitivity=${state.sensitivity}&edge=${state.edge}`
+      `/api/frame?index=${index}&side=${encodeURIComponent(requestSide())}&band=${state.band}&sensitivity=${state.sensitivity}&edge=${state.edge}${pairQuery()}`
     );
     if (request !== state.token) return;
     state.index = index;
@@ -439,12 +454,16 @@ function requestSide() {
 }
 
 function onSideChange() {
+  const hadPair = Boolean(state.pair);
+  if (hadPair) clearPair(false);
   state.sideChoice = el("side").value;
   state.lockedSide = state.sideChoice === "auto" ? null : state.sideChoice;
   state.perfPad = { left: 0, top: 0, right: 0, bottom: 0 };
   state.offsets = null;
   state.anchorMode = "hole";
   state.fallback = false;
+  if (hadPair)
+    setStatus("De tweede referentie gaat uit omdat de kant verandert.");
   loadFrame(state.index);
 }
 
@@ -514,6 +533,109 @@ function onSensitivity() {
   state.sensitivity = Number(el("sensitivity").value);
   el("sensitivityLabel").textContent = el("sensitivity").value;
   loadFrame(state.index);
+}
+
+let pairGuard = false;
+
+function clearPair(reload) {
+  pairGuard = true;
+  state.pair = null;
+  el("pairOn").checked = false;
+  pairGuard = false;
+  paintChrome();
+  if (reload) loadFrame(state.index);
+  else draw();
+}
+
+function onPairToggle() {
+  if (pairGuard) return;
+  if (!el("pairOn").checked) {
+    clearPair(true);
+    setStatus("De tweede referentie staat uit. Het kader hangt weer aan één perforatie.");
+    return;
+  }
+  if (!state.cropLocked) {
+    state.cropLocked = true;
+    el("cropLock").checked = true;
+  }
+  const info = state.info;
+  const raw = info && info.rawPerforation;
+  const partner = info && info.partner;
+  const dx = raw && partner ? partner.anchor_x - raw.anchor_x : 0;
+  const dy = raw && partner ? partner.anchor_y - raw.anchor_y : 0;
+  if (!raw || !partner || !info.width || !info.height || (Math.abs(dx) < 4 && Math.abs(dy) < 4)) {
+    pairGuard = true;
+    el("pairOn").checked = false;
+    pairGuard = false;
+    setStatus("Er is geen tweede perforatie op dit frame om vast te zetten.", true);
+    return;
+  }
+  state.pair = {
+    enabled: true,
+    sensitivity: Number(el("pairSensitivity").value),
+    dx,
+    dy,
+    primary_x: raw.anchor_x / info.width,
+    primary_y: raw.anchor_y / info.height,
+    primary_w: raw.width,
+    primary_h: raw.height,
+    side: raw.side,
+  };
+  setStatus("De twee perforaties en de lijnen zitten aan elkaar vast. Lukt het ene gat niet, dan geldt het andere.");
+  loadFrame(state.index);
+}
+
+function onPairSensitivity() {
+  const value = Number(el("pairSensitivity").value);
+  el("pairSensitivityLabel").textContent = String(value);
+  if (!state.pair) return;
+  state.pair = { ...state.pair, sensitivity: value };
+  loadFrame(state.index);
+}
+
+function applyStoredPair(raw) {
+  pairGuard = true;
+  if (raw && raw.enabled && state.cropLocked && raw.side) {
+    state.pair = {
+      enabled: true,
+      sensitivity: Number(raw.sensitivity) || 40,
+      dx: raw.dx,
+      dy: raw.dy,
+      primary_x: raw.primary_x,
+      primary_y: raw.primary_y,
+      primary_w: raw.primary_w,
+      primary_h: raw.primary_h,
+      side: raw.side,
+    };
+    el("pairOn").checked = true;
+    el("pairSensitivity").value = String(state.pair.sensitivity);
+    el("pairSensitivityLabel").textContent = String(state.pair.sensitivity);
+  } else {
+    state.pair = null;
+    el("pairOn").checked = false;
+  }
+  pairGuard = false;
+}
+
+function pairPayload() {
+  if (!state.pair || !state.cropLocked) return null;
+  return { ...state.pair, enabled: true, sensitivity: Number(el("pairSensitivity").value) };
+}
+
+function pairQuery() {
+  const pair = pairPayload();
+  if (!pair) return "";
+  return `&pair=1&pdx=${pair.dx}&pdy=${pair.dy}&px=${pair.primary_x}&py=${pair.primary_y}&pw=${pair.primary_w}&ph=${pair.primary_h}&pside=${encodeURIComponent(pair.side)}&psens=${pair.sensitivity}`;
+}
+
+function partnerBox(perf) {
+  const pair = state.pair;
+  if (!pair || !perf || !state.cropLocked) return null;
+  let x = perf.anchor_x + pair.dx;
+  let y = perf.anchor_y + pair.dy;
+  if (perf.side === "left") x -= perf.width;
+  else if (perf.side === "top") y -= perf.height;
+  return { x, y, w: perf.width, h: perf.height };
 }
 
 function paintEdgeHint() {
@@ -1338,6 +1460,12 @@ function draw() {
       `<line x1="${ax - 8 * unit}" y1="${ay}" x2="${ax + 8 * unit}" y2="${ay}" stroke="#8dcea0" stroke-width="${1.6 * unit}"/>`,
       `<line x1="${ax}" y1="${ay - 8 * unit}" x2="${ax}" y2="${ay + 8 * unit}" stroke="#8dcea0" stroke-width="${1.6 * unit}"/>`
     );
+    const partner = partnerBox(perf);
+    if (partner) {
+      parts.push(
+        `<rect x="${partner.x * scaleX}" y="${partner.y * scaleY}" width="${partner.w * scaleX}" height="${partner.h * scaleY}" fill="rgba(141,206,160,0.12)" stroke="#b7e6c6" stroke-width="${1.6 * unit}" stroke-dasharray="${5 * unit} ${4 * unit}"/>`
+      );
+    }
   }
   const lines = [
     ["left", "v", crop.left, fmt(state.offsets.left)],
@@ -2038,6 +2166,7 @@ async function startProcess() {
       shift_pixels: shiftPixelsValue(),
       manual_window: state.useManualWindow,
       crop_locked: state.cropLocked,
+      pair: pairPayload(),
       faults: [...state.faults],
       kept_faults: [...state.keptFaults],
       imprints: state.imprints.map(normalizeImprint),
@@ -2091,6 +2220,7 @@ async function startRetry() {
       shift_pixels: shiftPixelsValue(),
       manual_window: state.useManualWindow,
       crop_locked: state.cropLocked,
+      pair: pairPayload(),
       faults: [...state.faults],
       kept_faults: [...state.keptFaults],
       imprints: state.imprints.map(normalizeImprint),
@@ -2158,6 +2288,7 @@ async function startScan(fullRescan) {
       offsets,
       reference_size: state.referenceSize,
       perf_pad: { ...state.perfPad },
+      pair: pairPayload(),
     });
     pollJob();
   } catch (error) {
@@ -2261,6 +2392,7 @@ async function startRescan() {
       offsets,
       reference_size: state.referenceSize,
       perf_pad: { ...state.perfPad },
+      pair: pairPayload(),
       only: [...state.faults],
     });
     pollJob();
@@ -2866,6 +2998,7 @@ function projectPayload() {
     shift_pixels: shiftPixelsValue(),
     manual_window: state.useManualWindow,
     crop_locked: state.cropLocked,
+    pair: pairPayload(),
   };
 }
 
@@ -2965,6 +3098,7 @@ async function closeProject() {
   state.perfPad = { left: 0, top: 0, right: 0, bottom: 0 };
   state.useManualWindow = false;
   state.cropLocked = false;
+  applyStoredPair(null);
   state.skippedOnly = false;
   state.duplicates = [];
   state.outputCount = null;

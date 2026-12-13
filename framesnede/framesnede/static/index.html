@@ -204,6 +204,13 @@
         <label class="field">Gevoeligheid zwarte rand <b id="sensitivityLabel">50</b>
           <input id="sensitivity" type="range" min="0" max="100" value="50">
         </label>
+        <label class="field check">
+          <input id="pairOn" type="checkbox"> Tweede referentie
+        </label>
+        <label class="field">Wisselgevoeligheid <b id="pairSensitivityLabel">40</b>
+          <input id="pairSensitivity" type="range" min="0" max="100" value="40">
+        </label>
+        <p class="hint">De lijnen en beide perforatievierkanten moeten vastzitten. Lukt de perforatie niet, dan geldt de andere. 0 wisselt alleen als een gat ontbreekt. Hoger wisselt ook bij een zwakke meting.</p>
         <p id="edgeHint" class="hint">50 is de beginwaarde. Hoger laat een lichtere rand nog als zwart tellen. Lager eist een donkerdere rand.</p>
         <p class="hint">Het groene vlak dekt de perforatie tot de rand. Sleep een zijde, of typ hoeveel pixels die zijde naar buiten schuift. 0 volgt de meting. Hetzelfde vlak geldt voor elk volgend frame. Vindt de meting geen gat, dan zet je dit vlak op het stuk dat nog in beeld staat.</p>
         <div class="offsets">
