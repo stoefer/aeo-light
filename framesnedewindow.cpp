@@ -363,6 +363,12 @@ public:
 		update();
 	}
 
+	void setRepairFeather(int pixels)
+	{
+		repairFeather = qMax(0, pixels);
+		update();
+	}
+
 protected:
 	void paintEvent(QPaintEvent *)
 	{
@@ -796,6 +802,36 @@ private:
 					copy.setPixel(x, dest, image.pixel(x, source));
 			}
 		}
+		int featherPx = qRound(repairFeather * sx);
+		if(repairFeather > 0 && featherPx < 1)
+			featherPx = 1;
+		if(featherPx > 0)
+		{
+			for(int y = y0; y < y1; ++y)
+			{
+				const int dy = qMin(y - y0, y1 - 1 - y);
+				for(int x = x0; x < x1; ++x)
+				{
+					const int dist = qMin(dy, qMin(x - x0, x1 - 1 - x));
+					if(dist >= featherPx)
+						continue;
+					double amount = (dist + 0.5) / double(featherPx);
+					if(amount > 1.0)
+						amount = 1.0;
+					const double weight = amount * amount * (3.0 - 2.0 * amount);
+					const QRgb was = image.pixel(x, y);
+					const QRgb now = copy.pixel(x, y);
+					auto mix = [&](int filled, int original) {
+						return qBound(0, qRound(weight * filled + (1.0 - weight) * original), 255);
+					};
+					copy.setPixel(x, y, qRgba(
+							mix(qRed(now), qRed(was)),
+							mix(qGreen(now), qGreen(was)),
+							mix(qBlue(now), qBlue(was)),
+							255));
+				}
+			}
+		}
 		return copy;
 	}
 
@@ -902,6 +938,7 @@ private:
 	int repairY0 = 0;
 	int repairX1 = 0;
 	int repairY1 = 0;
+	int repairFeather = 0;
 	int dragX0 = 0;
 	int dragY0 = 0;
 	int dragX1 = 0;
@@ -1078,8 +1115,12 @@ void FrameSnedeWindow::buildUi()
 	clearRepairButton = new QPushButton(tr("Wis herstelvak"), this);
 	paintGold(repairButton);
 	paintDanger(clearRepairButton);
+	repairFeatherSpin = new QSpinBox(this);
+	repairFeatherSpin->setRange(0, 80);
+	repairFeatherSpin->setValue(0);
+	repairFeatherSpin->setSuffix(tr(" px"));
 	repairHint = new QLabel(
-			tr("Sleep een rechthoek over het wit van de perforatie en het zwart erboven of eronder. Dat stuk wordt vervangen door het beeld er vlak naast."),
+			tr("Sleep een rechthoek over het wit van de perforatie en het zwart erboven of eronder. Dat stuk wordt vervangen door het beeld er vlak naast. Zachte rand vervaagt die overgang. 0 houdt een harde lijn."),
 			this);
 	repairHint->setWordWrap(true);
 	imprintList = new QListWidget(this);
@@ -1369,6 +1410,11 @@ void FrameSnedeWindow::buildUi()
 	repairRow->addWidget(repairButton);
 	repairRow->addWidget(clearRepairButton);
 	transportCol->addLayout(repairRow);
+	QHBoxLayout *featherRow = new QHBoxLayout();
+	featherRow->addWidget(new QLabel(tr("Zachte rand"), this));
+	featherRow->addWidget(repairFeatherSpin);
+	featherRow->addStretch(1);
+	transportCol->addLayout(featherRow);
 	transportCol->addWidget(repairHint);
 
 	QWidget *left = new QWidget(this);
@@ -1432,6 +1478,11 @@ void FrameSnedeWindow::buildUi()
 	});
 	connect(tweenButton, &QPushButton::clicked, this, [this]() { armTween(); });
 	connect(repairButton, &QPushButton::clicked, this, [this]() { toggleRepair(); });
+	connect(repairFeatherSpin, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
+			this, [this](int value) {
+		repairFeather = qMax(0, value);
+		syncView();
+	});
 	connect(clearRepairButton, &QPushButton::clicked, this, [this]() { clearRepair(); });
 	connect(addImprintButton, &QPushButton::clicked, this, [this]() {
 		if(imprints.size() >= 9)
@@ -1893,6 +1944,7 @@ void FrameSnedeWindow::paintButtons()
 	imprintText->setEnabled(editImprint);
 	repairButton->setEnabled(!jobActive && !frames.isEmpty());
 	clearRepairButton->setEnabled(!jobActive && haveRepair);
+	repairFeatherSpin->setEnabled(!jobActive);
 	repairButton->setText(repairMode ? tr("Sleep het herstelvak") : tr("Teken herstelvak"));
 	drawFrameButton->setEnabled(!jobActive && !frames.isEmpty());
 	drawFrameButton->setText(drawFrameMode ? tr("Sleep de rechthoek") : tr("Teken frame"));
@@ -1956,6 +2008,7 @@ void FrameSnedeWindow::syncView()
 	const int ay = tied ? anchorY : 0;
 	view->setCrop(haveOffsets, ax, ay, offLeft, offRight, offTop, offBottom, canResize, canMove);
 	view->setRepairMode(repairMode && !jobActive);
+	view->setRepairFeather(repairFeather);
 	if(haveRepair)
 		view->setRepair(true, ax + repairLeft, ay + repairTop, ax + repairRight, ay + repairBottom);
 	else
@@ -2396,6 +2449,7 @@ QJsonObject FrameSnedeWindow::jobBody(bool subset) const
 		repair.insert("right", repairRight);
 		repair.insert("top", repairTop);
 		repair.insert("bottom", repairBottom);
+		repair.insert("feather", repairFeather);
 		body.insert("repair", repair);
 	}
 	else
@@ -3624,7 +3678,9 @@ void FrameSnedeWindow::setRepairRect(int x0, int y0, int x1, int y1)
 	repairMode = false;
 	syncView();
 	paintButtons();
-	setStatus(tr("Het herstelvak vervangt dat stuk door het beeld er vlak naast. Het gaat mee bij het uitsnijden."), false);
+	setStatus(repairFeather > 0
+			? tr("Het herstelvak vult dat stuk en laat de rand over %1 px vervagen. Het gaat mee bij het uitsnijden.").arg(repairFeather)
+			: tr("Het herstelvak vervangt dat stuk door het beeld er vlak naast. Zet Zachte rand hoger om de lijn te laten vervagen."), false);
 }
 
 void FrameSnedeWindow::pushStamps()
@@ -3942,6 +3998,21 @@ void FrameSnedeWindow::applyRestore(const QJsonObject &project)
 		repairRight = repair.value("right").toInt();
 		repairTop = repair.value("top").toInt();
 		repairBottom = repair.value("bottom").toInt();
+		repairFeather = qBound(0, repair.value("feather").toInt(), 80);
+		if(repairFeatherSpin)
+		{
+			QSignalBlocker block(repairFeatherSpin);
+			repairFeatherSpin->setValue(repairFeather);
+		}
+	}
+	else
+	{
+		repairFeather = 0;
+		if(repairFeatherSpin)
+		{
+			QSignalBlocker block(repairFeatherSpin);
+			repairFeatherSpin->setValue(0);
+		}
 	}
 	repairMode = false;
 	const QJsonObject ref = project.value("reference_size").toObject();
@@ -4136,6 +4207,12 @@ void FrameSnedeWindow::closeLinkedProject()
 		refreshImprintList();
 		haveRepair = false;
 		repairMode = false;
+		repairFeather = 0;
+		if(repairFeatherSpin)
+		{
+			QSignalBlocker block(repairFeatherSpin);
+			repairFeatherSpin->setValue(0);
+		}
 		drawFrameMode = false;
 		padLeft = 0;
 		padTop = 0;

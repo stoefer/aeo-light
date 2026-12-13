@@ -50,4 +50,23 @@ def test_a_repair_needs_a_real_rectangle():
         "right": 4,
         "top": 2,
         "bottom": 9,
+        "feather": 0,
     }
+    assert clean_repair(
+        {"left": 0, "right": 8, "top": 0, "bottom": 8, "feather": 12}
+    )["feather"] == 12
+    assert clean_repair(
+        {"left": 0, "right": 8, "top": 0, "bottom": 8, "feather": -4}
+    )["feather"] == 0
+
+
+def test_a_soft_edge_fades_into_the_picture_and_keeps_the_inside():
+    image = np.zeros((40, 40, 3), dtype=np.uint8)
+    image[:, 12:] = (0, 0, 180)
+    image[:, :12] = (255, 255, 255)
+    filled = fill_from_neighbor(image, (0, 8, 12, 32), (30, 20), feather=4)
+    assert filled[20, 6].tolist() == [0, 0, 180]
+    edge = filled[20, 11].astype(int)
+    assert edge[0] > 200
+    assert edge[2] < 255
+    assert filled[20, 20].tolist() == [0, 0, 180]

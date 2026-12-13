@@ -285,6 +285,7 @@ private:
 	QSpinBox *padTopSpin = 0;
 	QSpinBox *padBottomSpin = 0;
 	QPushButton *clearRepairButton = 0;
+	QSpinBox *repairFeatherSpin = 0;
 	QLabel *repairHint = 0;
 
 	double band = 0.36;
@@ -312,6 +313,7 @@ private:
 	int repairRight = 0;
 	int repairTop = 0;
 	int repairBottom = 0;
+	int repairFeather = 0;
 	int padLeft = 0;
 	int padTop = 0;
 	int padRight = 0;

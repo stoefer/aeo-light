@@ -28,13 +28,25 @@ def clean_repair(raw) -> dict | None:
         top, bottom = bottom, top
     if right - left < 2 or bottom - top < 2:
         return None
-    return {"left": left, "right": right, "top": top, "bottom": bottom}
+    try:
+        feather = int(raw.get("feather", 0) or 0)
+    except (TypeError, ValueError):
+        feather = 0
+    feather = max(0, min(400, feather))
+    return {
+        "left": left,
+        "right": right,
+        "top": top,
+        "bottom": bottom,
+        "feather": feather,
+    }
 
 
 def fill_from_neighbor(
     image: np.ndarray,
     box: tuple[int, int, int, int],
     center: tuple[float, float],
+    feather: int = 0,
 ) -> np.ndarray:
     """Vervang de rechthoek door de strook beeld aan de kant van het midden.
 
@@ -76,6 +88,43 @@ def fill_from_neighbor(
         for offset in range(span_y):
             source = max(0, top - 1 - offset)
             out[top + offset, left:right] = image[source, left:right]
+    return _soften_edges(image, out, left, top, right, bottom, int(feather))
+
+
+def _soften_edges(
+    original: np.ndarray,
+    filled: np.ndarray,
+    left: int,
+    top: int,
+    right: int,
+    bottom: int,
+    feather: int,
+) -> np.ndarray:
+    """Laat de rand van het herstel in het oorspronkelijke beeld vervagen."""
+
+    if feather <= 0 or filled.size == 0:
+        return filled
+    height, width = filled.shape[:2]
+    left = max(0, min(width, left))
+    right = max(0, min(width, right))
+    top = max(0, min(height, top))
+    bottom = max(0, min(height, bottom))
+    if right - left < 2 or bottom - top < 2:
+        return filled
+    ys = np.arange(top, bottom)
+    xs = np.arange(left, right)
+    dist_y = np.minimum(ys - top, bottom - 1 - ys)
+    dist_x = np.minimum(xs - left, right - 1 - xs)
+    dist = np.minimum(dist_y[:, None], dist_x[None, :])
+    amount = np.clip((dist.astype(np.float32) + 0.5) / float(feather), 0.0, 1.0)
+    weight = amount * amount * (3.0 - 2.0 * amount)
+    if filled.ndim == 3:
+        weight = weight[..., None]
+    old = original[top:bottom, left:right].astype(np.float32)
+    new = filled[top:bottom, left:right].astype(np.float32)
+    mixed = np.rint(new * weight + old * (1.0 - weight))
+    out = filled.copy()
+    out[top:bottom, left:right] = np.clip(mixed, 0, 255).astype(filled.dtype)
     return out
 
 
@@ -100,4 +149,10 @@ def repair_crop(
     top = anchor_y + int(repair["top"]) - origin_y
     bottom = anchor_y + int(repair["bottom"]) - origin_y
     center = (width / 2.0, height / 2.0)
-    return fill_from_neighbor(image, (left, top, right, bottom), center)
+    try:
+        feather = int(repair.get("feather", 0) or 0)
+    except (TypeError, ValueError):
+        feather = 0
+    return fill_from_neighbor(
+        image, (left, top, right, bottom), center, feather=max(0, feather)
+    )
