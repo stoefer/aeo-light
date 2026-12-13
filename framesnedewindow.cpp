@@ -2034,6 +2034,7 @@ void FrameSnedeWindow::applyInfo(const QJsonObject &info)
 		perfSide.clear();
 		rawPerf = QRect();
 		lastSuggestion = QJsonObject();
+		manualSide.clear();
 		if(haveManual)
 		{
 			const QJsonObject perf = info.value("manual_perforation").toObject();
@@ -2311,7 +2312,15 @@ void FrameSnedeWindow::rememberFaults()
 
 bool FrameSnedeWindow::readyForJob() const
 {
-	return engineReady && !jobActive && !inputDir.isEmpty() && haveOffsets && anchorModeHole;
+	return engineReady && !jobActive && !inputDir.isEmpty() && haveOffsets
+			&& (anchorModeHole || realPerf || haveManual);
+}
+
+void FrameSnedeWindow::ensureCropReady()
+{
+	if(anchorModeHole || !(realPerf || haveManual) || !haveOffsets)
+		return;
+	tieCropToHole();
 }
 
 QString FrameSnedeWindow::edgeName() const
@@ -2325,8 +2334,12 @@ QString FrameSnedeWindow::jobSide() const
 	const QString chosen = sideBox->currentData().toString();
 	if(chosen != "auto")
 		return chosen;
-	if(realPerf)
+	if(realPerf && !perfSide.isEmpty())
 		return perfSide;
+	if(!manualSide.isEmpty())
+		return manualSide;
+	if(haveOffsets)
+		return QString("left");
 	return QString();
 }
 
@@ -2348,7 +2361,7 @@ QJsonObject FrameSnedeWindow::jobBody(bool subset) const
 	pad.insert("right", padRight);
 	pad.insert("bottom", padBottom);
 	body.insert("perf_pad", pad);
-	body.insert("manual_window", manualWindow && !realPerf);
+	body.insert("manual_window", manualWindow || haveOffsets);
 	body.insert("offsets", offsets);
 	if(refW > 0 && refH > 0)
 	{
@@ -2462,6 +2475,7 @@ void FrameSnedeWindow::armRange(int from, int to)
 
 void FrameSnedeWindow::startScanJob(bool subset, bool fullFolder, const QStringList &onlyNames)
 {
+	ensureCropReady();
 	const QString side = jobSide();
 	if(!readyForJob() || side.isEmpty())
 	{
@@ -2518,6 +2532,7 @@ void FrameSnedeWindow::startScanJob(bool subset, bool fullFolder, const QStringL
 
 void FrameSnedeWindow::startProcess()
 {
+	ensureCropReady();
 	if(!readyForJob() || jobSide().isEmpty())
 	{
 		setStatus(tr("Er is nog geen perforatie gevonden om de lijnen aan vast te zetten."), true);
@@ -2974,6 +2989,7 @@ void FrameSnedeWindow::armDuplicates()
 
 void FrameSnedeWindow::startDuplicates()
 {
+	ensureCropReady();
 	const QString side = jobSide();
 	if(!readyForJob() || side.isEmpty())
 	{
@@ -4025,9 +4041,15 @@ bool FrameSnedeWindow::saveLinkedProject()
 		setStatus(tr("FrameSnede is nog niet gestart."), true);
 		return false;
 	}
-	if(inputDir.isEmpty() || !haveOffsets || jobSide().isEmpty())
+	ensureCropReady();
+	if(inputDir.isEmpty() || !haveOffsets)
 	{
 		setStatus(tr("Open een bronmap en zet de lijnen vast voor je het project bewaart."), true);
+		return false;
+	}
+	if(jobSide().isEmpty())
+	{
+		setStatus(tr("Kies de kant van de perforatie. Automatisch vindt op dit frame geen gat."), true);
 		return false;
 	}
 	if(outputDir.trimmed().isEmpty())

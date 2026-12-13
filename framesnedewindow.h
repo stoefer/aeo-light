@@ -102,6 +102,7 @@ private:
 	void rememberFaults();
 	bool readyForJob() const;
 	QString jobSide() const;
+	void ensureCropReady();
 	QString edgeName() const;
 	QJsonObject jobBody(bool subset) const;
 	void arm(ConfirmKind kind);
