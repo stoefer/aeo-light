@@ -1260,7 +1260,7 @@ void FrameSnedeWindow::buildUi()
 	QWidget *projectTab = new QWidget(this);
 	QVBoxLayout *projectLayout = new QVBoxLayout(projectTab);
 	QLabel *projectHint = new QLabel(
-			tr("Bewaar de bronmap, de doelmap, de lijnen en de foute frames onder een naam. Zonder naam gebruikt FrameSnede de naam van de bronmap. Bewaar project en Open project in AEO-Light doen hetzelfde voor dit venster."),
+			tr("Bewaar de bronmap, de doelmap, de lijnen en de foute frames onder een naam. Zonder naam gebruikt Frame crop de naam van de bronmap. Een bewaard AEO-Light-project opent dit project mee, en dit project opent dat AEO-Light-project."),
 			this);
 	projectHint->setWordWrap(true);
 	projectLayout->addWidget(projectHint);
@@ -4186,6 +4186,26 @@ QString FrameSnedeWindow::linkedProjectName() const
 	return projectSaved ? projectName : QString();
 }
 
+void FrameSnedeWindow::setLinkedAeoProject(const QString &path)
+{
+	linkedAeoProject = path.trimmed();
+}
+
+void FrameSnedeWindow::setSuppressAeoLink(bool on)
+{
+	suppressAeoLink = on;
+}
+
+void FrameSnedeWindow::setOpenAeoHandler(const std::function<void(const QString &)> &handler)
+{
+	openAeoHandler = handler;
+}
+
+void FrameSnedeWindow::setRememberLinkHandler(const std::function<void(const QString &)> &handler)
+{
+	rememberLinkHandler = handler;
+}
+
 bool FrameSnedeWindow::hasOpenFolder() const
 {
 	return !inputDir.isEmpty();
@@ -4341,6 +4361,19 @@ void FrameSnedeWindow::applyRestore(const QJsonObject &project)
 	haveScanned = !faults.isEmpty() || !kept.isEmpty();
 	imprints = project.value("imprints").toArray();
 	imprintRow = imprints.isEmpty() ? -1 : 0;
+	{
+		const QString fromFile = project.value("aeo_project").toString().trimmed();
+		const QString keep = suppressAeoLink ? linkedAeoProject : QString();
+		linkedAeoProject = keep.isEmpty() ? fromFile : keep;
+		const bool openAeo = !suppressAeoLink && !linkedAeoProject.isEmpty();
+		const QString aeoPath = linkedAeoProject;
+		suppressAeoLink = false;
+		if(openAeo && openAeoHandler)
+		{
+			const auto handler = openAeoHandler;
+			QTimer::singleShot(0, this, [handler, aeoPath]() { handler(aeoPath); });
+		}
+	}
 	refreshImprintList();
 	if(!imprints.isEmpty())
 		loadImprintRow(0);
@@ -4436,6 +4469,7 @@ bool FrameSnedeWindow::saveLinkedProject()
 	body.insert("input_dir", inputDir);
 	body.insert("output_dir", outputDir);
 	body.insert("crop_locked", cropLocked);
+	body.insert("aeo_project", linkedAeoProject);
 	QJsonArray faultNames;
 	QJsonArray keptNames;
 	for(int i = 0; i < frames.size(); ++i)
@@ -4460,6 +4494,8 @@ bool FrameSnedeWindow::saveLinkedProject()
 		projectName = typed;
 	projectNameEdit->setText(projectName);
 	projectSaved = true;
+	if(rememberLinkHandler && !projectName.isEmpty())
+		rememberLinkHandler(projectName);
 	const QString message = saved.value("message").toString();
 	setStatus(message.isEmpty() ? tr("Project bewaard.") : message, false);
 	refreshProjects();
@@ -4523,6 +4559,8 @@ void FrameSnedeWindow::closeLinkedProject()
 		manualWindow = false;
 		projectName.clear();
 		projectSaved = false;
+		linkedAeoProject.clear();
+		suppressAeoLink = false;
 		projectNameEdit->clear();
 		pendingRestore = QJsonObject();
 		setBrowseChecked(false);

@@ -118,6 +118,15 @@ def list_projects() -> list[dict]:
     return items
 
 
+def clean_aeo_project(raw) -> str:
+    """Pad van het AEO-Light-project, of leeg als het geen pad is."""
+
+    text = str(raw or "").strip()
+    if not text or len(text) > 1024 or "\n" in text or "\r" in text:
+        return ""
+    return text
+
+
 def stamp() -> str:
     return datetime.now(timezone.utc).isoformat()
 

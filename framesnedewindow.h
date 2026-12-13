@@ -58,6 +58,10 @@ public:
 	bool hasOpenFolder() const;
 	bool saveLinkedProject();
 	void openNamedProject(const QString &name);
+	void setLinkedAeoProject(const QString &path);
+	void setSuppressAeoLink(bool on);
+	void setOpenAeoHandler(const std::function<void(const QString &)> &handler);
+	void setRememberLinkHandler(const std::function<void(const QString &)> &handler);
 	void closeLinkedProject();
 	void showProjectPage();
 	void reject() override;
@@ -172,6 +176,10 @@ private:
 
 	QString appFolder;
 	QString projectName;
+	QString linkedAeoProject;
+	std::function<void(const QString &)> openAeoHandler;
+	std::function<void(const QString &)> rememberLinkHandler;
+	bool suppressAeoLink = false;
 	QString queuedProject;
 	QJsonObject pendingRestore;
 	QString pythonProgram;

@@ -5232,6 +5232,9 @@ bool MainWindow::NewSource(QString filename, SourceFormat ft)
 //********************* Project Load and Save *********************************
 bool MainWindow::saveproject(QString fn)
 {
+	currentProjectFile = QFileInfo(fn).absoluteFilePath();
+	if(!framesnedeWindow.isNull())
+		framesnedeWindow->setLinkedAeoProject(currentProjectFile);
 	if(!framesnedeWindow.isNull() && framesnedeWindow->hasOpenFolder())
 		framesnedeWindow->saveLinkedProject();
 
@@ -6358,7 +6361,13 @@ bool MainWindow::OpenProject(QString fn)
 	{
 		const bool ok = LoadProjectSettings(fn);
 		if(ok)
-			OpenLinkedFrameSnede();
+		{
+			currentProjectFile = QFileInfo(fn).absoluteFilePath();
+			if(!framesnedeWindow.isNull())
+				framesnedeWindow->setLinkedAeoProject(currentProjectFile);
+			if(!suppressFrameSnedeLink)
+				OpenLinkedFrameSnede();
+		}
 		return ok;
 	}
 	return false;
@@ -12110,6 +12119,7 @@ FrameSnedeWindow *MainWindow::EnsureFrameSnede()
 	{
 		QWidget *parent = framesnedePage ? framesnedePage : this;
 		framesnedeWindow = new FrameSnedeWindow(folder, parent, framesnedePage != 0);
+		BindFrameSnedeLink();
 		if(framesnedePage && framesnedePage->layout())
 		{
 			QLayout *layout = framesnedePage->layout();
@@ -12131,8 +12141,88 @@ void MainWindow::OpenLinkedFrameSnede()
 	if(pendingFrameSnedeProject.isEmpty())
 		return;
 	FrameSnedeWindow *window = EnsureFrameSnede();
-	if(window)
-		window->openNamedProject(pendingFrameSnedeProject);
+	if(!window)
+		return;
+	window->setLinkedAeoProject(currentProjectFile);
+	window->setSuppressAeoLink(true);
+	window->openNamedProject(pendingFrameSnedeProject);
+}
+
+void MainWindow::OpenLinkedAeoProject(const QString &path)
+{
+	const QString clean = QFileInfo(path).absoluteFilePath();
+	if(clean.isEmpty() || !QFileInfo(clean).isFile())
+	{
+		QMessageBox::information(this, tr("AEO-Light"),
+				tr("Het gekoppelde AEO-Light-project is niet gevonden:\n%1")
+						.arg(QDir::toNativeSeparators(path)));
+		return;
+	}
+	if(!currentProjectFile.isEmpty()
+			&& QFileInfo(currentProjectFile).absoluteFilePath() == clean)
+		return;
+	suppressFrameSnedeLink = true;
+	const bool ok = OpenProject(clean);
+	suppressFrameSnedeLink = false;
+	if(ok)
+	{
+		currentProjectFile = clean;
+		prevProjectDir = QFileInfo(clean).absolutePath();
+	}
+}
+
+void MainWindow::WriteFrameSnedeLink(const QString &name)
+{
+	const QString clean = name.trimmed();
+	if(clean.isEmpty() || currentProjectFile.isEmpty())
+		return;
+	QFile file(currentProjectFile);
+	if(!file.exists() || !file.open(QIODevice::ReadOnly))
+		return;
+	const QString text = QString::fromUtf8(file.readAll());
+	file.close();
+	if(!text.startsWith("AEO-Light Project Settings"))
+		return;
+	const QString line = QString("FrameSnede Project = %1").arg(clean);
+	QStringList lines = text.split('\n');
+	bool found = false;
+	for(int i = 0; i < lines.size(); ++i)
+	{
+		if(lines.at(i).trimmed().startsWith("FrameSnede Project ="))
+		{
+			lines[i] = line;
+			found = true;
+			break;
+		}
+	}
+	if(!found)
+	{
+		if(!lines.isEmpty() && lines.last().isEmpty())
+			lines.insert(lines.size() - 1, line);
+		else
+			lines.append(line);
+	}
+	if(!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+		return;
+	QString written = lines.join("\n");
+	if(text.endsWith('\n') && !written.endsWith('\n'))
+		written += '\n';
+	QTextStream out(&file);
+	out << written;
+}
+
+void MainWindow::BindFrameSnedeLink()
+{
+	if(framesnedeWindow.isNull())
+		return;
+	framesnedeWindow->setOpenAeoHandler([this](const QString &path) {
+		OpenLinkedAeoProject(path);
+	});
+	framesnedeWindow->setRememberLinkHandler([this](const QString &name) {
+		WriteFrameSnedeLink(name);
+	});
+	if(!currentProjectFile.isEmpty())
+		framesnedeWindow->setLinkedAeoProject(currentProjectFile);
 }
 
 void MainWindow::InstallFrameSnedeProjectMenu()

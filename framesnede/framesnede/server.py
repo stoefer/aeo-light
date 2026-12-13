@@ -735,6 +735,10 @@ def _save_project(payload: dict) -> dict:
         pair = clean_pair(payload.get("pair"))
     else:
         pair = clean_pair(previous.get("pair"))
+    if "aeo_project" in payload:
+        aeo_project = project_store.clean_aeo_project(payload.get("aeo_project"))
+    else:
+        aeo_project = project_store.clean_aeo_project(previous.get("aeo_project"))
     stored = {
         "version": 1,
         "name": name,
@@ -765,6 +769,7 @@ def _save_project(payload: dict) -> dict:
         "imprints": imprints,
         "repair": repair,
         "pair": pair,
+        "aeo_project": aeo_project,
         "done": done,
         "total": total,
         "remaining": remaining,

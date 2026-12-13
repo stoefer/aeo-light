@@ -456,7 +456,9 @@ private:
 	bool paramCopyLock;
 	bool requestCancel;
 	QString prevProjectDir;
+	QString currentProjectFile;
 	QString pendingFrameSnedeProject;
+	bool suppressFrameSnedeLink = false;
 	QString prevExportDir;
 	MetaData *currentMeta;
 	FrameTexture *currentFrameTexture;
@@ -707,6 +709,9 @@ private:
 	void InstallAppTabs();
 	FrameSnedeWindow *EnsureFrameSnede();
 	void OpenLinkedFrameSnede();
+	void OpenLinkedAeoProject(const QString &path);
+	void WriteFrameSnedeLink(const QString &name);
+	void BindFrameSnedeLink();
 	QTabWidget *appTabs = 0;
 	QWidget *framesnedePage = 0;
 
