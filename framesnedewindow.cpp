@@ -30,6 +30,7 @@
 #include <QColor>
 #include <QColorDialog>
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QEvent>
@@ -1022,6 +1023,44 @@ void FrameSnedeWindow::reject()
 	QDialog::reject();
 }
 
+namespace {
+
+template <typename Widget>
+Widget *i18n(Widget *widget, const char *source)
+{
+	widget->setProperty("i18nSource", QByteArray(source));
+	widget->setText(QCoreApplication::translate("QDialog", source));
+	return widget;
+}
+
+void addI18nRow(QFormLayout *form, const char *source, QWidget *field)
+{
+	QWidget *parent = form->parentWidget() ? form->parentWidget() : field;
+	form->addRow(i18n(new QLabel(parent), source), field);
+}
+
+void addI18nRow(QFormLayout *form, const char *source, QLayout *field)
+{
+	QWidget *parent = form->parentWidget();
+	form->addRow(i18n(new QLabel(parent), source), field);
+}
+
+void addI18nItem(QComboBox *box, const char *source, const QString &data)
+{
+	box->addItem(QCoreApplication::translate("QDialog", source), data);
+	QStringList sources = box->property("i18nItems").toStringList();
+	sources.append(QString::fromUtf8(source));
+	box->setProperty("i18nItems", sources);
+}
+
+void markPlaceholder(QLineEdit *edit, const char *source)
+{
+	edit->setProperty("i18nPlaceholder", QByteArray(source));
+	edit->setPlaceholderText(QCoreApplication::translate("QDialog", source));
+}
+
+}
+
 void FrameSnedeWindow::buildUi()
 {
 	view = new FrameSnedeView(this);
@@ -1042,31 +1081,31 @@ void FrameSnedeWindow::buildUi()
 	sourceEdit->setReadOnly(true);
 	outputEdit = new QLineEdit(this);
 	outputEdit->setReadOnly(true);
-	countLabel = new QLabel(tr("Geen bronmap"), this);
+	countLabel = i18n(new QLabel(this), "Geen bronmap");
 	processSummary = new QLabel(this);
 	processSummary->setWordWrap(true);
-	chooseSourceButton = new QPushButton(tr("Kies bronmap"), this);
-	chooseOutputButton = new QPushButton(tr("Kies doelmap"), this);
-	processButton = new QPushButton(tr("Uitsnijden"), this);
+	chooseSourceButton = i18n(new QPushButton(this), "Kies bronmap");
+	chooseOutputButton = i18n(new QPushButton(this), "Kies doelmap");
+	processButton = i18n(new QPushButton(this), "Uitsnijden");
 	paintOpen(processButton);
-	scanButton = new QPushButton(tr("Toon foute frames"), this);
-	rescanButton = new QPushButton(tr("Her-scan foute frames"), this);
-	folderButton = new QPushButton(tr("Her-scan de hele map"), this);
-	restoreButton = new QPushButton(tr("Zet vorige foute frames terug"), this);
-	resetButton = new QPushButton(tr("Zet lijnen op het voorstel"), this);
-	drawFrameButton = new QPushButton(tr("Teken frame"), this);
+	scanButton = i18n(new QPushButton(this), "Toon foute frames");
+	rescanButton = i18n(new QPushButton(this), "Her-scan foute frames");
+	folderButton = i18n(new QPushButton(this), "Her-scan de hele map");
+	restoreButton = i18n(new QPushButton(this), "Zet vorige foute frames terug");
+	resetButton = i18n(new QPushButton(this), "Zet lijnen op het voorstel");
+	drawFrameButton = i18n(new QPushButton(this), "Teken frame");
 	paintGold(drawFrameButton);
-	stopButton = new QPushButton(tr("Stop"), this);
-	prevButton = new QPushButton(tr("Vorige"), this);
-	nextButton = new QPushButton(tr("Volgende"), this);
+	stopButton = i18n(new QPushButton(this), "Stop");
+	prevButton = i18n(new QPushButton(this), "Vorige");
+	nextButton = i18n(new QPushButton(this), "Volgende");
 	gotoSpin = new QSpinBox(this);
 	gotoSpin->setRange(1, 1);
-	gotoButton = new QPushButton(tr("Ga naar"), this);
-	wipeButton = new QPushButton(tr("Wis frame"), this);
-	moveButton = new QPushButton(tr("Verplaats frame"), this);
-	saveProjectButton = new QPushButton(tr("Bewaar project"), this);
-	openProjectButton = new QPushButton(tr("Open project"), this);
-	closeProjectButton = new QPushButton(tr("Close project"), this);
+	gotoButton = i18n(new QPushButton(this), "Ga naar");
+	wipeButton = i18n(new QPushButton(this), "Wis frame");
+	moveButton = i18n(new QPushButton(this), "Verplaats frame");
+	saveProjectButton = i18n(new QPushButton(this), "Bewaar project");
+	openProjectButton = i18n(new QPushButton(this), "Open project");
+	closeProjectButton = i18n(new QPushButton(this), "Close project");
 	projectNameEdit = new QLineEdit(this);
 	projectList = new QComboBox(this);
 	paintDanger(scanButton);
@@ -1081,18 +1120,18 @@ void FrameSnedeWindow::buildUi()
 	paintGold(prevButton);
 	paintGold(nextButton);
 	paintGold(gotoButton);
-	findDupButton = new QPushButton(tr("Zoek identieke frames"), this);
-	extractDupButton = new QPushButton(tr("Verplaats naar dubbel"), this);
+	findDupButton = i18n(new QPushButton(this), "Zoek identieke frames");
+	extractDupButton = i18n(new QPushButton(this), "Verplaats naar dubbel");
 	paintDanger(findDupButton);
 	paintGold(extractDupButton);
 	shiftSpin = new QSpinBox(this);
 	shiftSpin->setRange(0, 4000);
-	shiftSpin->setSpecialValueText(tr("automatisch"));
+	shiftSpin->setProperty("i18nSpecial", QByteArray("automatisch")); shiftSpin->setSpecialValueText(tr("automatisch"));
 	shiftSpin->setValue(0);
-	inputCountDisplay = new QLabel(tr("Bronmap: geen map"), this);
-	outputCountDisplay = new QLabel(tr("Doelmap: niet gekozen"), this);
-	faultCountDisplay = new QLabel(tr("Foute frames: 0"), this);
-	dupCountDisplay = new QLabel(tr("Dubbele frames: 0"), this);
+	inputCountDisplay = i18n(new QLabel(this), "Bronmap: geen map");
+	outputCountDisplay = i18n(new QLabel(this), "Doelmap: niet gekozen");
+	faultCountDisplay = i18n(new QLabel(this), "Foute frames: 0");
+	dupCountDisplay = i18n(new QLabel(this), "Dubbele frames: 0");
 	processEta = new QLabel(this);
 	scanEta = new QLabel(this);
 	dupEta = new QLabel(this);
@@ -1110,12 +1149,12 @@ void FrameSnedeWindow::buildUi()
 	paintEta(dupEta);
 	paintEta(statusEta);
 	formatNameEdit = new QLineEdit(this);
-	formatNameEdit->setPlaceholderText(tr("Naam van het formaat"));
+	markPlaceholder(formatNameEdit, "Naam van het formaat");
 	formatList = new QListWidget(this);
 	formatList->setMaximumHeight(120);
-	saveFormatButton = new QPushButton(tr("Bewaar formaat"), this);
-	useFormatButton = new QPushButton(tr("Gebruik formaat"), this);
-	deleteFormatButton = new QPushButton(tr("Wis formaat"), this);
+	saveFormatButton = i18n(new QPushButton(this), "Bewaar formaat");
+	useFormatButton = i18n(new QPushButton(this), "Gebruik formaat");
+	deleteFormatButton = i18n(new QPushButton(this), "Wis formaat");
 	paintGold(saveFormatButton);
 	paintOpen(useFormatButton);
 	paintDanger(deleteFormatButton);
@@ -1132,9 +1171,9 @@ void FrameSnedeWindow::buildUi()
 	paintRangeDisplay(rangeToSpin, tr("Tot: "));
 	paintRangeDisplay(sourceRangeFrom, tr("Van: "));
 	paintRangeDisplay(sourceRangeTo, tr("Tot: "));
-	rangeButton = new QPushButton(tr("Her-scan dit bereik"), this);
-	sourceRescanButton = new QPushButton(tr("Her-scan de hele map"), this);
-	sourceRangeButton = new QPushButton(tr("Her-scan dit bereik"), this);
+	rangeButton = i18n(new QPushButton(this), "Her-scan dit bereik");
+	sourceRescanButton = i18n(new QPushButton(this), "Her-scan de hele map");
+	sourceRangeButton = i18n(new QPushButton(this), "Her-scan dit bereik");
 	paintGold(rangeButton);
 	paintGold(sourceRescanButton);
 	paintGold(sourceRangeButton);
@@ -1144,36 +1183,34 @@ void FrameSnedeWindow::buildUi()
 	tweenCountSpin->setRange(1, 4);
 	tweenSpanSpin->setValue(1);
 	tweenCountSpin->setValue(1);
-	tweenButton = new QPushButton(tr("Maak tussenframes"), this);
+	tweenButton = i18n(new QPushButton(this), "Maak tussenframes");
 	paintGold(tweenButton);
-	repairButton = new QPushButton(tr("Teken herstelvak"), this);
-	clearRepairButton = new QPushButton(tr("Wis herstelvak"), this);
+	repairButton = i18n(new QPushButton(this), "Teken herstelvak");
+	clearRepairButton = i18n(new QPushButton(this), "Wis herstelvak");
 	paintGold(repairButton);
 	paintDanger(clearRepairButton);
 	repairFeatherSpin = new QSpinBox(this);
 	repairFeatherSpin->setRange(0, 80);
 	repairFeatherSpin->setValue(0);
 	repairFeatherSpin->setSuffix(tr(" px"));
-	repairHint = new QLabel(
-			tr("Sleep een rechthoek over het wit van de perforatie en het zwart erboven of eronder. Dat stuk wordt vervangen door het beeld er vlak naast. Zachte rand vervaagt die overgang. 0 houdt een harde lijn."),
-			this);
+	repairHint = i18n(new QLabel(this), "Sleep een rechthoek over het wit van de perforatie en het zwart erboven of eronder. Dat stuk wordt vervangen door het beeld er vlak naast. Zachte rand vervaagt die overgang. 0 houdt een harde lijn.");
 	repairHint->setWordWrap(true);
 	imprintList = new QListWidget(this);
 	imprintList->setMaximumHeight(88);
 	imprintText = new QLineEdit(this);
 	imprintText->setMaxLength(80);
-	imprintText->setPlaceholderText(tr("Tekst op de uitsnede"));
+	markPlaceholder(imprintText, "Tekst op de uitsnede");
 	imprintPlace = new QComboBox(this);
-	imprintPlace->addItem(tr("Linksboven"), QString("top-left"));
-	imprintPlace->addItem(tr("Midden boven"), QString("top-center"));
-	imprintPlace->addItem(tr("Rechtsboven"), QString("top-right"));
-	imprintPlace->addItem(tr("Links"), QString("middle-left"));
-	imprintPlace->addItem(tr("Midden"), QString("middle-center"));
-	imprintPlace->addItem(tr("Rechts"), QString("middle-right"));
-	imprintPlace->addItem(tr("Linksonder"), QString("bottom-left"));
-	imprintPlace->addItem(tr("Midden onder"), QString("bottom-center"));
-	imprintPlace->addItem(tr("Rechtsonder"), QString("bottom-right"));
-	imprintColorButton = new QPushButton(tr("#ffffff"), this);
+	addI18nItem(imprintPlace, "Linksboven", QString("top-left"));
+	addI18nItem(imprintPlace, "Midden boven", QString("top-center"));
+	addI18nItem(imprintPlace, "Rechtsboven", QString("top-right"));
+	addI18nItem(imprintPlace, "Links", QString("middle-left"));
+	addI18nItem(imprintPlace, "Midden", QString("middle-center"));
+	addI18nItem(imprintPlace, "Rechts", QString("middle-right"));
+	addI18nItem(imprintPlace, "Linksonder", QString("bottom-left"));
+	addI18nItem(imprintPlace, "Midden onder", QString("bottom-center"));
+	addI18nItem(imprintPlace, "Rechtsonder", QString("bottom-right"));
+	imprintColorButton = i18n(new QPushButton(this), "#ffffff");
 	imprintTransparency = new QSpinBox(this);
 	imprintTransparency->setRange(0, 100);
 	imprintSize = new QSpinBox(this);
@@ -1187,25 +1224,25 @@ void FrameSnedeWindow::buildUi()
 	imprintEnd->setRange(1, 1000000);
 	imprintStart->setValue(1);
 	imprintEnd->setValue(1000000);
-	addImprintButton = new QPushButton(tr("Tekst toevoegen"), this);
-	removeImprintButton = new QPushButton(tr("Weg"), this);
+	addImprintButton = i18n(new QPushButton(this), "Tekst toevoegen");
+	removeImprintButton = i18n(new QPushButton(this), "Weg");
 	paintGold(addImprintButton);
 	paintDanger(removeImprintButton);
 
 	edgeBox = new QComboBox(this);
-	edgeBox->addItem(tr("Donkere rand, licht gat"), QString("dark"));
-	edgeBox->addItem(tr("Doorzichtige rand"), QString("clear"));
+	addI18nItem(edgeBox, "Donkere rand, licht gat", QString("dark"));
+	addI18nItem(edgeBox, "Doorzichtige rand", QString("clear"));
 	sideBox = new QComboBox(this);
-	sideBox->addItem(tr("Automatisch"), QString("auto"));
-	sideBox->addItem(tr("Links"), QString("left"));
-	sideBox->addItem(tr("Rechts"), QString("right"));
-	sideBox->addItem(tr("Boven"), QString("top"));
-	sideBox->addItem(tr("Onder"), QString("bottom"));
+	addI18nItem(sideBox, "Automatisch", QString("auto"));
+	addI18nItem(sideBox, "Links", QString("left"));
+	addI18nItem(sideBox, "Rechts", QString("right"));
+	addI18nItem(sideBox, "Boven", QString("top"));
+	addI18nItem(sideBox, "Onder", QString("bottom"));
 	sensitivitySlider = new QSlider(Qt::Horizontal, this);
 	sensitivitySlider->setRange(0, 100);
 	sensitivitySlider->setValue(sensitivity);
 	sensitivityLabel = new QLabel(QString::number(sensitivity), this);
-	pairBox = new QCheckBox(tr("Tweede referentie"), this);
+	pairBox = i18n(new QCheckBox(this), "Tweede referentie");
 	pairBox->setStyleSheet(
 			"QCheckBox { color: #d7ffe4; font-size: 14px; font-weight: 600; padding: 6px 4px; spacing: 8px; }");
 	pairSlider = new QSlider(Qt::Horizontal, this);
@@ -1224,7 +1261,7 @@ void FrameSnedeWindow::buildUi()
 	padRightSpin->setRange(-4000, 4000);
 	padTopSpin->setRange(-4000, 4000);
 	padBottomSpin->setRange(-4000, 4000);
-	perfLabel = new QLabel(tr("Het groene vlak dekt de perforatie tot de rand. Sleep een zijde om die rand te zetten, of gebruik de groene randen hieronder. Het kader volgt die hoek."), this);
+	perfLabel = i18n(new QLabel(this), "Het groene vlak dekt de perforatie tot de rand. Sleep een zijde om die rand te zetten, of gebruik de groene randen hieronder. Het kader volgt die hoek.");
 	perfLabel->setWordWrap(true);
 
 	spinLeft = new QSpinBox(this);
@@ -1235,33 +1272,31 @@ void FrameSnedeWindow::buildUi()
 	spinRight->setRange(-20000, 20000);
 	spinTop->setRange(-20000, 20000);
 	spinBottom->setRange(-20000, 20000);
-	lockBox = new QCheckBox(tr("Fixeer afmetingen"), this);
+	lockBox = i18n(new QCheckBox(this), "Fixeer afmetingen");
 	lockBox->setStyleSheet(
 			"QCheckBox { color: #ffe7a3; font-size: 14px; font-weight: 600; padding: 8px 4px; spacing: 8px; }");
 	{
 		const QFontMetrics metrics(lockBox->font());
 		lockBox->setMinimumWidth(metrics.boundingRect(lockBox->text()).width() + 48);
 	}
-	cropSize = new QLabel(tr("Nog geen kader"), this);
+	cropSize = i18n(new QLabel(this), "Nog geen kader");
 	lineHint = new QLabel(this);
 	lineHint->setWordWrap(true);
 	scanSummary = new QLabel(this);
 	scanSummary->setWordWrap(true);
 	faultList = new QListWidget(this);
 	faultList->setSelectionMode(QAbstractItemView::ExtendedSelection);
-	frameLabel = new QLabel(tr("Geen frame"), this);
+	frameLabel = i18n(new QLabel(this), "Geen frame");
 	frameLabel->setWordWrap(true);
-	skippedBox = new QCheckBox(tr("Alleen door foute frames"), this);
-	faultBrowseBox = new QCheckBox(tr("Alleen door foute frames"), this);
+	skippedBox = i18n(new QCheckBox(this), "Alleen door foute frames");
+	faultBrowseBox = i18n(new QCheckBox(this), "Alleen door foute frames");
 	statusLabel = new QLabel(this);
 	statusLabel->setWordWrap(true);
 	statusLabel->setMinimumHeight(36);
 
 	QWidget *projectTab = new QWidget(this);
 	QVBoxLayout *projectLayout = new QVBoxLayout(projectTab);
-	QLabel *projectHint = new QLabel(
-			tr("Bewaar de bronmap, de doelmap, de lijnen en de foute frames onder een naam. Zonder naam gebruikt Frame crop de naam van de bronmap. Een bewaard AEO-Light-project opent dit project mee, en dit project opent dat AEO-Light-project."),
-			this);
+	QLabel *projectHint = i18n(new QLabel(this), "Bewaar de bronmap, de doelmap, de lijnen en de foute frames onder een naam. Zonder naam gebruikt Frame crop de naam van de bronmap. Een bewaard AEO-Light-project opent dit project mee, en dit project opent dat AEO-Light-project.");
 	projectHint->setWordWrap(true);
 	projectLayout->addWidget(projectHint);
 	projectLayout->addWidget(projectNameEdit);
@@ -1294,9 +1329,7 @@ void FrameSnedeWindow::buildUi()
 	sourceLayout->addWidget(processButton);
 	sourceLayout->addWidget(processEta);
 	sourceLayout->addWidget(processSummary);
-	QLabel *rescanHint = new QLabel(
-			tr("Her-scan meet de map opnieuw. De hele map, of alleen de frames van tot en met."),
-			this);
+	QLabel *rescanHint = i18n(new QLabel(this), "Her-scan meet de map opnieuw. De hele map, of alleen de frames van tot en met.");
 	rescanHint->setWordWrap(true);
 	sourceLayout->addWidget(rescanHint);
 	sourceLayout->addWidget(sourceRescanButton);
@@ -1305,13 +1338,11 @@ void FrameSnedeWindow::buildUi()
 	sourceRangeRow->addWidget(sourceRangeTo, 1);
 	sourceLayout->addLayout(sourceRangeRow);
 	sourceLayout->addWidget(sourceRangeButton);
-	QLabel *dupHint = new QLabel(
-			tr("Zoek identieke frames vergelijkt opeenvolgende opnames. De afwijkende opname gaat naar de map dubbel in de bronmap. De andere blijft staan."),
-			this);
+	QLabel *dupHint = i18n(new QLabel(this), "Zoek identieke frames vergelijkt opeenvolgende opnames. De afwijkende opname gaat naar de map dubbel in de bronmap. De andere blijft staan.");
 	dupHint->setWordWrap(true);
 	sourceLayout->addWidget(dupHint);
 	QHBoxLayout *shiftRow = new QHBoxLayout();
-	shiftRow->addWidget(new QLabel(tr("Verschuiving in pixels"), this));
+	shiftRow->addWidget(i18n(new QLabel(this), "Verschuiving in pixels"));
 	shiftRow->addWidget(shiftSpin, 1);
 	sourceLayout->addLayout(shiftRow);
 	sourceLayout->addWidget(findDupButton);
@@ -1323,30 +1354,28 @@ void FrameSnedeWindow::buildUi()
 
 	QWidget *perfTab = new QWidget(this);
 	QFormLayout *perfForm = new QFormLayout(perfTab);
-	perfForm->addRow(tr("Rand"), edgeBox);
-	perfForm->addRow(tr("Kant"), sideBox);
+	addI18nRow(perfForm, "Rand", edgeBox);
+	addI18nRow(perfForm, "Kant", sideBox);
 	QHBoxLayout *sensRow = new QHBoxLayout();
 	sensRow->addWidget(sensitivitySlider, 1);
 	sensRow->addWidget(sensitivityLabel);
-	perfForm->addRow(tr("Gevoeligheid"), sensRow);
+	addI18nRow(perfForm, "Gevoeligheid", sensRow);
 	perfForm->addRow(pairBox);
 	QHBoxLayout *pairRow = new QHBoxLayout();
 	pairRow->addWidget(pairSlider, 1);
 	pairRow->addWidget(pairLabel);
-	perfForm->addRow(tr("Wisselgevoeligheid"), pairRow);
-	QLabel *pairHint = new QLabel(
-			tr("De lijnen en beide perforatievierkanten moeten aan elkaar vastzitten. Lukt het ene gat niet, dan geldt het andere. 0 wisselt alleen als een gat ontbreekt. Hoger wisselt ook bij een zwakke meting."),
-			this);
+	addI18nRow(perfForm, "Wisselgevoeligheid", pairRow);
+	QLabel *pairHint = i18n(new QLabel(this), "De lijnen en beide perforatievierkanten moeten aan elkaar vastzitten. Lukt het ene gat niet, dan geldt het andere. 0 wisselt alleen als een gat ontbreekt. Hoger wisselt ook bij een zwakke meting.");
 	pairHint->setWordWrap(true);
 	perfForm->addRow(pairHint);
 	QHBoxLayout *bandRow = new QHBoxLayout();
 	bandRow->addWidget(bandSlider, 1);
 	bandRow->addWidget(bandLabel);
-	perfForm->addRow(tr("Zoekzone"), bandRow);
-	perfForm->addRow(tr("Groene rand links"), padLeftSpin);
-	perfForm->addRow(tr("Groene rand rechts"), padRightSpin);
-	perfForm->addRow(tr("Groene rand boven"), padTopSpin);
-	perfForm->addRow(tr("Groene rand onder"), padBottomSpin);
+	addI18nRow(perfForm, "Zoekzone", bandRow);
+	addI18nRow(perfForm, "Groene rand links", padLeftSpin);
+	addI18nRow(perfForm, "Groene rand rechts", padRightSpin);
+	addI18nRow(perfForm, "Groene rand boven", padTopSpin);
+	addI18nRow(perfForm, "Groene rand onder", padBottomSpin);
 	perfForm->addRow(perfLabel);
 
 	QWidget *lineTab = new QWidget(this);
@@ -1360,18 +1389,16 @@ void FrameSnedeWindow::buildUi()
 	lockLayout->addWidget(lockBox);
 	lineLayout->addWidget(lockFrame);
 	QFormLayout *lineForm = new QFormLayout();
-	lineForm->addRow(tr("Links"), spinLeft);
-	lineForm->addRow(tr("Rechts"), spinRight);
-	lineForm->addRow(tr("Boven"), spinTop);
-	lineForm->addRow(tr("Onder"), spinBottom);
+	addI18nRow(lineForm, "Links", spinLeft);
+	addI18nRow(lineForm, "Rechts", spinRight);
+	addI18nRow(lineForm, "Boven", spinTop);
+	addI18nRow(lineForm, "Onder", spinBottom);
 	lineLayout->addLayout(lineForm);
 	lineLayout->addWidget(cropSize);
 	lineLayout->addWidget(lineHint);
 	lineLayout->addWidget(drawFrameButton);
 	lineLayout->addWidget(resetButton);
-	QLabel *formatHint = new QLabel(
-			tr("Bewaar de afmetingen en de perforatie als een formaat. Kies het later in de lijst om het opnieuw te gebruiken."),
-			this);
+	QLabel *formatHint = i18n(new QLabel(this), "Bewaar de afmetingen en de perforatie als een formaat. Kies het later in de lijst om het opnieuw te gebruiken.");
 	formatHint->setWordWrap(true);
 	lineLayout->addWidget(formatHint);
 	lineLayout->addWidget(formatNameEdit);
@@ -1397,9 +1424,7 @@ void FrameSnedeWindow::buildUi()
 	faultLayout->addWidget(restoreButton);
 	faultLayout->addWidget(scanEta);
 	faultLayout->addWidget(scanSummary);
-	QLabel *moveHint = new QLabel(
-			tr("Wis frame en Verplaats frame zetten het beeld in de map Foute frames in de bronmap. Het bestand blijft daar staan."),
-			this);
+	QLabel *moveHint = i18n(new QLabel(this), "Wis frame en Verplaats frame zetten het beeld in de map Foute frames in de bronmap. Het bestand blijft daar staan.");
 	moveHint->setWordWrap(true);
 	faultLayout->addWidget(moveHint);
 	QHBoxLayout *moveRow = new QHBoxLayout();
@@ -1416,9 +1441,7 @@ void FrameSnedeWindow::buildUi()
 	tabs->addTab(lineTab, tr("Lijnen"));
 	QWidget *imprintTab = new QWidget(this);
 	QVBoxLayout *imprintLayout = new QVBoxLayout(imprintTab);
-	QLabel *imprintHint = new QLabel(
-			tr("Tot negen teksten op de uitsnede. Omhoog is een negatieve verschuiving, omlaag een positieve. Van en tot zijn framenummers. Transparantie 0 is dekkend, 100 is onzichtbaar."),
-			this);
+	QLabel *imprintHint = i18n(new QLabel(this), "Tot negen teksten op de uitsnede. Omhoog is een negatieve verschuiving, omlaag een positieve. Van en tot zijn framenummers. Transparantie 0 is dekkend, 100 is onzichtbaar.");
 	imprintHint->setWordWrap(true);
 	imprintLayout->addWidget(imprintHint);
 	imprintLayout->addWidget(imprintList);
@@ -1428,13 +1451,13 @@ void FrameSnedeWindow::buildUi()
 	imprintLayout->addLayout(imprintAddRow);
 	imprintLayout->addWidget(imprintText);
 	QFormLayout *imprintForm = new QFormLayout();
-	imprintForm->addRow(tr("Plaats"), imprintPlace);
-	imprintForm->addRow(tr("Kleur"), imprintColorButton);
-	imprintForm->addRow(tr("Transparantie"), imprintTransparency);
-	imprintForm->addRow(tr("Grootte"), imprintSize);
-	imprintForm->addRow(tr("Omlaag"), imprintShift);
-	imprintForm->addRow(tr("Van frame"), imprintStart);
-	imprintForm->addRow(tr("Tot frame"), imprintEnd);
+	addI18nRow(imprintForm, "Plaats", imprintPlace);
+	addI18nRow(imprintForm, "Kleur", imprintColorButton);
+	addI18nRow(imprintForm, "Transparantie", imprintTransparency);
+	addI18nRow(imprintForm, "Grootte", imprintSize);
+	addI18nRow(imprintForm, "Omlaag", imprintShift);
+	addI18nRow(imprintForm, "Van frame", imprintStart);
+	addI18nRow(imprintForm, "Tot frame", imprintEnd);
 	imprintLayout->addLayout(imprintForm);
 	imprintLayout->addStretch(1);
 	tabs->addTab(imprintTab, tr("Inprint"));
@@ -1452,9 +1475,9 @@ void FrameSnedeWindow::buildUi()
 	transportCol->addLayout(transport);
 	transportCol->addWidget(skippedBox);
 	QHBoxLayout *tweenRow = new QHBoxLayout();
-	tweenRow->addWidget(new QLabel(tr("Bereik"), this));
+	tweenRow->addWidget(i18n(new QLabel(this), "Bereik"));
 	tweenRow->addWidget(tweenSpanSpin);
-	tweenRow->addWidget(new QLabel(tr("Tussen"), this));
+	tweenRow->addWidget(i18n(new QLabel(this), "Tussen"));
 	tweenRow->addWidget(tweenCountSpin);
 	tweenRow->addWidget(tweenButton, 1);
 	transportCol->addLayout(tweenRow);
@@ -1463,7 +1486,7 @@ void FrameSnedeWindow::buildUi()
 	repairRow->addWidget(clearRepairButton);
 	transportCol->addLayout(repairRow);
 	QHBoxLayout *featherRow = new QHBoxLayout();
-	featherRow->addWidget(new QLabel(tr("Zachte rand"), this));
+	featherRow->addWidget(i18n(new QLabel(this), "Zachte rand"));
 	featherRow->addWidget(repairFeatherSpin);
 	featherRow->addStretch(1);
 	transportCol->addLayout(featherRow);
@@ -1703,6 +1726,87 @@ void FrameSnedeWindow::buildUi()
 	syncView();
 }
 
+void FrameSnedeWindow::changeEvent(QEvent *event)
+{
+	if(event->type() == QEvent::LanguageChange)
+		retranslate();
+	QDialog::changeEvent(event);
+}
+
+void FrameSnedeWindow::retranslate()
+{
+	setWindowTitle(tr("Frame crop"));
+	const QList<QWidget *> widgets = findChildren<QWidget *>();
+	for(QWidget *widget : widgets)
+	{
+		if(widget == perfLabel)
+			continue;
+		const QByteArray source = widget->property("i18nSource").toByteArray();
+		if(source.isEmpty())
+			continue;
+		const QString text = tr(source.constData());
+		if(QLabel *label = qobject_cast<QLabel *>(widget))
+			label->setText(text);
+		else if(QPushButton *button = qobject_cast<QPushButton *>(widget))
+			button->setText(text);
+		else if(QCheckBox *box = qobject_cast<QCheckBox *>(widget))
+			box->setText(text);
+	}
+	for(QLineEdit *edit : findChildren<QLineEdit *>())
+	{
+		const QByteArray source = edit->property("i18nPlaceholder").toByteArray();
+		if(!source.isEmpty())
+			edit->setPlaceholderText(tr(source.constData()));
+	}
+	for(QComboBox *box : findChildren<QComboBox *>())
+	{
+		const QStringList sources = box->property("i18nItems").toStringList();
+		if(sources.isEmpty())
+			continue;
+		QSignalBlocker blocker(box);
+		for(int i = 0; i < sources.size() && i < box->count(); ++i)
+			box->setItemText(i, tr(sources.at(i).toUtf8().constData()));
+	}
+	for(QSpinBox *spin : findChildren<QSpinBox *>())
+	{
+		const QByteArray source = spin->property("i18nSpecial").toByteArray();
+		if(!source.isEmpty())
+			spin->setSpecialValueText(tr(source.constData()));
+	}
+	if(repairFeatherSpin)
+		repairFeatherSpin->setSuffix(tr(" px"));
+	if(tabs)
+	{
+		const char *names[] = {
+			"Project", "Bronmap", "Perforatie", "Lijnen", "Inprint", "Foute frames"
+		};
+		for(int i = 0; i < 6 && i < tabs->count(); ++i)
+			tabs->setTabText(i, tr(names[i]));
+		keepTabTextWhole(tabs);
+	}
+	paintRangeDisplay(rangeFromSpin, tr("Van: "));
+	paintRangeDisplay(rangeToSpin, tr("Tot: "));
+	paintRangeDisplay(sourceRangeFrom, tr("Van: "));
+	paintRangeDisplay(sourceRangeTo, tr("Tot: "));
+	if(lockBox)
+	{
+		const QFontMetrics metrics(lockBox->font());
+		lockBox->setMinimumWidth(metrics.boundingRect(lockBox->text()).width() + 48);
+	}
+	if(!realPerf && perfLabel)
+		perfLabel->setText(tr("Het groene vlak dekt de perforatie tot de rand. Sleep een zijde om die rand te zetten, of gebruik de groene randen hieronder. Het kader volgt die hoek."));
+	if(inputDir.isEmpty())
+		countLabel->setText(tr("Geen bronmap"));
+	else if(frames.size() == 1)
+		countLabel->setText(tr("1 beeld"));
+	else
+		countLabel->setText(tr("%1 beelden").arg(frames.size()));
+	paintButtons();
+	paintCounts();
+	updateTransport();
+	syncView();
+}
+
 QStringList FrameSnedeWindow::pythonCommand(const QStringList &tail) const
 {
 	QStringList args = pythonPrefix;
@@ -1909,7 +2013,8 @@ void FrameSnedeWindow::pingEngine(int attempt)
 
 void FrameSnedeWindow::setStatus(const QString &text, bool error)
 {
-	statusLabel->setText(text);
+	const QByteArray bytes = text.toUtf8();
+	statusLabel->setText(QCoreApplication::translate("QDialog", bytes.constData()));
 	statusLabel->setStyleSheet(error ? QString("color: #e15b4c;") : QString());
 }
 

@@ -115,6 +115,7 @@
 #include "savesampledialog.h"
 #include "preferencesdialog.h"
 #include "extractdialog.h"
+#include "applanguage.h"
 #include "framesnedewindow.h"
 
 #include <QPointer>
@@ -1327,6 +1328,7 @@ MainWindow::MainWindow(QWidget *parent) :
 	ui(new Ui::MainWindow)
 {
 	ui->setupUi(this);
+	setWindowTitle(tr("Film Transfer"));
 	InstallFrameSnedeProjectMenu();
 	ApplyThemeFromSettings();
 
@@ -4505,7 +4507,7 @@ void MainWindow::LicenseAgreement()
 
     QDialog msg(this);
     QLabel *label;
-    msg.setWindowTitle("License Agreement");
+    msg.setWindowTitle(tr("License Agreement"));
     msg.setStyleSheet(
             "QDialog { background-color: #d0d0d0; color: #1f1f1f; }"
             "QTextEdit { background-color: #ececec; color: #1f1f1f; "
@@ -8956,7 +8958,7 @@ void MainWindow::on_testRunExportButton_clicked()
 	if(maxFrame < minFrame) return;
 
 	QDialog dialog(this);
-	dialog.setWindowTitle("Test Run - framebereik");
+	dialog.setWindowTitle(tr("Test Run - framebereik"));
 
 	QVBoxLayout layout(&dialog);
 	QLabel help(
@@ -9659,7 +9661,7 @@ void MainWindow::on_playSampleButton_clicked()
 		sample.sound->play();
 
 		SaveSampleDialog *save = new SaveSampleDialog(this);
-		save->setWindowTitle("Save Sample Audio");
+		save->setWindowTitle(tr("Save Sample Audio"));
 		save->exec();
 
 		if(save->result() == QDialog::Accepted)
@@ -11783,7 +11785,7 @@ void MainWindow::on_CalBtn_clicked()
 		this->frame_window->is_caling=true;
 
 		QProgressDialog progress("Calibrating...", "Cancel", 0, 50);
-		progress.setWindowTitle("Calibrating");
+		progress.setWindowTitle(tr("Calibrating"));
 		progress.setMinimumDuration(0);
 		bool canceled = false;
 		progress.setWindowModality(Qt::WindowModal);
@@ -12097,6 +12099,7 @@ void MainWindow::InstallAppTabs()
 	hold->addWidget(waiting);
 	appTabs->addTab(framesnedePage, tr("Frame crop"));
 	setCentralWidget(appTabs);
+	installLanguageChoice();
 	connect(appTabs, &QTabWidget::currentChanged, this, [this](int index) {
 		if(appTabs && appTabs->widget(index) == framesnedePage)
 			EnsureFrameSnede();
@@ -12228,9 +12231,12 @@ void MainWindow::BindFrameSnedeLink()
 void MainWindow::InstallFrameSnedeProjectMenu()
 {
 	ui->menuFrameSnede->addSeparator();
-	QAction *save = ui->menuFrameSnede->addAction(tr("Bewaar project"));
-	QAction *open = ui->menuFrameSnede->addAction(tr("Open project"));
-	QAction *close = ui->menuFrameSnede->addAction(tr("Close project"));
+	frameSaveAction = ui->menuFrameSnede->addAction(tr("Bewaar project"));
+	frameOpenAction = ui->menuFrameSnede->addAction(tr("Open project"));
+	frameCloseAction = ui->menuFrameSnede->addAction(tr("Close project"));
+	QAction *save = frameSaveAction;
+	QAction *open = frameOpenAction;
+	QAction *close = frameCloseAction;
 	connect(save, &QAction::triggered, this, [this]() {
 		FrameSnedeWindow *window = EnsureFrameSnede();
 		if(!window)
@@ -12248,6 +12254,76 @@ void MainWindow::InstallFrameSnedeProjectMenu()
 		if(window)
 			window->closeLinkedProject();
 	});
+}
+
+void MainWindow::installLanguageChoice()
+{
+	if(!appTabs || languageBox)
+		return;
+	languageBox = new QComboBox(appTabs);
+	languageBox->setObjectName("languageBox");
+	languageBox->setMinimumWidth(148);
+	languageBox->addItem(QString("English"), QString("en"));
+	languageBox->addItem(QString("Nederlands"), QString("nl"));
+	const int index = languageBox->findData(AppLanguage::code());
+	languageBox->setCurrentIndex(index < 0 ? 0 : index);
+	appTabs->setCornerWidget(languageBox, Qt::TopRightCorner);
+	connect(languageBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
+			this, [this](int row) {
+		if(!languageBox || row < 0)
+			return;
+		AppLanguage::setCode(languageBox->itemData(row).toString());
+	});
+}
+
+void MainWindow::retranslateChrome()
+{
+	setWindowTitle(tr("Film Transfer"));
+	if(appTabs && framesnedePage)
+	{
+		const int aeo = appTabs->indexOf(appTabs->widget(0));
+		if(aeo >= 0)
+			appTabs->setTabText(0, tr("AEO-Light"));
+		const int crop = appTabs->indexOf(framesnedePage);
+		if(crop >= 0)
+			appTabs->setTabText(crop, tr("Frame crop"));
+	}
+	if(QLabel *waiting = framesnedePage
+			? framesnedePage->findChild<QLabel*>("framesnedeWaiting") : 0)
+	{
+		if(framesnedeWindow.isNull())
+			waiting->setText(tr("FrameSnede wordt geladen wanneer je dit tabblad opent."));
+	}
+	if(frameSaveAction)
+		frameSaveAction->setText(tr("Bewaar project"));
+	if(frameOpenAction)
+		frameOpenAction->setText(tr("Open project"));
+	if(frameCloseAction)
+		frameCloseAction->setText(tr("Close project"));
+	if(languageBox)
+	{
+		const QSignalBlocker block(languageBox);
+		const int index = languageBox->findData(AppLanguage::code());
+		if(index >= 0)
+			languageBox->setCurrentIndex(index);
+	}
+}
+
+void MainWindow::changeEvent(QEvent *event)
+{
+	if(event->type() == QEvent::LanguageChange && ui)
+	{
+		ui->retranslateUi(this);
+		retranslateChrome();
+		UpdateVideoCropLabels();
+		UpdateVideoStabilizationControls();
+		UpdateHorizontalPictureStabilizationControls();
+		UpdateExtractOutputControls();
+		UpdateVideoExportControls();
+		UpdateAutoOptimizationControls();
+		UpdateQueueWidgets();
+	}
+	QMainWindow::changeEvent(event);
 }
 
 void MainWindow::on_frame_numberSpinBox_editingFinished()
@@ -13862,7 +13938,7 @@ void MainWindow::on_actionPreferences_triggered()
 {
 	const bool wasEmbeddedPreviewEnabled = IsEmbeddedPreviewEnabled();
 	preferencesdialog *pref = new preferencesdialog(this);
-	pref->setWindowTitle("Preferences");
+	pref->setWindowTitle(tr("Preferences"));
 	const int result = pref->exec();
 
 	// the dialog itself modifies the app's preferences if accepted,

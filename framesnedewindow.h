@@ -82,6 +82,8 @@ private:
 	};
 
 	void buildUi();
+	void retranslate();
+	void changeEvent(QEvent *event) override;
 	void startEngine();
 	void checkPython();
 	void installRequirements();
