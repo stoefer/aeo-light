@@ -964,7 +964,7 @@ FrameSnedeWindow::FrameSnedeWindow(const QString &folder, QWidget *parent, bool 
 				| Qt::WindowCloseButtonHint);
 		resize(1180, 740);
 	}
-	setWindowTitle(tr("FrameSnede"));
+	setWindowTitle(tr("Frame crop"));
 	net = new QNetworkAccessManager(this);
 	pollTimer = new QTimer(this);
 	pollTimer->setInterval(400);

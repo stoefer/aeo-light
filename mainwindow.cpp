@@ -12074,7 +12074,7 @@ void MainWindow::InstallAppTabs()
 	bar->setElideMode(Qt::ElideNone);
 	bar->setStyleSheet(
 			"QTabBar::tab { font-size: 14px; min-height: 28px; "
-			"min-width: 180px; padding: 8px 24px; }");
+			"min-width: 200px; padding: 8px 24px; }");
 	appTabs->addTab(aeoPage, tr("AEO-Light"));
 	framesnedePage = new QWidget(appTabs);
 	QVBoxLayout *hold = new QVBoxLayout(framesnedePage);
@@ -12086,7 +12086,7 @@ void MainWindow::InstallAppTabs()
 	waiting->setAlignment(Qt::AlignCenter);
 	waiting->setWordWrap(true);
 	hold->addWidget(waiting);
-	appTabs->addTab(framesnedePage, tr("FrameSnede"));
+	appTabs->addTab(framesnedePage, tr("Frame crop"));
 	setCentralWidget(appTabs);
 	connect(appTabs, &QTabWidget::currentChanged, this, [this](int index) {
 		if(appTabs && appTabs->widget(index) == framesnedePage)
