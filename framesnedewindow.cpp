@@ -2090,15 +2090,15 @@ void FrameSnedeWindow::paintButtons()
 	sourceRescanButton->setEnabled(canRun);
 	rangeButton->setEnabled(canRun && !frames.isEmpty());
 	sourceRangeButton->setEnabled(canRun && !frames.isEmpty());
-	const auto hold = [this](QPushButton *pause, QPushButton *resume, const char *task) {
+	const auto gateTask = [this](QPushButton *pause, QPushButton *resume, const char *task) {
 		pause->setEnabled(jobActive && activeTask == QLatin1String(task) && !pausing);
 		resume->setEnabled(!jobActive && pausedTask == QLatin1String(task));
 	};
-	hold(processPauseButton, processResumeButton, "process");
-	hold(sourceScanPauseButton, sourceScanResumeButton, "scan-first");
-	hold(sourceRescanPauseButton, sourceRescanResumeButton, "scan-full");
-	hold(sourceRangePauseButton, sourceRangeResumeButton, "scan-range");
-	hold(dupPauseButton, dupResumeButton, "duplicates");
+	gateTask(processPauseButton, processResumeButton, "process");
+	gateTask(sourceScanPauseButton, sourceScanResumeButton, "scan-first");
+	gateTask(sourceRescanPauseButton, sourceRescanResumeButton, "scan-full");
+	gateTask(sourceRangePauseButton, sourceRangeResumeButton, "scan-range");
+	gateTask(dupPauseButton, dupResumeButton, "duplicates");
 	rangeFromSpin->setEnabled(!jobActive && !frames.isEmpty());
 	rangeToSpin->setEnabled(!jobActive && !frames.isEmpty());
 	sourceRangeFrom->setEnabled(!jobActive && !frames.isEmpty());
