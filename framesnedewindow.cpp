@@ -120,6 +120,11 @@ void paintGold(QPushButton *button)
 	paintButton(button, "#f0c14a", "#2a2208", "#c99a28", "#6a6248");
 }
 
+void paintOrange(QPushButton *button)
+{
+	paintButton(button, "#e07a2f", "#2a1406", "#c4651c", "#6a5344");
+}
+
 void paintOpen(QPushButton *button)
 {
 	paintButton(button, "#6fce8c", "#14281c", "#52b374", "#4a6a58");
@@ -1172,11 +1177,24 @@ void FrameSnedeWindow::buildUi()
 	paintRangeDisplay(sourceRangeFrom, tr("Van: "));
 	paintRangeDisplay(sourceRangeTo, tr("Tot: "));
 	rangeButton = i18n(new QPushButton(this), "Her-scan dit bereik");
+	sourceScanButton = i18n(new QPushButton(this), "Zoek foute frames");
 	sourceRescanButton = i18n(new QPushButton(this), "Her-scan de hele map");
 	sourceRangeButton = i18n(new QPushButton(this), "Her-scan dit bereik");
-	paintGold(rangeButton);
+	paintOrange(rangeButton);
+	paintDanger(sourceScanButton);
 	paintGold(sourceRescanButton);
-	paintGold(sourceRangeButton);
+	paintOrange(sourceRangeButton);
+	auto makeHold = [this](QPushButton *&pause, QPushButton *&resume) {
+		pause = i18n(new QPushButton(this), "Pauze");
+		resume = i18n(new QPushButton(this), "Ga verder");
+		paintFresh(pause);
+		paintOpen(resume);
+	};
+	makeHold(processPauseButton, processResumeButton);
+	makeHold(sourceScanPauseButton, sourceScanResumeButton);
+	makeHold(sourceRescanPauseButton, sourceRescanResumeButton);
+	makeHold(sourceRangePauseButton, sourceRangeResumeButton);
+	makeHold(dupPauseButton, dupResumeButton);
 	tweenSpanSpin = new QSpinBox(this);
 	tweenCountSpin = new QSpinBox(this);
 	tweenSpanSpin->setRange(1, 4);
@@ -1327,17 +1345,37 @@ void FrameSnedeWindow::buildUi()
 	sourceLayout->addLayout(smallCounts);
 	sourceLayout->addLayout(outputRow);
 	sourceLayout->addWidget(processButton);
+	QHBoxLayout *processHold = new QHBoxLayout();
+	processHold->addWidget(processPauseButton, 1);
+	processHold->addWidget(processResumeButton, 1);
+	sourceLayout->addLayout(processHold);
 	sourceLayout->addWidget(processEta);
 	sourceLayout->addWidget(processSummary);
+	QLabel *faultSearchTitle = i18n(new QLabel(this), "Zoek foute frames");
+	faultSearchTitle->setStyleSheet("QLabel { color: #f2d48a; font-size: 15px; font-weight: 600; }");
+	sourceLayout->addWidget(faultSearchTitle);
+	sourceLayout->addWidget(sourceScanButton);
+	QHBoxLayout *scanHold = new QHBoxLayout();
+	scanHold->addWidget(sourceScanPauseButton, 1);
+	scanHold->addWidget(sourceScanResumeButton, 1);
+	sourceLayout->addLayout(scanHold);
 	QLabel *rescanHint = i18n(new QLabel(this), "Her-scan meet de map opnieuw. De hele map, of alleen de frames van tot en met.");
 	rescanHint->setWordWrap(true);
 	sourceLayout->addWidget(rescanHint);
 	sourceLayout->addWidget(sourceRescanButton);
+	QHBoxLayout *rescanHold = new QHBoxLayout();
+	rescanHold->addWidget(sourceRescanPauseButton, 1);
+	rescanHold->addWidget(sourceRescanResumeButton, 1);
+	sourceLayout->addLayout(rescanHold);
 	QHBoxLayout *sourceRangeRow = new QHBoxLayout();
 	sourceRangeRow->addWidget(sourceRangeFrom, 1);
 	sourceRangeRow->addWidget(sourceRangeTo, 1);
 	sourceLayout->addLayout(sourceRangeRow);
 	sourceLayout->addWidget(sourceRangeButton);
+	QHBoxLayout *rangeHold = new QHBoxLayout();
+	rangeHold->addWidget(sourceRangePauseButton, 1);
+	rangeHold->addWidget(sourceRangeResumeButton, 1);
+	sourceLayout->addLayout(rangeHold);
 	QLabel *dupHint = i18n(new QLabel(this), "Zoek identieke frames vergelijkt opeenvolgende opnames. De afwijkende opname gaat naar de map dubbel in de bronmap. De andere blijft staan.");
 	dupHint->setWordWrap(true);
 	sourceLayout->addWidget(dupHint);
@@ -1346,6 +1384,10 @@ void FrameSnedeWindow::buildUi()
 	shiftRow->addWidget(shiftSpin, 1);
 	sourceLayout->addLayout(shiftRow);
 	sourceLayout->addWidget(findDupButton);
+	QHBoxLayout *dupHold = new QHBoxLayout();
+	dupHold->addWidget(dupPauseButton, 1);
+	dupHold->addWidget(dupResumeButton, 1);
+	sourceLayout->addLayout(dupHold);
 	sourceLayout->addWidget(dupEta);
 	sourceLayout->addWidget(dupSummary);
 	sourceLayout->addWidget(dupList);
@@ -1516,6 +1558,17 @@ void FrameSnedeWindow::buildUi()
 	connect(chooseSourceButton, &QPushButton::clicked, this, [this]() { chooseSource(); });
 	connect(chooseOutputButton, &QPushButton::clicked, this, [this]() { chooseOutput(); });
 	connect(processButton, &QPushButton::clicked, this, [this]() { startProcess(); });
+	connect(processPauseButton, &QPushButton::clicked, this, [this]() { pauseRunningJob(); });
+	connect(processResumeButton, &QPushButton::clicked, this, [this]() { continuePaused(QString("process")); });
+	connect(sourceScanButton, &QPushButton::clicked, this, [this]() { arm(ConfirmScan); });
+	connect(sourceScanPauseButton, &QPushButton::clicked, this, [this]() { pauseRunningJob(); });
+	connect(sourceScanResumeButton, &QPushButton::clicked, this, [this]() { continuePaused(QString("scan-first")); });
+	connect(sourceRescanPauseButton, &QPushButton::clicked, this, [this]() { pauseRunningJob(); });
+	connect(sourceRescanResumeButton, &QPushButton::clicked, this, [this]() { continuePaused(QString("scan-full")); });
+	connect(sourceRangePauseButton, &QPushButton::clicked, this, [this]() { pauseRunningJob(); });
+	connect(sourceRangeResumeButton, &QPushButton::clicked, this, [this]() { continuePaused(QString("scan-range")); });
+	connect(dupPauseButton, &QPushButton::clicked, this, [this]() { pauseRunningJob(); });
+	connect(dupResumeButton, &QPushButton::clicked, this, [this]() { continuePaused(QString("duplicates")); });
 	connect(stopButton, &QPushButton::clicked, this, [this]() { cancelJob(); });
 	connect(scanButton, &QPushButton::clicked, this, [this]() { arm(ConfirmScan); });
 	connect(rescanButton, &QPushButton::clicked, this, [this]() { arm(ConfirmRescan); });
@@ -1607,11 +1660,15 @@ void FrameSnedeWindow::buildUi()
 	{
 		QList<QPushButton *> pressButtons;
 		pressButtons << saveProjectButton << openProjectButton << closeProjectButton << processButton
+				<< processPauseButton << processResumeButton
 				<< scanButton << rescanButton << folderButton << restoreButton
 				<< wipeButton << moveButton << prevButton << nextButton << gotoButton
-				<< findDupButton << extractDupButton
+				<< findDupButton << extractDupButton << dupPauseButton << dupResumeButton
 				<< saveFormatButton << useFormatButton << deleteFormatButton
-				<< rangeButton << sourceRescanButton << sourceRangeButton
+				<< rangeButton << sourceScanButton << sourceRescanButton << sourceRangeButton
+				<< sourceScanPauseButton << sourceScanResumeButton
+				<< sourceRescanPauseButton << sourceRescanResumeButton
+				<< sourceRangePauseButton << sourceRangeResumeButton
 				<< tweenButton << repairButton << clearRepairButton << drawFrameButton
 				<< addImprintButton << removeImprintButton;
 		for(int i = 0; i < pressButtons.size(); ++i)
@@ -2029,9 +2086,19 @@ void FrameSnedeWindow::paintButtons()
 	rescanButton->setEnabled(canRun && count > 0);
 	folderButton->setVisible(true);
 	folderButton->setEnabled(canRun);
+	sourceScanButton->setEnabled(canRun);
 	sourceRescanButton->setEnabled(canRun);
 	rangeButton->setEnabled(canRun && !frames.isEmpty());
 	sourceRangeButton->setEnabled(canRun && !frames.isEmpty());
+	const auto hold = [this](QPushButton *pause, QPushButton *resume, const char *task) {
+		pause->setEnabled(jobActive && activeTask == QLatin1String(task) && !pausing);
+		resume->setEnabled(!jobActive && pausedTask == QLatin1String(task));
+	};
+	hold(processPauseButton, processResumeButton, "process");
+	hold(sourceScanPauseButton, sourceScanResumeButton, "scan-first");
+	hold(sourceRescanPauseButton, sourceRescanResumeButton, "scan-full");
+	hold(sourceRangePauseButton, sourceRangeResumeButton, "scan-range");
+	hold(dupPauseButton, dupResumeButton, "duplicates");
 	rangeFromSpin->setEnabled(!jobActive && !frames.isEmpty());
 	rangeToSpin->setEnabled(!jobActive && !frames.isEmpty());
 	sourceRangeFrom->setEnabled(!jobActive && !frames.isEmpty());
@@ -2079,9 +2146,15 @@ void FrameSnedeWindow::paintButtons()
 	else
 		moveButton->setText(tr("Ja, verplaats"));
 	if(confirmKind != ConfirmScan)
+	{
 		scanButton->setText(tr("Toon foute frames"));
+		sourceScanButton->setText(tr("Zoek foute frames"));
+	}
 	else
+	{
 		scanButton->setText(tr("Ja, scan"));
+		sourceScanButton->setText(tr("Ja, scan"));
+	}
 	if(confirmKind != ConfirmRescan)
 	{
 		rescanButton->setText(count == 1
@@ -2771,6 +2844,15 @@ void FrameSnedeWindow::startScanJob(bool subset, bool fullFolder, const QStringL
 	const bool ranged = !onlyNames.isEmpty();
 	partialRange = ranged;
 	fullRescan = fullFolder && !ranged;
+	scanMerge = false;
+	if(ranged)
+		activeTask = QString("scan-range");
+	else if(subset)
+		activeTask = QString("scan-faults");
+	else if(fullFolder)
+		activeTask = QString("scan-full");
+	else
+		activeTask = QString("scan-first");
 	jobKind = QString("scan");
 	scanEta->setText(tr("Resterende tijd: berekenen..."));
 	statusEta->setText(scanEta->text());
@@ -2795,6 +2877,8 @@ void FrameSnedeWindow::startScanJob(bool subset, bool fullFolder, const QStringL
 	send("POST", "/api/scan", QJsonDocument(body).toJson(QJsonDocument::Compact),
 			[this](const QJsonObject &) {
 		haveScanned = true;
+		pausedTask.clear();
+		resuming = false;
 		beginJob();
 	},
 			[this](const QString &message) {
@@ -2825,17 +2909,106 @@ void FrameSnedeWindow::startProcess()
 	}
 	QJsonObject body = jobBody(false);
 	body.insert("output_dir", outputDir);
+	body.insert("input_dir", inputDir);
+	const QString project = projectNameEdit->text().trimmed();
+	body.insert("name", project.isEmpty() ? QDir(inputDir).dirName() : project);
 	outputBase = qMax(0, outputImages);
+	activeTask = QString("process");
+	scanMerge = false;
 	jobKind = QString("process");
 	processSummary->setText(tr("Bezig met uitsnijden..."));
 	processEta->setText(tr("Resterende tijd: berekenen..."));
 	statusEta->setText(processEta->text());
 	setStatus(processSummary->text(), false);
 	send("POST", "/api/process", QJsonDocument(body).toJson(QJsonDocument::Compact),
-			[this](const QJsonObject &) { beginJob(); },
+			[this](const QJsonObject &) {
+		pausedTask.clear();
+		resuming = false;
+		beginJob();
+	},
 			[this](const QString &message) {
 		processSummary->setText(message);
 		setStatus(message, true);
+	});
+}
+
+void FrameSnedeWindow::pauseRunningJob()
+{
+	if(!jobActive || pausing)
+		return;
+	pausing = true;
+	paintButtons();
+	QJsonObject body = jobBody(false);
+	body.insert("input_dir", inputDir);
+	body.insert("output_dir", outputDir);
+	body.insert("crop_locked", cropLocked);
+	body.insert("aeo_project", linkedAeoProject);
+	const QString project = projectNameEdit->text().trimmed();
+	body.insert("name", project.isEmpty() ? QDir(inputDir).dirName() : project);
+	if(shiftSpin->value() > 0)
+		body.insert("shift_pixels", shiftSpin->value());
+	setStatus(tr("Pauzeren..."), false);
+	send("POST", "/api/pause", QJsonDocument(body).toJson(QJsonDocument::Compact),
+			[this](const QJsonObject &) {},
+			[this](const QString &message) {
+		pausing = false;
+		setStatus(message, true);
+		paintButtons();
+	});
+}
+
+void FrameSnedeWindow::continuePaused(const QString &task)
+{
+	if(jobActive || task.isEmpty() || pausedTask != task)
+		return;
+	activeTask = task;
+	scanMerge = task.startsWith(QLatin1String("scan"));
+	partialRange = task == QLatin1String("scan-range");
+	fullRescan = task == QLatin1String("scan-full");
+	if(task == QLatin1String("process"))
+	{
+		jobKind = QString("process");
+		outputBase = qMax(0, outputImages);
+		processSummary->setText(tr("Bezig met uitsnijden..."));
+		processEta->setText(tr("Resterende tijd: berekenen..."));
+		statusEta->setText(processEta->text());
+		setStatus(processSummary->text(), false);
+	}
+	else if(task == QLatin1String("duplicates"))
+	{
+		jobKind = QString("duplicates");
+		dupSummary->setText(tr("Identieke frames zoeken..."));
+		dupEta->setText(tr("Resterende tijd: berekenen..."));
+		statusEta->setText(dupEta->text());
+		setStatus(dupSummary->text(), false);
+	}
+	else
+	{
+		jobKind = QString("scan");
+		scanEta->setText(tr("Resterende tijd: berekenen..."));
+		statusEta->setText(scanEta->text());
+		if(task == QLatin1String("scan-range"))
+			scanSummary->setText(tr("Deel van de map opnieuw meten, frames %1 tot %2...")
+					.arg(pendingRangeFrom).arg(pendingRangeTo));
+		else if(task == QLatin1String("scan-full"))
+			scanSummary->setText(tr("Hele map opnieuw meten..."));
+		else
+			scanSummary->setText(tr("Map scannen..."));
+		setStatus(scanSummary->text(), false);
+	}
+	send("POST", "/api/resume", QByteArray("{}"),
+			[this](const QJsonObject &) {
+		resuming = true;
+		pausedTask.clear();
+		beginJob();
+	},
+			[this](const QString &message) {
+		scanMerge = false;
+		partialRange = false;
+		fullRescan = false;
+		resuming = false;
+		setStatus(message, true);
+		paintButtons();
 	});
 }
 
@@ -2894,6 +3067,7 @@ void FrameSnedeWindow::onJob(const QJsonObject &job)
 		return;
 	}
 	jobActive = false;
+	pausing = false;
 	pollTimer->stop();
 	const QString kind = job.value("kind").toString();
 	if(kind == "scan")
@@ -2912,7 +3086,9 @@ void FrameSnedeWindow::showProgress(const QJsonObject &job)
 {
 	QString label = tr("Bezig");
 	const QString kind = job.value("kind").toString();
-	if(kind == "scan")
+	if(pausing || job.value("pausing").toBool())
+		label = tr("Pauzeren...");
+	else if(kind == "scan")
 		label = (job.value("rescan").toBool() || fullRescan) ? tr("Her-scan") : tr("Scannen");
 	else if(kind == "duplicates")
 		label = tr("Identieke frames");
@@ -2957,6 +3133,10 @@ void FrameSnedeWindow::finishScan(const QJsonObject &job)
 	const QString error = job.value("error").toString();
 	if(!error.isEmpty())
 	{
+		if(resuming)
+			pausedTask = activeTask;
+		resuming = false;
+		scanMerge = false;
 		fullRescan = false;
 		partialRange = false;
 		scanSummary->setText(error);
@@ -2995,8 +3175,10 @@ void FrameSnedeWindow::finishScan(const QJsonObject &job)
 		}
 	}
 
+	const bool paused = job.value("paused").toBool();
+	const bool mergeChecked = partialRange || paused || scanMerge;
 	QHash<QString, QString> next;
-	if(partialRange)
+	if(mergeChecked)
 	{
 		next = faults;
 		QSet<QString>::const_iterator checkedIt = checked.constBegin();
@@ -3037,7 +3219,13 @@ void FrameSnedeWindow::finishScan(const QJsonObject &job)
 	}
 	faults = next;
 
-	const QString stopped = job.value("cancelled").toBool() ? tr("Gestopt. ") : QString();
+	QString stopped;
+	if(paused)
+		stopped = tr("Gepauzeerd. Klik Ga verder. ");
+	else if(job.value("cancelled").toBool())
+		stopped = tr("Gestopt. ");
+	else if(scanMerge)
+		stopped = tr("Verdergegaan. ");
 	QString summary;
 	if(partialRange)
 	{
@@ -3087,6 +3275,12 @@ void FrameSnedeWindow::finishScan(const QJsonObject &job)
 				.arg(job.value("failed").toInt())
 				.arg(job.value("total").toInt());
 	}
+	if(paused)
+		pausedTask = activeTask;
+	else
+		pausedTask.clear();
+	resuming = false;
+	scanMerge = false;
 	fullRescan = false;
 	partialRange = false;
 	int keptLeft = 0;
@@ -3133,15 +3327,25 @@ void FrameSnedeWindow::finishProcess(const QJsonObject &job)
 	const QString error = job.value("error").toString();
 	if(!error.isEmpty())
 	{
+		if(resuming)
+			pausedTask = activeTask;
+		resuming = false;
 		processSummary->setText(error);
 		setStatus(error, true);
 		return;
 	}
+	const bool paused = job.value("paused").toBool();
 	QString summary = tr("%1 frames uitgesneden, %2 overgeslagen.")
 			.arg(job.value("succeeded").toInt())
 			.arg(job.value("failed").toInt());
-	if(job.value("cancelled").toBool())
+	if(paused)
+	{
+		pausedTask = QString("process");
+		summary = tr("Gepauzeerd. Klik Ga verder om de rest uit te snijden. ") + summary;
+	}
+	else if(job.value("cancelled").toBool())
 		summary = tr("Gestopt. ") + summary;
+	resuming = false;
 	const QString report = job.value("report_path").toString();
 	if(!report.isEmpty())
 		summary += tr(" Rapport: %1").arg(report);
@@ -3274,6 +3478,8 @@ void FrameSnedeWindow::startDuplicates()
 	duplicateNames.clear();
 	duplicateMessages.clear();
 	rebuildDuplicates();
+	activeTask = QString("duplicates");
+	scanMerge = false;
 	QJsonObject body = jobBody(false);
 	if(shiftSpin->value() > 0)
 		body.insert("shift_pixels", shiftSpin->value());
@@ -3283,7 +3489,11 @@ void FrameSnedeWindow::startDuplicates()
 	statusEta->setText(dupEta->text());
 	setStatus(dupSummary->text(), false);
 	send("POST", "/api/duplicates", QJsonDocument(body).toJson(QJsonDocument::Compact),
-			[this](const QJsonObject &) { beginJob(); },
+			[this](const QJsonObject &) {
+		pausedTask.clear();
+		resuming = false;
+		beginJob();
+	},
 			[this](const QString &message) {
 		dupSummary->setText(message);
 		setStatus(message, true);
@@ -3296,10 +3506,23 @@ void FrameSnedeWindow::finishDuplicates(const QJsonObject &job)
 	const QString error = job.value("error").toString();
 	if(!error.isEmpty())
 	{
+		if(resuming)
+			pausedTask = activeTask;
+		resuming = false;
 		dupSummary->setText(error);
 		setStatus(error, true);
 		return;
 	}
+	if(job.value("paused").toBool())
+	{
+		pausedTask = QString("duplicates");
+		resuming = false;
+		dupSummary->setText(tr("Gepauzeerd. Klik Ga verder om de rest te vergelijken."));
+		setStatus(dupSummary->text(), false);
+		return;
+	}
+	resuming = false;
+	pausedTask.clear();
 	duplicateNames.clear();
 	duplicateMessages.clear();
 	const QJsonArray found = job.value("duplicates").toArray();

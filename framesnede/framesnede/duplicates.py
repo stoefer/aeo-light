@@ -57,6 +57,7 @@ class DuplicateScan:
     total: int
     cancelled: bool
     duplicates: list[Duplicate]
+    positions: tuple = ()
 
     def to_dict(self) -> dict:
         return {
@@ -76,6 +77,7 @@ def find_duplicate_frames(
     shift_pixels: int | None = None,
     on_progress: ProgressFn | None = None,
     should_cancel: CancelFn | None = None,
+    start_positions: list[int | None] | None = None,
 ) -> DuplicateScan:
     """Afwijkende tweede opnames, op volgorde van de bestandsnaam.
 
@@ -88,12 +90,21 @@ def find_duplicate_frames(
     if total < 2:
         return DuplicateScan(total, False, [])
     vertical = side in ("left", "right")
-    positions: list[int | None] = []
+    positions: list[int | None] = list(start_positions or [])
+    if len(positions) > total:
+        positions = positions[:total]
     span = 0
+    if len(positions) >= total:
+        image = to_rgb8(load_frame(frames[0]))
+        span = int(image.shape[0] if vertical else image.shape[1])
     previous: int | None = None
-    for index, path in enumerate(frames, start=1):
+    for value in reversed(positions):
+        if value is not None:
+            previous = value
+            break
+    for index, path in enumerate(frames[len(positions):], start=len(positions) + 1):
         if should_cancel and should_cancel():
-            return DuplicateScan(total, True, [])
+            return DuplicateScan(total, True, [], tuple(positions))
         if on_progress:
             on_progress(index, total, path.name)
         image = to_rgb8(load_frame(path))
@@ -122,7 +133,7 @@ def find_duplicate_frames(
     pairs: list[tuple[int, int]] = []
     for index in range(total - 1):
         if should_cancel and should_cancel():
-            return DuplicateScan(total, True, [])
+            return DuplicateScan(total, True, [], tuple(positions))
         left = positions[index]
         right = positions[index + 1]
         if left is None or right is None:

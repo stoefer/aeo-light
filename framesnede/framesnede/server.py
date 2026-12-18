@@ -86,6 +86,8 @@ class State:
         self.job = _idle_job()
         self.cancel = threading.Event()
         self.pause_request: dict | None = None
+        self.request: dict | None = None
+        self.held: dict | None = None
 
 
 STATE = State()
@@ -202,6 +204,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(200, {"ok": True})
             elif parsed.path == "/api/pause":
                 self._send_json(200, _pause_job(payload))
+            elif parsed.path == "/api/resume":
+                self._send_json(200, _resume_job())
             elif parsed.path == "/api/project":
                 self._send_json(200, _save_project(payload))
             else:
@@ -657,8 +661,8 @@ def _frame_path(index: int) -> tuple[Path, int]:
 
 def _pause_job(payload: dict) -> dict:
     with STATE.lock:
-        if not STATE.job["running"] or STATE.job.get("kind") != "process":
-            raise ValueError("Er loopt geen verwerking om te pauzeren.")
+        if not STATE.job["running"] or STATE.job.get("kind") not in ("process", "scan", "duplicates"):
+            raise ValueError("Er loopt geen taak om te pauzeren.")
         request = dict(payload)
         if STATE.job.get("output_dir"):
             request["output_dir"] = STATE.job["output_dir"]
@@ -667,6 +671,65 @@ def _pause_job(payload: dict) -> dict:
         STATE.job["pausing"] = True
     STATE.cancel.set()
     return {"ok": True, "pausing": True}
+
+
+def _remember_job(payload: dict) -> None:
+    """Bewaar het verzoek. Een nieuwe taak laat een pauze los."""
+
+    if not payload.get("continuing"):
+        STATE.held = None
+    STATE.request = dict(payload)
+    STATE.pause_request = None
+
+
+def _skip_names(raw) -> set[str]:
+    if not isinstance(raw, list):
+        return set()
+    return {name for name in raw if isinstance(name, str) and name}
+
+
+def _position_list(raw) -> list[int | None] | None:
+    if not isinstance(raw, list) or not raw:
+        return None
+    positions: list[int | None] = []
+    for item in raw:
+        if item is None:
+            positions.append(None)
+            continue
+        try:
+            positions.append(int(item))
+        except (TypeError, ValueError):
+            positions.append(None)
+    return positions
+
+
+def _resume_job() -> dict:
+    with STATE.lock:
+        if STATE.job["running"]:
+            raise ValueError("Er loopt al een verwerking.")
+        held = STATE.held
+    if not held:
+        raise ValueError("Er is niets om verder te zetten.")
+    payload = dict(held.get("payload") or {})
+    payload["continuing"] = True
+    kind = held.get("kind")
+    try:
+        if kind == "process":
+            payload["resume"] = True
+            if not str(payload.get("project") or "").strip():
+                payload["project"] = str(payload.get("name") or "").strip()
+            return _start_job(payload)
+        if kind == "scan":
+            payload["skip"] = list(held.get("checked") or [])
+            return _start_scan(payload)
+        if kind == "duplicates":
+            payload["positions"] = list(held.get("positions") or [])
+            return _start_duplicates(payload)
+    except Exception:
+        with STATE.lock:
+            STATE.held = held
+        raise
+    raise ValueError("Er is niets om verder te zetten.")
 
 
 def _save_project(payload: dict) -> dict:
@@ -960,8 +1023,8 @@ def _start_job(payload: dict) -> dict:
     if "imprints" in payload:
         resume_settings["imprints"] = payload.get("imprints")
     STATE.cancel.clear()
-    STATE.pause_request = None
     with STATE.lock:
+        _remember_job(payload)
         STATE.job = _idle_job()
         STATE.job["running"] = True
         STATE.job["kind"] = "process"
@@ -1053,6 +1116,14 @@ def _start_job(payload: dict) -> dict:
                     STATE.job["project_name"] = saved["name"]
                     STATE.job["remaining"] = saved["remaining"]
                     STATE.job["completed"] = saved["completed"]
+                STATE.job["pausing"] = False
+                if STATE.job.get("paused"):
+                    remembered = dict(pause_payload or {})
+                    remembered["name"] = saved["name"]
+                    remembered["project"] = saved["name"]
+                    STATE.held = {"kind": "process", "payload": remembered}
+                else:
+                    STATE.held = None
                 if save_error:
                     STATE.job["error"] = save_error
             STATE.pause_request = None
@@ -1061,6 +1132,9 @@ def _start_job(payload: dict) -> dict:
                 STATE.job["running"] = False
                 STATE.job["done"] = True
                 STATE.job["error"] = str(error)
+                STATE.job["pausing"] = False
+                if not payload.get("continuing"):
+                    STATE.held = None
             STATE.pause_request = None
 
     threading.Thread(target=run, daemon=True).start()
@@ -1112,8 +1186,10 @@ def _start_scan(payload: dict) -> dict:
         reference = (int(size["width"]), int(size["height"]))
     perf_pad = pad_values(payload.get("perf_pad"))
     only_names = _scan_only(payload.get("only"), input_dir)
+    skip_names = _skip_names(payload.get("skip"))
     STATE.cancel.clear()
     with STATE.lock:
+        _remember_job(payload)
         STATE.job = _idle_job()
         STATE.job["running"] = True
         STATE.job["kind"] = "scan"
@@ -1155,9 +1231,13 @@ def _start_scan(payload: dict) -> dict:
                 should_cancel=STATE.cancel.is_set,
                 perf_pad=perf_pad,
                 only_names=only_names,
+                skip_names=skip_names or None,
                 pair=clean_pair(payload.get("pair")),
             )
+            prior = [name for name in (payload.get("skip") or []) if isinstance(name, str)]
+            checked = list(dict.fromkeys([*prior, *outcome.checked]))
             with STATE.lock:
+                pause_payload = STATE.pause_request
                 STATE.job["running"] = False
                 STATE.job["done"] = True
                 STATE.job["cancelled"] = outcome.cancelled
@@ -1168,11 +1248,27 @@ def _start_scan(payload: dict) -> dict:
                 STATE.job["failures"] = outcome.to_dict()["failures"]
                 STATE.job["sensitivity"] = outcome.sensitivity
                 STATE.job["band_fraction"] = outcome.band_fraction
+                STATE.job["pausing"] = False
+                paused = bool(outcome.cancelled and pause_payload is not None)
+                STATE.job["paused"] = paused
+                if paused:
+                    STATE.held = {
+                        "kind": "scan",
+                        "payload": dict(STATE.request or payload),
+                        "checked": checked,
+                    }
+                else:
+                    STATE.held = None
+                STATE.pause_request = None
         except Exception as error:
             with STATE.lock:
                 STATE.job["running"] = False
                 STATE.job["done"] = True
                 STATE.job["error"] = str(error)
+                STATE.job["pausing"] = False
+                if not payload.get("continuing"):
+                    STATE.held = None
+            STATE.pause_request = None
 
     threading.Thread(target=run, daemon=True).start()
     return {"ok": True}
@@ -1205,8 +1301,10 @@ def _start_duplicates(payload: dict) -> dict:
     sensitivity = float(payload.get("sensitivity", DEFAULT_SENSITIVITY))
     edge = _edge_name(payload.get("edge", "dark"))
     shift_pixels = _shift_pixels(payload)
+    positions = _position_list(payload.get("positions"))
     STATE.cancel.clear()
     with STATE.lock:
+        _remember_job(payload)
         STATE.job = _idle_job()
         STATE.job["running"] = True
         STATE.job["kind"] = "duplicates"
@@ -1231,8 +1329,10 @@ def _start_duplicates(payload: dict) -> dict:
                 shift_pixels=shift_pixels,
                 on_progress=on_progress,
                 should_cancel=STATE.cancel.is_set,
+                start_positions=positions,
             )
             with STATE.lock:
+                pause_payload = STATE.pause_request
                 STATE.job["running"] = False
                 STATE.job["done"] = True
                 STATE.job["cancelled"] = outcome.cancelled
@@ -1240,11 +1340,27 @@ def _start_duplicates(payload: dict) -> dict:
                 STATE.job["current"] = outcome.total
                 STATE.job["duplicates"] = [item.to_dict() for item in outcome.duplicates]
                 STATE.job["failed"] = len(outcome.duplicates)
+                STATE.job["pausing"] = False
+                paused = bool(outcome.cancelled and pause_payload is not None)
+                STATE.job["paused"] = paused
+                if paused:
+                    STATE.held = {
+                        "kind": "duplicates",
+                        "payload": dict(STATE.request or payload),
+                        "positions": [None if value is None else int(value) for value in outcome.positions],
+                    }
+                else:
+                    STATE.held = None
+                STATE.pause_request = None
         except Exception as error:
             with STATE.lock:
                 STATE.job["running"] = False
                 STATE.job["done"] = True
                 STATE.job["error"] = str(error)
+                STATE.job["pausing"] = False
+                if not payload.get("continuing"):
+                    STATE.held = None
+            STATE.pause_request = None
 
     threading.Thread(target=run, daemon=True).start()
     return {"ok": True}

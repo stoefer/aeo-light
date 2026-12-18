@@ -1,8 +1,13 @@
-# AEO-Light 3.1.91 (fork release)
+# AEO-Light 3.1.92 (fork release)
 
 Het venster heet **Film Transfer** (Nederlands: **Filmoverdracht**). **AEO-Light** en **Frame crop** zijn de tabbladen bovenaan. Het menu **Frame crop** schakelt naar dat tabblad. De map `framesnede` zit in het zip-bestand, naast `AEO-Light.exe`. Python 3.10 of nieuwer blijft nodig.
 
-## Nieuw in 3.1.91
+## Nieuw in 3.1.92
+- **Uitsnijden**, **Zoek foute frames**, **Her-scan de hele map**, **Her-scan dit bereik** en **Zoek identieke frames** hebben **Pauze** en **Ga verder**.
+- Op Bronmap staat **Zoek foute frames** boven de her-scan. Die knop zoekt de foute frames in de hele map.
+- **Her-scan dit bereik** is oranje.
+
+## Eerder in 3.1.91
 - De app heet **Film Transfer**, in het Nederlands **Filmoverdracht**.
 - Kies **English** of **Nederlands** rechts bovenaan, naast de tabbladen, of bij Voorkeuren. De keuze blijft bewaard.
 
@@ -524,14 +529,14 @@ Deze 3.1.73 patchrelease bewaart de Image Proc-instellingen in het projectbestan
 4. Als SmartScreen waarschuwt: klik **Meer informatie** → **Toch uitvoeren**.
 
 ## Ultra-korte package checklist (5 punten)
-- [ ] Release-tag = `v3.1.91`.
+- [ ] Release-tag = `v3.1.92`.
 - [ ] Asset `AEO-Light-Windows-x64.zip` staat op de release.
 - [ ] ZIP uitgepakt naar een lokale map.
-- [ ] `AEO-Light.exe` start en toont versie **3.1.91**.
+- [ ] `AEO-Light.exe` start en toont versie **3.1.92**.
 - [ ] Korte **Test Run** slaagt en maakt output aan.
 
-## Package checklist (v3.1.91, Windows x64)
-- [ ] Release-tag is `v3.1.91`.
+## Package checklist (v3.1.92, Windows x64)
+- [ ] Release-tag is `v3.1.92`.
 - [ ] Asset `AEO-Light-Windows-x64.zip` is aanwezig op de releasepagina.
 - [ ] ZIP uitgepakt naar een lokale map (niet rechtstreeks uit de ZIP starten).
 - [ ] In de uitgepakte map staan minimaal:
@@ -539,7 +544,7 @@ Deze 3.1.73 patchrelease bewaart de Image Proc-instellingen in het projectbestan
   - `LICENSE.txt`
   - `ffmpeg.exe`
   - `framesnede\starten.bat`
-- [ ] App start zonder crash en toont in de titel/over dialoog versie **3.1.91**.
+- [ ] App start zonder crash en toont in de titel/over dialoog versie **3.1.92**.
 - [ ] Menu **Frame crop** opent het tabblad. Een aangeklikte tab blijft volledig leesbaar.
 - [ ] **Alleen door foute frames** laat Vorige en Volgende alleen langs die lijst lopen.
 - [ ] **Save Project** bewaart het FrameSnede-project mee. **Open Project** opent het weer.
@@ -549,7 +554,7 @@ Deze 3.1.73 patchrelease bewaart de Image Proc-instellingen in het projectbestan
   - outputbestand wordt aangemaakt
 - [ ] (Optioneel) checksumcontrole van download:
   - `certutil -hashfile AEO-Light-Windows-x64.zip SHA256`
-  - verwacht: waarde op de `v3.1.91` releasepagina
+  - verwacht: waarde op de `v3.1.92` releasepagina
 
 ## Snelle start (aanbevolen)
 - Container: **MP4**

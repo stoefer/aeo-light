@@ -298,6 +298,7 @@ def scan_folder(
     should_cancel: CancelFn | None = None,
     perf_pad: tuple[int, int, int, int] | dict | None = None,
     only_names: set[str] | None = None,
+    skip_names: set[str] | None = None,
     pair: dict | None = None,
 ) -> ScanResult:
     """Zelfde oordeel als de verwerking, zonder beelden weg te schrijven."""
@@ -319,6 +320,10 @@ def scan_folder(
         pending = [path for path in frames if path.name in only_names]
         if not pending:
             raise ValueError("De foute frames staan niet meer in de bronmap.")
+    if skip_names:
+        pending = [path for path in pending if path.name not in skip_names]
+        if not pending:
+            raise ValueError("Alles is al gemeten.")
     geluid_dir = Path("geluid") if locked.has_soundtrack else None
     failures: list[FrameResult] = []
     checked: list[str] = []

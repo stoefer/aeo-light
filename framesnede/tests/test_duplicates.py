@@ -66,6 +66,32 @@ def test_the_entered_shift_distance_selects_that_photo(tmp_path: Path):
     assert far.duplicates == []
 
 
+def test_a_paused_search_continues_from_the_measured_frames(tmp_path: Path):
+    normal, _ = make_scan(shift=(0, 0))
+    again, _ = make_scan(shift=(0, 90))
+    other, _ = make_scan(shift=(0, 0))
+    other = other.copy()
+    other[300:700, 400:1000] = (20, 90, 210)
+    _write(tmp_path, "a.png", normal)
+    _write(tmp_path, "b.png", again)
+    _write(tmp_path, "c.png", normal)
+    _write(tmp_path, "d.png", other)
+    calls = {"n": 0}
+
+    def cancel() -> bool:
+        calls["n"] += 1
+        return calls["n"] > 1
+
+    paused = find_duplicate_frames(tmp_path, side="left", should_cancel=cancel)
+    assert paused.cancelled is True
+    assert len(paused.positions) == 1
+    resumed = find_duplicate_frames(
+        tmp_path, side="left", start_positions=list(paused.positions)
+    )
+    assert resumed.cancelled is False
+    assert [item.name for item in resumed.duplicates] == ["b.png"]
+
+
 def test_two_copies_in_the_same_place_stay(tmp_path: Path):
     normal, _ = make_scan(shift=(0, 0))
     _write(tmp_path, "a.png", normal)

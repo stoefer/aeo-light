@@ -545,5 +545,16 @@ static const Phrase kPhrases[] = {
 	{ "Kies een frame.", "Choose a frame.", "" },
 	{ "Het frame verhuist naar de map Foute frames in de bronmap. Het bestand blijft daar staan. Klik nogmaals om te wissen.", "The frame moves to the Faulty frames folder inside the source folder. The file stays there. Click again to delete it.", "" },
 	{ "De gekozen frames verhuizen naar de map Foute frames in de bronmap. Het bestand blijft daar staan. Klik nogmaals om te verplaatsen.", "The chosen frames move to the Faulty frames folder inside the source folder. The files stay there. Click again to move them.", "" },
+	{ "Pauze", "Pause", "" },
+	{ "Ga verder", "Continue", "" },
+	{ "Zoek foute frames", "Find faulty frames", "" },
+	{ "Pauzeren...", "Pausing...", "" },
+	{ "Gepauzeerd. Klik Ga verder. ", "Paused. Click Continue. ", "" },
+	{ "Gepauzeerd. Klik Ga verder om de rest uit te snijden. ", "Paused. Click Continue to crop the rest. ", "" },
+	{ "Gepauzeerd. Klik Ga verder om de rest te vergelijken.", "Paused. Click Continue to compare the rest.", "" },
+	{ "Verdergegaan. ", "Continued. ", "" },
+	{ "Er loopt geen taak om te pauzeren.", "There is no task to pause.", "" },
+	{ "Er is niets om verder te zetten.", "There is nothing to continue.", "" },
+	{ "Alles is al gemeten.", "Everything has already been measured.", "" },
 };
-static const int kPhraseCount = 546;
+static const int kPhraseCount = 557;

@@ -461,6 +461,10 @@ def test_scan_lists_a_frame_without_a_hole_and_writes_nothing(tmp_path: Path):
     assert not (source / "framesnede-rapport.json").exists()
     assert sorted(path.name for path in source.iterdir()) == ["goed.png", "leeg.png"]
     assert result.checked == ["goed.png", "leeg.png"]
+    skipped = scan_folder(source, offsets, side="left", skip_names={"goed.png"})
+    assert skipped.checked == ["leeg.png"]
+    assert skipped.failed == 1
+    assert skipped.cancelled is False
 
 
 def test_rescan_keeps_a_frame_it_did_not_reach(tmp_path: Path):
