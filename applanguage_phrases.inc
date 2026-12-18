@@ -556,5 +556,16 @@ static const Phrase kPhrases[] = {
 	{ "Er loopt geen taak om te pauzeren.", "There is no task to pause.", "" },
 	{ "Er is niets om verder te zetten.", "There is nothing to continue.", "" },
 	{ "Alles is al gemeten.", "Everything has already been measured.", "" },
+	{ "Zet invoer terug", "Reset inputs", "" },
+	{ "Zichtbaar beeld als referentie", "Visible picture as reference", "" },
+	{ "Alle frames", "All frames", "" },
+	{ "Dit bereik", "This range", "" },
+	{ "De lijnen en de perforatie van het beeld in beeld gelden voor de gekozen frames.", "The lines and the perforation of the picture on screen apply to the chosen frames.", "" },
+	{ "Het zichtbare beeld heeft nog geen lijnen en perforatie.", "The visible picture does not have lines and a perforation yet.", "" },
+	{ "Het referentiekader valt buiten dit beeld.", "The reference frame falls outside this picture.", "" },
+	{ "Er zijn geen frames in dit bereik.", "There are no frames in this range.", "" },
+	{ "Invoer staat weer op de beginwaarden. Bronmap en doelmap blijven staan.", "Inputs are back to their starting values. The source and output folders stay.", "" },
+	{ "Bezig met uitsnijden met het zichtbare beeld...", "Cropping with the visible picture...", "" },
+	{ "Bezig met uitsnijden met het zichtbare beeld, frames %1 tot %2...", "Cropping with the visible picture, frames %1 to %2...", "" },
 };
-static const int kPhraseCount = 557;
+static const int kPhraseCount = 568;

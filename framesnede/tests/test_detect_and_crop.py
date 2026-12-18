@@ -467,6 +467,36 @@ def test_scan_lists_a_frame_without_a_hole_and_writes_nothing(tmp_path: Path):
     assert skipped.cancelled is False
 
 
+def test_visible_picture_is_the_crop_for_a_range(tmp_path: Path):
+    source = tmp_path / "scans"
+    output = tmp_path / "out"
+    source.mkdir()
+    empty, _ = make_scan(hole=None)
+    Image.fromarray(empty, mode="RGB").save(source / "een.png")
+    Image.fromarray(empty, mode="RGB").save(source / "twee.png")
+    fixed = {
+        "crop": {"left": 100, "top": 80, "right": 500, "bottom": 400},
+        "perforation": {"x": 20, "y": 200, "width": 40, "height": 80, "side": "left"},
+    }
+    offsets = CropOffsets(left=10, right=200, top=10, bottom=200)
+    result = process_folder(
+        source,
+        output,
+        offsets,
+        side="left",
+        fixed=fixed,
+        range_names={"twee.png"},
+    )
+    assert result.succeeded == 1
+    assert result.total == 1
+    saved = Image.open(output / "twee.png")
+    assert saved.size == (400, 320)
+    assert not (output / "een.png").exists()
+    measured = scan_folder(source, offsets, side="left", fixed=fixed)
+    assert measured.failed == 0
+    assert measured.succeeded == 2
+
+
 def test_rescan_keeps_a_frame_it_did_not_reach(tmp_path: Path):
     source = tmp_path / "scans"
     source.mkdir()

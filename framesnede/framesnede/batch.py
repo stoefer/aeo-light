@@ -9,11 +9,12 @@ from typing import Callable
 
 import numpy as np
 
-from .crop import ANCHOR_TEXT, SIDE_NL, CropOffsets, resolve_crop, resolve_soundtrack
+from .crop import ANCHOR_TEXT, SIDE_NL, CropBox, CropOffsets, resolve_crop, resolve_soundtrack
 
 _OPPOSITE_SIDE = {"left": "right", "right": "left", "top": "bottom", "bottom": "top"}
 from .detect import (
     DEFAULT_SENSITIVITY,
+    _perforation,
     adjust_perforation,
     find_perforations,
     manual_perforation,
@@ -121,6 +122,8 @@ def process_folder(
     imprints: list | None = None,
     repair: dict | None = None,
     pair: dict | None = None,
+    fixed: dict | None = None,
+    range_names: set[str] | None = None,
 ) -> BatchResult:
     if side == "auto":
         raise ValueError("Zet de kant vast voordat de map verwerkt wordt.")
@@ -157,6 +160,12 @@ def process_folder(
             raise ValueError("Er zijn geen overgeslagen frames om toe te voegen.")
     elif not pending:
         raise ValueError("Alle bestanden zijn al verwerkt.")
+    if range_names is not None:
+        if not any(path.name in range_names for path in frames):
+            raise ValueError("Er zijn geen frames in dit bereik.")
+        pending = [path for path in pending if path.name in range_names]
+        if not pending:
+            raise ValueError("Alle bestanden zijn al verwerkt.")
     results: list[FrameResult] = []
     cancelled = False
     for index, path in enumerate(pending, start=1):
@@ -181,6 +190,7 @@ def process_folder(
             repair=clean_repair(repair),
             frame_number=numbers[path.name],
             pair=pair,
+            fixed=fixed,
         )
         results.append(outcome)
         if on_result:
@@ -300,6 +310,7 @@ def scan_folder(
     only_names: set[str] | None = None,
     skip_names: set[str] | None = None,
     pair: dict | None = None,
+    fixed: dict | None = None,
 ) -> ScanResult:
     """Zelfde oordeel als de verwerking, zonder beelden weg te schrijven."""
 
@@ -348,6 +359,7 @@ def scan_folder(
             save=False,
             perf_pad=perf_pad,
             pair=pair,
+            fixed=fixed,
         )
         checked.append(path.name)
         if outcome.ok:
@@ -365,6 +377,111 @@ def scan_folder(
         band_fraction=float(band_fraction),
         failures=failures,
         checked=checked,
+    )
+
+
+def _apply_fixed_reference(
+    source: Path,
+    dest: Path,
+    image,
+    offsets: CropOffsets,
+    fixed: dict,
+    *,
+    geluid_dir: Path | None,
+    save: bool,
+    imprints: list | None,
+    repair: dict | None,
+    frame_number: int,
+) -> FrameResult:
+    """Gebruik het kader en de perforatie van het beeld in beeld, zonder nieuwe meting."""
+
+    width, height = image.size
+    crop = fixed.get("crop") if isinstance(fixed, dict) else None
+    hole = fixed.get("perforation") if isinstance(fixed, dict) else None
+    if not isinstance(crop, dict) or not isinstance(hole, dict):
+        return FrameResult(source.name, False, "Het zichtbare beeld heeft nog geen lijnen en perforatie.")
+    try:
+        perf = _perforation(
+            int(hole["x"]),
+            int(hole["y"]),
+            int(hole["width"]),
+            int(hole["height"]),
+            str(hole["side"]),
+            1.0,
+        )
+        box = CropBox(
+            int(crop["left"]),
+            int(crop["top"]),
+            int(crop["right"]),
+            int(crop["bottom"]),
+        )
+    except (KeyError, TypeError, ValueError):
+        return FrameResult(source.name, False, "Het zichtbare beeld heeft nog geen lijnen en perforatie.")
+    if (
+        box.left < 0
+        or box.top < 0
+        or box.right > width
+        or box.bottom > height
+        or box.width < 8
+        or box.height < 8
+    ):
+        return FrameResult(source.name, False, "Het referentiekader valt buiten dit beeld.")
+    sound_box = None
+    if offsets.has_soundtrack:
+        sound_box, problem = resolve_soundtrack(perf, offsets, box, width, height)
+        if problem:
+            return FrameResult(
+                source.name,
+                False,
+                problem,
+                perforation=perf.to_dict(),
+                crop=box.to_dict(),
+            )
+    if not save:
+        return FrameResult(
+            source.name,
+            True,
+            _done_text(False, False, "off"),
+            perforation=perf.to_dict(),
+            crop=box.to_dict(),
+            soundtrack=None if sound_box is None else sound_box.to_dict(),
+        )
+    cropped = image.crop((box.left, box.top, box.right, box.bottom))
+    if repair:
+        from PIL import Image
+
+        pixels = np.array(cropped.convert("RGB"))
+        pixels = repair_crop(
+            pixels,
+            repair,
+            anchor_x=perf.anchor_x,
+            anchor_y=perf.anchor_y,
+            origin_x=box.left,
+            origin_y=box.top,
+        )
+        cropped = Image.fromarray(pixels, mode="RGB")
+    if imprints:
+        cropped = apply_imprints(cropped, imprints, frame_number)
+    sound = None
+    if sound_box is not None and geluid_dir is not None:
+        sound = image.crop((sound_box.left, sound_box.top, sound_box.right, sound_box.bottom))
+    try:
+        if sound is not None and geluid_dir is not None:
+            save_frame(sound, geluid_dir / source.name)
+        save_frame(cropped, dest)
+    except Exception as error:
+        if geluid_dir is not None:
+            leftover = geluid_dir / source.name
+            if leftover.exists() and not dest.exists():
+                leftover.unlink()
+        return FrameResult(source.name, False, f"Opslaan mislukt: {error}")
+    return FrameResult(
+        source.name,
+        True,
+        _done_text(True, sound is not None, "off"),
+        perforation=perf.to_dict(),
+        crop=box.to_dict(),
+        soundtrack=None if sound_box is None else sound_box.to_dict(),
     )
 
 
@@ -386,6 +503,7 @@ def _process_one(
     repair: dict | None = None,
     frame_number: int = 1,
     pair: dict | None = None,
+    fixed: dict | None = None,
 ) -> FrameResult:
     try:
         image = load_frame(source)
@@ -399,6 +517,19 @@ def _process_one(
             False,
             f"Andere afmeting ({width}×{height}) dan het referentieframe "
             f"({reference_size[0]}×{reference_size[1]}).",
+        )
+    if fixed:
+        return _apply_fixed_reference(
+            source,
+            dest,
+            image,
+            offsets,
+            fixed,
+            geluid_dir=geluid_dir,
+            save=save,
+            imprints=imprints,
+            repair=repair,
+            frame_number=frame_number,
         )
     try:
         rgb = to_rgb8(image)

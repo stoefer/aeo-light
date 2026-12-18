@@ -142,6 +142,10 @@ private:
 	void pauseRunningJob();
 	void continuePaused(const QString &task);
 	void cancelJob();
+	void resetInputs();
+	QJsonObject visibleReference() const;
+	QStringList referenceNames() const;
+	bool applyVisibleReference(QJsonObject &body, bool cropping);
 	void beginJob();
 	void pollOnce();
 	void onJob(const QJsonObject &job);
@@ -238,6 +242,12 @@ private:
 	QPushButton *chooseOutputButton = 0;
 	QPushButton *processButton = 0;
 	QPushButton *stopButton = 0;
+	QPushButton *sectionStopButton = 0;
+	QPushButton *resetInputsButton = 0;
+	QCheckBox *referenceBox = 0;
+	QComboBox *referenceScope = 0;
+	QSpinBox *referenceFrom = 0;
+	QSpinBox *referenceTo = 0;
 	QPushButton *scanButton = 0;
 	QPushButton *rescanButton = 0;
 	QPushButton *folderButton = 0;

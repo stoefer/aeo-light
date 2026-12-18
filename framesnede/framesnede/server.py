@@ -666,6 +666,10 @@ def _pause_job(payload: dict) -> dict:
         request = dict(payload)
         if STATE.job.get("output_dir"):
             request["output_dir"] = STATE.job["output_dir"]
+        original = STATE.request or {}
+        for key in ("fixed_reference", "range_names"):
+            if key not in request and original.get(key) is not None:
+                request[key] = original[key]
         STATE.pause_request = request
         STATE.job["stopping"] = True
         STATE.job["pausing"] = True
@@ -680,6 +684,49 @@ def _remember_job(payload: dict) -> None:
         STATE.held = None
     STATE.request = dict(payload)
     STATE.pause_request = None
+
+
+def _fixed_reference(payload: dict) -> dict | None:
+    raw = payload.get("fixed_reference")
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("Het zichtbare beeld heeft nog geen lijnen en perforatie.")
+    crop = raw.get("crop") or {}
+    hole = raw.get("perforation") or {}
+    try:
+        box = {
+            "left": int(crop["left"]),
+            "top": int(crop["top"]),
+            "right": int(crop["right"]),
+            "bottom": int(crop["bottom"]),
+        }
+        perf = {
+            "x": int(hole["x"]),
+            "y": int(hole["y"]),
+            "width": int(hole["width"]),
+            "height": int(hole["height"]),
+            "side": str(hole.get("side") or ""),
+        }
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("Het zichtbare beeld heeft nog geen lijnen en perforatie.")
+    if perf["side"] not in SIDES or perf["width"] < 4 or perf["height"] < 4:
+        raise ValueError("Het zichtbare beeld heeft nog geen lijnen en perforatie.")
+    if box["right"] - box["left"] < 8 or box["bottom"] - box["top"] < 8:
+        raise ValueError("De uitsnede is te klein.")
+    return {"crop": box, "perforation": perf}
+
+
+def _range_names(payload: dict) -> set[str] | None:
+    raw = payload.get("range_names")
+    if raw is None:
+        return None
+    if not isinstance(raw, list):
+        raise ValueError("Er zijn geen frames in dit bereik.")
+    names = {name for name in raw if isinstance(name, str) and name}
+    if not names:
+        raise ValueError("Er zijn geen frames in dit bereik.")
+    return names
 
 
 def _skip_names(raw) -> set[str]:
@@ -1022,6 +1069,8 @@ def _start_job(payload: dict) -> dict:
         resume_settings["kept_faults"] = payload.get("kept_faults")
     if "imprints" in payload:
         resume_settings["imprints"] = payload.get("imprints")
+    fixed = _fixed_reference(payload)
+    range_names = _range_names(payload)
     STATE.cancel.clear()
     with STATE.lock:
         _remember_job(payload)
@@ -1073,6 +1122,8 @@ def _start_job(payload: dict) -> dict:
                 imprints=clean_imprints(payload.get("imprints")),
                 repair=clean_repair(payload.get("repair")),
                 pair=clean_pair(payload.get("pair")),
+                fixed=fixed,
+                range_names=range_names,
             )
             with STATE.lock:
                 pause_payload = STATE.pause_request
@@ -1187,6 +1238,7 @@ def _start_scan(payload: dict) -> dict:
     perf_pad = pad_values(payload.get("perf_pad"))
     only_names = _scan_only(payload.get("only"), input_dir)
     skip_names = _skip_names(payload.get("skip"))
+    fixed = _fixed_reference(payload)
     STATE.cancel.clear()
     with STATE.lock:
         _remember_job(payload)
@@ -1233,6 +1285,7 @@ def _start_scan(payload: dict) -> dict:
                 only_names=only_names,
                 skip_names=skip_names or None,
                 pair=clean_pair(payload.get("pair")),
+                fixed=fixed,
             )
             prior = [name for name in (payload.get("skip") or []) if isinstance(name, str)]
             checked = list(dict.fromkeys([*prior, *outcome.checked]))

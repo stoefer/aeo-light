@@ -1106,6 +1106,10 @@ void FrameSnedeWindow::buildUi()
 	drawFrameButton = i18n(new QPushButton(this), "Teken frame");
 	paintGold(drawFrameButton);
 	stopButton = i18n(new QPushButton(this), "Stop");
+	paintDanger(stopButton);
+	sectionStopButton = i18n(new QPushButton(this), "Stop");
+	paintDanger(sectionStopButton);
+	resetInputsButton = i18n(new QPushButton(this), "Zet invoer terug");
 	prevButton = i18n(new QPushButton(this), "Vorige");
 	nextButton = i18n(new QPushButton(this), "Volgende");
 	gotoSpin = new QSpinBox(this);
@@ -1172,7 +1176,13 @@ void FrameSnedeWindow::buildUi()
 	rangeToSpin = new QSpinBox(this);
 	sourceRangeFrom = new QSpinBox(this);
 	sourceRangeTo = new QSpinBox(this);
-	for(QSpinBox *spin : {rangeFromSpin, rangeToSpin, sourceRangeFrom, sourceRangeTo})
+	referenceBox = i18n(new QCheckBox(this), "Zichtbaar beeld als referentie");
+	referenceScope = new QComboBox(this);
+	addI18nItem(referenceScope, "Alle frames", QString("all"));
+	addI18nItem(referenceScope, "Dit bereik", QString("range"));
+	referenceFrom = new QSpinBox(this);
+	referenceTo = new QSpinBox(this);
+	for(QSpinBox *spin : {rangeFromSpin, rangeToSpin, sourceRangeFrom, sourceRangeTo, referenceFrom, referenceTo})
 	{
 		spin->setRange(1, 1);
 		spin->setValue(1);
@@ -1181,6 +1191,8 @@ void FrameSnedeWindow::buildUi()
 	paintRangeDisplay(rangeToSpin, tr("Tot: "));
 	paintRangeDisplay(sourceRangeFrom, tr("Van: "));
 	paintRangeDisplay(sourceRangeTo, tr("Tot: "));
+	paintRangeDisplay(referenceFrom, tr("Van: "));
+	paintRangeDisplay(referenceTo, tr("Tot: "));
 	rangeButton = i18n(new QPushButton(this), "Her-scan dit bereik");
 	sourceScanButton = i18n(new QPushButton(this), "Zoek foute frames");
 	sourceRescanButton = i18n(new QPushButton(this), "Her-scan de hele map");
@@ -1345,6 +1357,19 @@ void FrameSnedeWindow::buildUi()
 	bigCounts->addWidget(outputCountDisplay, 1);
 	sourceLayout->addLayout(bigCounts);
 	sourceLayout->addLayout(outputRow);
+	QHBoxLayout *cropTools = new QHBoxLayout();
+	cropTools->addWidget(sectionStopButton, 1);
+	cropTools->addWidget(resetInputsButton, 1);
+	sourceLayout->addLayout(cropTools);
+	sourceLayout->addWidget(referenceBox);
+	QHBoxLayout *referenceRow = new QHBoxLayout();
+	referenceRow->addWidget(referenceScope);
+	referenceRow->addWidget(referenceFrom, 1);
+	referenceRow->addWidget(referenceTo, 1);
+	sourceLayout->addLayout(referenceRow);
+	QLabel *referenceHint = i18n(new QLabel(this), "De lijnen en de perforatie van het beeld in beeld gelden voor de gekozen frames.");
+	referenceHint->setWordWrap(true);
+	sourceLayout->addWidget(referenceHint);
 	sourceLayout->addWidget(processButton);
 	QHBoxLayout *processHold = new QHBoxLayout();
 	processHold->addWidget(processPauseButton, 1);
@@ -1577,6 +1602,11 @@ void FrameSnedeWindow::buildUi()
 	connect(dupPauseButton, &QPushButton::clicked, this, [this]() { pauseRunningJob(); });
 	connect(dupResumeButton, &QPushButton::clicked, this, [this]() { continuePaused(QString("duplicates")); });
 	connect(stopButton, &QPushButton::clicked, this, [this]() { cancelJob(); });
+	connect(sectionStopButton, &QPushButton::clicked, this, [this]() { cancelJob(); });
+	connect(resetInputsButton, &QPushButton::clicked, this, [this]() { resetInputs(); });
+	connect(referenceBox, &QCheckBox::toggled, this, [this](bool) { paintButtons(); });
+	connect(referenceScope, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
+			this, [this](int) { paintButtons(); });
 	connect(scanButton, &QPushButton::clicked, this, [this]() { arm(ConfirmScan); });
 	connect(rescanButton, &QPushButton::clicked, this, [this]() { arm(ConfirmRescan); });
 	connect(folderButton, &QPushButton::clicked, this, [this]() { arm(ConfirmFolder); });
@@ -1852,6 +1882,8 @@ void FrameSnedeWindow::retranslate()
 	paintRangeDisplay(rangeToSpin, tr("Tot: "));
 	paintRangeDisplay(sourceRangeFrom, tr("Van: "));
 	paintRangeDisplay(sourceRangeTo, tr("Tot: "));
+	paintRangeDisplay(referenceFrom, tr("Van: "));
+	paintRangeDisplay(referenceTo, tr("Tot: "));
 	if(lockBox)
 	{
 		const QFontMetrics metrics(lockBox->font());
@@ -2114,6 +2146,21 @@ void FrameSnedeWindow::paintButtons()
 	restoreButton->setEnabled(!jobActive && previous);
 	processButton->setEnabled(canRun && !outputDir.trimmed().isEmpty());
 	stopButton->setEnabled(jobActive);
+	if(sectionStopButton)
+		sectionStopButton->setEnabled(jobActive);
+	if(resetInputsButton)
+		resetInputsButton->setEnabled(!jobActive);
+	if(referenceBox)
+	{
+		const bool ready = !jobActive && !frames.isEmpty();
+		const bool referenceOn = ready && referenceBox->isChecked();
+		const bool referenceRange = referenceOn
+				&& referenceScope->currentData().toString() == QLatin1String("range");
+		referenceBox->setEnabled(ready);
+		referenceScope->setEnabled(referenceOn);
+		referenceFrom->setEnabled(referenceRange);
+		referenceTo->setEnabled(referenceRange);
+	}
 	chooseSourceButton->setEnabled(engineReady && !jobActive);
 	chooseOutputButton->setEnabled(!jobActive);
 	edgeBox->setEnabled(!frames.isEmpty() && !jobActive);
@@ -2534,7 +2581,7 @@ void FrameSnedeWindow::updateTransport()
 		gotoSpin->setValue(frames.isEmpty() ? 1 : index + 1);
 	}
 	const int last = qMax(1, frames.size());
-	for(QSpinBox *spin : {rangeFromSpin, rangeToSpin, sourceRangeFrom, sourceRangeTo})
+	for(QSpinBox *spin : {rangeFromSpin, rangeToSpin, sourceRangeFrom, sourceRangeTo, referenceFrom, referenceTo})
 	{
 		QSignalBlocker block(spin);
 		spin->setRange(1, last);
@@ -2881,6 +2928,21 @@ void FrameSnedeWindow::startScanJob(bool subset, bool fullFolder, const QStringL
 			only.append(onlyNames.at(i));
 		body.insert("only", only);
 	}
+	if(!applyVisibleReference(body, false))
+	{
+		partialRange = false;
+		fullRescan = false;
+		activeTask.clear();
+		jobKind.clear();
+		return;
+	}
+	if(partialRange && referenceBox && referenceBox->isChecked()
+			&& referenceScope->currentData().toString() == QLatin1String("range"))
+	{
+		scanSummary->setText(tr("Deel van de map opnieuw meten, frames %1 tot %2...")
+				.arg(pendingRangeFrom).arg(pendingRangeTo));
+		setStatus(scanSummary->text(), false);
+	}
 	send("POST", "/api/scan", QJsonDocument(body).toJson(QJsonDocument::Compact),
 			[this](const QJsonObject &) {
 		haveScanned = true;
@@ -2919,11 +2981,21 @@ void FrameSnedeWindow::startProcess()
 	body.insert("input_dir", inputDir);
 	const QString project = projectNameEdit->text().trimmed();
 	body.insert("name", project.isEmpty() ? QDir(inputDir).dirName() : project);
+	if(!applyVisibleReference(body, true))
+		return;
 	outputBase = qMax(0, outputImages);
 	activeTask = QString("process");
 	scanMerge = false;
 	jobKind = QString("process");
-	processSummary->setText(tr("Bezig met uitsnijden..."));
+	if(referenceBox && referenceBox->isChecked()
+			&& referenceScope->currentData().toString() == QLatin1String("range"))
+		processSummary->setText(tr("Bezig met uitsnijden met het zichtbare beeld, frames %1 tot %2...")
+				.arg(qMin(referenceFrom->value(), referenceTo->value()))
+				.arg(qMax(referenceFrom->value(), referenceTo->value())));
+	else if(referenceBox && referenceBox->isChecked())
+		processSummary->setText(tr("Bezig met uitsnijden met het zichtbare beeld..."));
+	else
+		processSummary->setText(tr("Bezig met uitsnijden..."));
 	processEta->setText(tr("Resterende tijd: berekenen..."));
 	statusEta->setText(processEta->text());
 	setStatus(processSummary->text(), false);
@@ -3027,6 +3099,203 @@ void FrameSnedeWindow::cancelJob()
 	send("POST", "/api/cancel", QByteArray("{}"),
 			[this](const QJsonObject &) {},
 			[this](const QString &message) { setStatus(message, true); });
+}
+
+void FrameSnedeWindow::resetInputs()
+{
+	if(jobActive)
+		return;
+	applying = true;
+	if(edgeBox)
+		edgeBox->setCurrentIndex(0);
+	if(sideBox)
+		sideBox->setCurrentIndex(0);
+	sensitivity = 50;
+	if(sensitivitySlider)
+		sensitivitySlider->setValue(50);
+	if(sensitivityLabel)
+		sensitivityLabel->setText(QString::number(50));
+	pairSens = 40;
+	if(pairSlider)
+		pairSlider->setValue(40);
+	if(pairLabel)
+		pairLabel->setText(QString::number(40));
+	band = 0.36;
+	if(bandSlider)
+		bandSlider->setValue(36);
+	if(bandLabel)
+		bandLabel->setText(QLatin1String("36%"));
+	padLeft = padTop = padRight = padBottom = 0;
+	for(QSpinBox *spin : {padLeftSpin, padRightSpin, padTopSpin, padBottomSpin})
+	{
+		if(spin)
+			spin->setValue(0);
+	}
+	if(lockBox)
+		lockBox->setChecked(false);
+	cropLocked = false;
+	if(shiftSpin)
+		shiftSpin->setValue(0);
+	if(repairFeatherSpin)
+		repairFeatherSpin->setValue(0);
+	haveRepair = false;
+	repairMode = false;
+	drawFrameMode = false;
+	manualWindow = false;
+	haveOffsets = false;
+	fallback = true;
+	imprints = QJsonArray();
+	imprintRow = -1;
+	if(imprintGuard == false)
+		imprintGuard = true;
+	if(imprintText)
+		imprintText->clear();
+	if(imprintPlace)
+	{
+		const int place = imprintPlace->findData(QString("bottom-center"));
+		imprintPlace->setCurrentIndex(place >= 0 ? place : 0);
+	}
+	if(imprintColorButton)
+	{
+		imprintColorButton->setText(QString("#ffffff"));
+		imprintColorButton->setStyleSheet(QString("QPushButton { background: %1; color: #111111; }").arg(QString("#ffffff")));
+	}
+	if(imprintTransparency)
+		imprintTransparency->setValue(0);
+	if(imprintSize)
+		imprintSize->setValue(36);
+	if(imprintShift)
+		imprintShift->setValue(0);
+	if(imprintStart)
+		imprintStart->setValue(1);
+	if(imprintEnd)
+		imprintEnd->setValue(1000000);
+	imprintGuard = false;
+	refreshImprintList();
+	if(tweenSpanSpin)
+		tweenSpanSpin->setValue(1);
+	if(tweenCountSpin)
+		tweenCountSpin->setValue(1);
+	if(formatNameEdit)
+		formatNameEdit->clear();
+	const int last = qMax(1, frames.size());
+	for(QSpinBox *spin : {rangeFromSpin, sourceRangeFrom, referenceFrom})
+	{
+		if(spin)
+			spin->setValue(1);
+	}
+	for(QSpinBox *spin : {rangeToSpin, sourceRangeTo, referenceTo})
+	{
+		if(spin)
+			spin->setValue(last);
+	}
+	if(referenceBox)
+		referenceBox->setChecked(false);
+	if(referenceScope)
+		referenceScope->setCurrentIndex(0);
+	setBrowseChecked(false);
+	skippedOnly = false;
+	clearPair(false);
+	applying = false;
+	syncView();
+	paintButtons();
+	if(!frames.isEmpty())
+		loadFrame(index);
+	setStatus(tr("Invoer staat weer op de beginwaarden. Bronmap en doelmap blijven staan."), false);
+}
+
+QJsonObject FrameSnedeWindow::visibleReference() const
+{
+	const bool tied = anchorModeHole && (realPerf || haveManual);
+	const QRect hole = realPerf ? perfRect : manualRect;
+	const QString side = realPerf ? perfSide : manualSide;
+	if(!haveOffsets || hole.width() < 4 || hole.height() < 4 || side.isEmpty())
+		return QJsonObject();
+	const int ax = tied ? anchorX : 0;
+	const int ay = tied ? anchorY : 0;
+	QJsonObject crop;
+	crop.insert("left", ax + offLeft);
+	crop.insert("top", ay + offTop);
+	crop.insert("right", ax + offRight);
+	crop.insert("bottom", ay + offBottom);
+	QJsonObject perf;
+	perf.insert("x", hole.x());
+	perf.insert("y", hole.y());
+	perf.insert("width", hole.width());
+	perf.insert("height", hole.height());
+	perf.insert("side", side);
+	QJsonObject fixed;
+	fixed.insert("crop", crop);
+	fixed.insert("perforation", perf);
+	return fixed;
+}
+
+QStringList FrameSnedeWindow::referenceNames() const
+{
+	QStringList names;
+	if(frames.isEmpty() || !referenceFrom || !referenceTo)
+		return names;
+	const int last = frames.size();
+	const int from = qBound(1, qMin(referenceFrom->value(), referenceTo->value()), last);
+	const int to = qBound(1, qMax(referenceFrom->value(), referenceTo->value()), last);
+	for(int i = from - 1; i < to; ++i)
+		names.append(frames.at(i));
+	return names;
+}
+
+bool FrameSnedeWindow::applyVisibleReference(QJsonObject &body, bool cropping)
+{
+	if(!referenceBox || !referenceBox->isChecked())
+		return true;
+	const QJsonObject fixed = visibleReference();
+	if(fixed.isEmpty())
+	{
+		setStatus(tr("Het zichtbare beeld heeft nog geen lijnen en perforatie."), true);
+		return false;
+	}
+	body.insert("fixed_reference", fixed);
+	if(!referenceScope || referenceScope->currentData().toString() != QLatin1String("range"))
+		return true;
+	const QStringList names = referenceNames();
+	if(names.isEmpty())
+	{
+		setStatus(tr("Er zijn geen frames in dit bereik."), true);
+		return false;
+	}
+	QSet<QString> allowed;
+	QJsonArray list;
+	for(int i = 0; i < names.size(); ++i)
+	{
+		allowed.insert(names.at(i));
+		list.append(names.at(i));
+	}
+	if(body.contains("only"))
+	{
+		QJsonArray kept;
+		const QJsonArray current = body.value("only").toArray();
+		for(int i = 0; i < current.size(); ++i)
+		{
+			if(allowed.contains(current.at(i).toString()))
+				kept.append(current.at(i));
+		}
+		if(kept.isEmpty())
+		{
+			setStatus(tr("Er zijn geen frames in dit bereik."), true);
+			return false;
+		}
+		body.insert("only", kept);
+		return true;
+	}
+	if(cropping)
+	{
+		body.insert("range_names", list);
+		return true;
+	}
+	body.insert("only", list);
+	partialRange = true;
+	pendingRangeFrom = qBound(1, qMin(referenceFrom->value(), referenceTo->value()), frames.size());
+	pendingRangeTo = qBound(1, qMax(referenceFrom->value(), referenceTo->value()), frames.size());
+	return true;
 }
 
 void FrameSnedeWindow::beginJob()
