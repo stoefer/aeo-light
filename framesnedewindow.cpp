@@ -177,13 +177,18 @@ void keepTabTextWhole(QTabWidget *tabs)
 void paintCount(QLabel *label, bool large, const QString &fill, const QString &ink, const QString &border)
 {
 	label->setAlignment(Qt::AlignCenter);
-	label->setWordWrap(true);
+	label->setWordWrap(large);
 	label->setStyleSheet(QString(
 			"QLabel { background: %1; color: %2; border: 1px solid %3; padding: %4px %5px; font-size: %6px; }")
 			.arg(fill, ink, border)
-			.arg(large ? 10 : 4)
-			.arg(large ? 8 : 6)
+			.arg(large ? 10 : 2)
+			.arg(large ? 8 : 8)
 			.arg(large ? 15 : 11));
+	if(!large)
+	{
+		label->setFixedHeight(28);
+		label->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+	}
 }
 
 void paintRangeDisplay(QSpinBox *spin, const QString &caption)
@@ -1339,10 +1344,6 @@ void FrameSnedeWindow::buildUi()
 	bigCounts->addWidget(inputCountDisplay, 1);
 	bigCounts->addWidget(outputCountDisplay, 1);
 	sourceLayout->addLayout(bigCounts);
-	QHBoxLayout *smallCounts = new QHBoxLayout();
-	smallCounts->addWidget(faultCountDisplay, 1);
-	smallCounts->addWidget(dupCountDisplay, 1);
-	sourceLayout->addLayout(smallCounts);
 	sourceLayout->addLayout(outputRow);
 	sourceLayout->addWidget(processButton);
 	QHBoxLayout *processHold = new QHBoxLayout();
@@ -1354,11 +1355,33 @@ void FrameSnedeWindow::buildUi()
 	QLabel *faultSearchTitle = i18n(new QLabel(this), "Zoek foute frames");
 	faultSearchTitle->setStyleSheet("QLabel { color: #f2d48a; font-size: 15px; font-weight: 600; }");
 	sourceLayout->addWidget(faultSearchTitle);
-	sourceLayout->addWidget(sourceScanButton);
+	QHBoxLayout *faultSearchRow = new QHBoxLayout();
+	faultSearchRow->addWidget(faultCountDisplay);
+	faultSearchRow->addWidget(sourceScanButton, 1);
+	sourceLayout->addLayout(faultSearchRow);
 	QHBoxLayout *scanHold = new QHBoxLayout();
 	scanHold->addWidget(sourceScanPauseButton, 1);
 	scanHold->addWidget(sourceScanResumeButton, 1);
 	sourceLayout->addLayout(scanHold);
+	QLabel *dupHint = i18n(new QLabel(this), "Zoek identieke frames vergelijkt opeenvolgende opnames. De afwijkende opname gaat naar de map dubbel in de bronmap. De andere blijft staan.");
+	dupHint->setWordWrap(true);
+	sourceLayout->addWidget(dupHint);
+	QHBoxLayout *shiftRow = new QHBoxLayout();
+	shiftRow->addWidget(i18n(new QLabel(this), "Verschuiving in pixels"));
+	shiftRow->addWidget(shiftSpin, 1);
+	sourceLayout->addLayout(shiftRow);
+	QHBoxLayout *dupSearchRow = new QHBoxLayout();
+	dupSearchRow->addWidget(dupCountDisplay);
+	dupSearchRow->addWidget(findDupButton, 1);
+	sourceLayout->addLayout(dupSearchRow);
+	QHBoxLayout *dupHold = new QHBoxLayout();
+	dupHold->addWidget(dupPauseButton, 1);
+	dupHold->addWidget(dupResumeButton, 1);
+	sourceLayout->addLayout(dupHold);
+	sourceLayout->addWidget(dupEta);
+	sourceLayout->addWidget(dupSummary);
+	sourceLayout->addWidget(dupList);
+	sourceLayout->addWidget(extractDupButton);
 	QLabel *rescanHint = i18n(new QLabel(this), "Her-scan meet de map opnieuw. De hele map, of alleen de frames van tot en met.");
 	rescanHint->setWordWrap(true);
 	sourceLayout->addWidget(rescanHint);
@@ -1376,22 +1399,6 @@ void FrameSnedeWindow::buildUi()
 	rangeHold->addWidget(sourceRangePauseButton, 1);
 	rangeHold->addWidget(sourceRangeResumeButton, 1);
 	sourceLayout->addLayout(rangeHold);
-	QLabel *dupHint = i18n(new QLabel(this), "Zoek identieke frames vergelijkt opeenvolgende opnames. De afwijkende opname gaat naar de map dubbel in de bronmap. De andere blijft staan.");
-	dupHint->setWordWrap(true);
-	sourceLayout->addWidget(dupHint);
-	QHBoxLayout *shiftRow = new QHBoxLayout();
-	shiftRow->addWidget(i18n(new QLabel(this), "Verschuiving in pixels"));
-	shiftRow->addWidget(shiftSpin, 1);
-	sourceLayout->addLayout(shiftRow);
-	sourceLayout->addWidget(findDupButton);
-	QHBoxLayout *dupHold = new QHBoxLayout();
-	dupHold->addWidget(dupPauseButton, 1);
-	dupHold->addWidget(dupResumeButton, 1);
-	sourceLayout->addLayout(dupHold);
-	sourceLayout->addWidget(dupEta);
-	sourceLayout->addWidget(dupSummary);
-	sourceLayout->addWidget(dupList);
-	sourceLayout->addWidget(extractDupButton);
 	sourceLayout->addStretch(1);
 
 	QWidget *perfTab = new QWidget(this);
@@ -3400,6 +3407,8 @@ void FrameSnedeWindow::paintCounts()
 	dupCountDisplay->setText(duplicateNames.size() == 1
 			? tr("Dubbele frames: 1")
 			: tr("Dubbele frames: %1").arg(duplicateNames.size()));
+	faultCountDisplay->updateGeometry();
+	dupCountDisplay->updateGeometry();
 }
 
 void FrameSnedeWindow::refreshOutputCount()
