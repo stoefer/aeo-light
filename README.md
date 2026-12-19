@@ -1,8 +1,58 @@
-# AEO-Light 3.1.82 (fork release)
+# AEO-Light 3.1.96 (fork release)
 
-**AEO-Light** en **FrameSnede** zijn tabbladen bovenaan het venster. Het menu **FrameSnede** schakelt naar dat tabblad. De map `framesnede` zit in het zip-bestand, naast `AEO-Light.exe`. Python 3.10 of nieuwer blijft nodig.
+Het venster heet **Film Transfer** (Nederlands: **Filmoverdracht**). **AEO-Light** en **Frame crop** zijn de tabbladen bovenaan. Het menu **Frame crop** schakelt naar dat tabblad. De map `framesnede` zit in het zip-bestand, naast `AEO-Light.exe`. Python 3.10 of nieuwer blijft nodig.
 
-## Nieuw in 3.1.82
+## Nieuw in 3.1.96
+- Onder het voorbeeldvenster staat een schuif om door de frames te gaan.
+- **Teken herstelvak** is oranje. Eerst sleep je de grootte in een hoek van het kader, daarna de uitsnede die die hoek vult. Dat kan in de vier hoeken tegelijk.
+
+## Eerder in 3.1.95
+- **Stop** staat in Bronmap, naast **Zet invoer terug**. Die reset zet de invoer weer op de beginwaarden. Bronmap en doelmap blijven staan.
+- **Zichtbaar beeld als referentie** gebruikt de lijnen en de perforatie van het beeld in beeld. Kies **Alle frames** of **Dit bereik**.
+
+## Eerder in 3.1.94
+- **Foute frames** staat links naast **Zoek foute frames**. **Dubbele frames** staat links naast **Zoek identieke frames**. Beide tellers zijn kleiner.
+- De her-scan staat onderaan, onder de resterende tijd van het zoeken naar identieke frames.
+
+## Eerder in 3.1.93
+- **Uitsnijden**, **Zoek foute frames**, **Her-scan de hele map**, **Her-scan dit bereik** en **Zoek identieke frames** hebben **Pauze** en **Ga verder**.
+- Op Bronmap staat **Zoek foute frames** boven de her-scan. Die knop zoekt de foute frames in de hele map.
+- **Her-scan dit bereik** is oranje.
+
+## Eerder in 3.1.91
+- De app heet **Film Transfer**, in het Nederlands **Filmoverdracht**.
+- Kies **English** of **Nederlands** rechts bovenaan, naast de tabbladen, of bij Voorkeuren. De keuze blijft bewaard.
+
+## Eerder in 3.1.90
+- Een bewaard AEO-Light-project en een Frame crop-project blijven aan elkaar gekoppeld. Open je het ene, dan opent het andere mee.
+
+## Eerder in 3.1.89
+- **Tweede referentie** gebruikt de andere perforatie als het gekozen gat ontbreekt of te zwak is. Het kader blijft op dezelfde plek.
+- De schakelaar staat bij de perforatie, met **Wisselgevoeligheid**. 0 wisselt alleen als een gat ontbreekt. Hoger wisselt ook bij een zwakke meting.
+- De lijnen en beide perforatievierkanten moeten aan elkaar vastzitten. Zet je de referentie aan, dan gaat **Fixeer afmetingen** mee aan. Zet je die vastzetting uit, dan gaat de tweede referentie uit.
+
+## Eerder in 3.1.88
+- Het tabblad, het menu en de venstertitel heten **Frame crop**.
+
+## Eerder in 3.1.87
+- **Zachte rand** bij het herstelvak laat de overgang vervagen. 0 houdt een harde lijn. Dezelfde waarde gaat mee bij het uitsnijden.
+
+## Eerder in 3.1.86
+- **Uitsnijden**, **Her-scan** en **Zoek identieke frames** werken zodra de bronmap open is en de lijnen vaststaan, ook als Automatisch op dit frame geen gat meet.
+- Bewaar project gebruikt diezelfde lijnen.
+
+## Eerder in 3.1.85
+- Het groene vlak dekt de perforatie tot de rand, niet alleen de heldere kern.
+- Sleep een zijde van dat vlak, of gebruik **Groene rand links/rechts/boven/onder**, om de rand bij te stellen. Het kader volgt die hoek.
+
+## Eerder in 3.1.84
+- **Teken frame** zet het kader met een rechthoek op het beeld.
+- Het groene perforatievenster kun je verschuiven en van rand veranderen. Het kader blijft aan die hoek hangen, ook op de volgende frames.
+
+## Eerder in 3.1.83
+- **Rand** in FrameSnede: **Doorzichtige rand** zoekt een gat dat helderder is dan de gekleurde film. **Donkere rand** blijft het lichte gat in het zwart. De uitsnede hangt aan dezelfde hoek.
+
+## Eerder in 3.1.82
 - Bovenaan staan de tabbladen **AEO-Light** en **FrameSnede**. FrameSnede opent in hetzelfde venster.
 
 ## Eerder in 3.1.81
@@ -491,14 +541,14 @@ Deze 3.1.73 patchrelease bewaart de Image Proc-instellingen in het projectbestan
 4. Als SmartScreen waarschuwt: klik **Meer informatie** → **Toch uitvoeren**.
 
 ## Ultra-korte package checklist (5 punten)
-- [ ] Release-tag = `v3.1.82`.
+- [ ] Release-tag = `v3.1.96`.
 - [ ] Asset `AEO-Light-Windows-x64.zip` staat op de release.
 - [ ] ZIP uitgepakt naar een lokale map.
-- [ ] `AEO-Light.exe` start en toont versie **3.1.82**.
+- [ ] `AEO-Light.exe` start en toont versie **3.1.96**.
 - [ ] Korte **Test Run** slaagt en maakt output aan.
 
-## Package checklist (v3.1.82, Windows x64)
-- [ ] Release-tag is `v3.1.82`.
+## Package checklist (v3.1.96, Windows x64)
+- [ ] Release-tag is `v3.1.96`.
 - [ ] Asset `AEO-Light-Windows-x64.zip` is aanwezig op de releasepagina.
 - [ ] ZIP uitgepakt naar een lokale map (niet rechtstreeks uit de ZIP starten).
 - [ ] In de uitgepakte map staan minimaal:
@@ -506,8 +556,8 @@ Deze 3.1.73 patchrelease bewaart de Image Proc-instellingen in het projectbestan
   - `LICENSE.txt`
   - `ffmpeg.exe`
   - `framesnede\starten.bat`
-- [ ] App start zonder crash en toont in de titel/over dialoog versie **3.1.82**.
-- [ ] Menu **FrameSnede** opent een venster. Een aangeklikte tab blijft volledig leesbaar.
+- [ ] App start zonder crash en toont in de titel/over dialoog versie **3.1.96**.
+- [ ] Menu **Frame crop** opent het tabblad. Een aangeklikte tab blijft volledig leesbaar.
 - [ ] **Alleen door foute frames** laat Vorige en Volgende alleen langs die lijst lopen.
 - [ ] **Save Project** bewaart het FrameSnede-project mee. **Open Project** opent het weer.
 - [ ] Snelle rooktest:
@@ -516,7 +566,7 @@ Deze 3.1.73 patchrelease bewaart de Image Proc-instellingen in het projectbestan
   - outputbestand wordt aangemaakt
 - [ ] (Optioneel) checksumcontrole van download:
   - `certutil -hashfile AEO-Light-Windows-x64.zip SHA256`
-  - verwacht: waarde op de `v3.1.82` releasepagina
+  - verwacht: waarde op de `v3.1.96` releasepagina
 
 ## Snelle start (aanbevolen)
 - Container: **MP4**

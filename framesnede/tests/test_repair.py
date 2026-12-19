@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from framesnede.repair import clean_repair, fill_from_neighbor, repair_crop
+from framesnede.repair import clean_repair, fill_from_neighbor, fill_from_source, repair_crop
 
 
 def test_a_left_strip_is_mirrored_from_the_picture_on_its_right():
@@ -50,4 +50,83 @@ def test_a_repair_needs_a_real_rectangle():
         "right": 4,
         "top": 2,
         "bottom": 9,
+        "feather": 0,
     }
+    assert clean_repair(
+        {"left": 0, "right": 8, "top": 0, "bottom": 8, "feather": 12}
+    )["feather"] == 12
+    assert clean_repair(
+        {"left": 0, "right": 8, "top": 0, "bottom": 8, "feather": -4}
+    )["feather"] == 0
+
+
+def test_a_soft_edge_fades_into_the_picture_and_keeps_the_inside():
+    image = np.zeros((40, 40, 3), dtype=np.uint8)
+    image[:, 12:] = (0, 0, 180)
+    image[:, :12] = (255, 255, 255)
+    filled = fill_from_neighbor(image, (0, 8, 12, 32), (30, 20), feather=4)
+    assert filled[20, 6].tolist() == [0, 0, 180]
+    edge = filled[20, 11].astype(int)
+    assert edge[0] > 200
+    assert edge[2] < 255
+    assert filled[20, 20].tolist() == [0, 0, 180]
+
+
+def test_a_corner_is_filled_from_the_chosen_crop():
+    image = np.zeros((20, 20, 3), dtype=np.uint8)
+    image[8:12, 8:12] = (9, 40, 70)
+    image[0:4, 0:4] = (255, 255, 255)
+    filled = fill_from_source(image, (0, 0, 4, 4), (8, 8, 12, 12))
+    assert filled[1, 1].tolist() == [9, 40, 70]
+    assert filled[10, 10].tolist() == [9, 40, 70]
+
+
+def test_four_corner_patches_are_kept_and_a_fifth_is_dropped():
+    patches = []
+    for index in range(5):
+        patches.append(
+            {
+                "left": index,
+                "right": index + 6,
+                "top": 0,
+                "bottom": 6,
+                "source_left": 10,
+                "source_right": 16,
+                "source_top": 10,
+                "source_bottom": 16,
+            }
+        )
+    cleaned = clean_repair({"feather": 3, "patches": patches})
+    assert cleaned is not None
+    assert cleaned["feather"] == 3
+    assert len(cleaned["patches"]) == 4
+    assert cleaned["patches"][0]["source_left"] == 10
+
+
+def test_repair_crop_fills_a_corner_from_its_source():
+    image = np.zeros((12, 12, 3), dtype=np.uint8)
+    image[6:10, 6:10] = (4, 5, 6)
+    filled = repair_crop(
+        image,
+        {
+            "feather": 0,
+            "patches": [
+                {
+                    "left": -2,
+                    "right": 2,
+                    "top": -2,
+                    "bottom": 2,
+                    "source_left": 4,
+                    "source_right": 8,
+                    "source_top": 4,
+                    "source_bottom": 8,
+                }
+            ],
+        },
+        anchor_x=2,
+        anchor_y=2,
+        origin_x=0,
+        origin_y=0,
+    )
+    assert filled[0, 0].tolist() == [4, 5, 6]
+    assert filled[8, 8].tolist() == [4, 5, 6]

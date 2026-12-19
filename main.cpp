@@ -20,6 +20,7 @@
 // Funding for AEO-Light development was provided through a grant from the
 // National Endowment for the Humanities
 //-----------------------------------------------------------------------------
+#include "applanguage.h"
 #include "mainwindow.h"
 
 #include <QApplication>
@@ -33,6 +34,7 @@ int main(int argc, char *argv[])
 	a.setOrganizationDomain("imi.cas.sc.edu");
 	a.setApplicationName("AEO-Light");
 	a.setApplicationVersion(APP_VERSION_STR);
+	AppLanguage::install(&a);
 
 	MainWindow w;
 

@@ -38,6 +38,9 @@
 #include <QProgressDialog>
 #include <QSettings>
 #include <vector>
+
+class QAction;
+class QComboBox;
 #include <queue>
 #include "frame_view_gl.h"
 #include "readframedpx.h"
@@ -170,6 +173,7 @@ public:
 	explicit MainWindow(QWidget *parent = 0);
 	~MainWindow();
 	void closeEvent(QCloseEvent *event) Q_DECL_OVERRIDE;
+	void changeEvent(QEvent *event) Q_DECL_OVERRIDE;
 	void moveEvent(QMoveEvent *event) Q_DECL_OVERRIDE;
 	void resizeEvent(QResizeEvent *event) Q_DECL_OVERRIDE;
 	void Render_Frame();
@@ -456,7 +460,9 @@ private:
 	bool paramCopyLock;
 	bool requestCancel;
 	QString prevProjectDir;
+	QString currentProjectFile;
 	QString pendingFrameSnedeProject;
+	bool suppressFrameSnedeLink = false;
 	QString prevExportDir;
 	MetaData *currentMeta;
 	FrameTexture *currentFrameTexture;
@@ -707,7 +713,16 @@ private:
 	void InstallAppTabs();
 	FrameSnedeWindow *EnsureFrameSnede();
 	void OpenLinkedFrameSnede();
+	void installLanguageChoice();
+	void retranslateChrome();
+	void OpenLinkedAeoProject(const QString &path);
+	void WriteFrameSnedeLink(const QString &name);
+	void BindFrameSnedeLink();
 	QTabWidget *appTabs = 0;
+	QComboBox *languageBox = 0;
+	QAction *frameSaveAction = 0;
+	QAction *frameOpenAction = 0;
+	QAction *frameCloseAction = 0;
 	QWidget *framesnedePage = 0;
 
 };

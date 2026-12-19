@@ -1,0 +1,93 @@
+"""Een gat in een doorzichtige, gekleurde filmrand."""
+
+import numpy as np
+
+from framesnede.clear_edge import clear_threshold, find_clear_perforations
+from framesnede.detect import find_perforations
+
+
+def _frame(base, hole, width=800, height=600):
+    image = np.zeros((height, width, 3), dtype=np.uint8)
+    image[:, :] = (70, 88, 76)
+    image[:, :180] = base
+    image[40:104, 36:126] = hole
+    image[400:464, 36:126] = hole
+    image[:, -28:] = (8, 12, 10)
+    return image
+
+
+def test_clear_threshold_drops_as_sensitivity_rises():
+    assert clear_threshold(50) == 46
+    assert clear_threshold(80) < clear_threshold(50)
+    assert clear_threshold(20) > clear_threshold(50)
+
+
+def test_green_film_base_finds_both_holes_and_anchors_the_inner_corner():
+    image = _frame(base=(101, 156, 128), hole=(102, 181, 177))
+    holes = find_clear_perforations(image, side="left")
+    assert len(holes) == 2
+    assert {hole.side for hole in holes} == {"left"}
+    for hole in holes:
+        assert 30 <= hole.x <= 45
+        assert 80 <= hole.w <= 100
+        assert 55 <= hole.h <= 75
+        assert hole.anchor_x == hole.x + hole.w
+        assert hole.anchor == "inner-top"
+    # Het gat dichter bij het midden is het anker.
+    assert holes[0].y > holes[1].y
+
+
+def test_auto_prefers_the_clear_edge_over_the_soundtrack():
+    image = _frame(base=(101, 156, 128), hole=(102, 181, 177))
+    holes = find_perforations(image, edge="clear")
+    assert holes
+    assert holes[0].side == "left"
+    assert find_perforations(image, side="left") == []
+
+
+def test_orange_film_base_uses_the_same_rule():
+    image = _frame(base=(176, 108, 58), hole=(214, 198, 186))
+    holes = find_clear_perforations(image, side="left")
+    assert len(holes) == 2
+    assert holes[0].anchor == "inner-top"
+
+
+def test_rim_stays_on_the_hole_when_cream_separates_it_from_the_picture():
+    """Het groene vlak dekt de perforatie, niet de filmrand tot aan het beeld."""
+
+    height, width = 640, 900
+    image = np.zeros((height, width, 3), dtype=np.uint8)
+    image[:, :200] = (214, 206, 176)
+    image[:, 200:] = (48, 18, 32)
+    x, y, w, h = 40, 420, 110, 80
+    radius = 16
+    yy, xx = np.ogrid[:h, :w]
+    mask = np.zeros((h, w), dtype=bool)
+    mask[radius : h - radius, :] = True
+    mask[:, radius : w - radius] = True
+    for cy, cx in (
+        (radius, radius),
+        (radius, w - radius - 1),
+        (h - radius - 1, radius),
+        (h - radius - 1, w - radius - 1),
+    ):
+        mask[(yy - cy) ** 2 + (xx - cx) ** 2 <= radius ** 2] = True
+    patch = image[y : y + h, x : x + w]
+    patch[mask] = (248, 248, 246)
+    holes = find_clear_perforations(image, side="left")
+    assert len(holes) == 1
+    hole = holes[0]
+    assert abs(hole.x - x) <= 3
+    assert abs(hole.y - y) <= 3
+    assert abs((hole.x + hole.w) - (x + w)) <= 4
+    assert abs((hole.y + hole.h) - (y + h)) <= 4
+    assert hole.x + hole.w < 200
+
+
+def test_right_edge_anchors_the_inner_side():
+    image = np.ascontiguousarray(_frame(base=(101, 156, 128), hole=(102, 181, 177))[:, ::-1])
+    holes = find_clear_perforations(image, side="right")
+    assert len(holes) == 2
+    assert holes[0].side == "right"
+    assert holes[0].anchor_x == holes[0].x
+    assert holes[0].anchor == "inner-top"

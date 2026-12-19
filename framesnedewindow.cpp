@@ -30,6 +30,7 @@
 #include <QColor>
 #include <QColorDialog>
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QEvent>
@@ -119,6 +120,11 @@ void paintGold(QPushButton *button)
 	paintButton(button, "#f0c14a", "#2a2208", "#c99a28", "#6a6248");
 }
 
+void paintOrange(QPushButton *button)
+{
+	paintButton(button, "#e07a2f", "#2a1406", "#c4651c", "#6a5344");
+}
+
 void paintOpen(QPushButton *button)
 {
 	paintButton(button, "#6fce8c", "#14281c", "#52b374", "#4a6a58");
@@ -171,13 +177,18 @@ void keepTabTextWhole(QTabWidget *tabs)
 void paintCount(QLabel *label, bool large, const QString &fill, const QString &ink, const QString &border)
 {
 	label->setAlignment(Qt::AlignCenter);
-	label->setWordWrap(true);
+	label->setWordWrap(large);
 	label->setStyleSheet(QString(
 			"QLabel { background: %1; color: %2; border: 1px solid %3; padding: %4px %5px; font-size: %6px; }")
 			.arg(fill, ink, border)
-			.arg(large ? 10 : 4)
-			.arg(large ? 8 : 6)
+			.arg(large ? 10 : 2)
+			.arg(large ? 8 : 8)
 			.arg(large ? 15 : 11));
+	if(!large)
+	{
+		label->setFixedHeight(28);
+		label->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+	}
 }
 
 void paintRangeDisplay(QSpinBox *spin, const QString &caption)
@@ -253,7 +264,12 @@ public:
 		DragBottom,
 		DragMove,
 		DragMoveX,
-		DragMoveY
+		DragMoveY,
+		DragPerfMove,
+		DragPerfLeft,
+		DragPerfRight,
+		DragPerfTop,
+		DragPerfBottom
 	};
 
 	struct Stamp {
@@ -269,6 +285,8 @@ public:
 
 	std::function<void(int, int, int, int)> onOffsets;
 	std::function<void(int, int, int, int)> onRepair;
+	std::function<void(int, int, int, int)> onFrame;
+	std::function<void(int, int, int, int)> onHole;
 
 	explicit FrameSnedeView(QWidget *parent = 0)
 		: QWidget(parent)
@@ -302,6 +320,13 @@ public:
 		update();
 	}
 
+	void setPartner(bool present, const QRect &rect)
+	{
+		showPartner = present;
+		partner = rect;
+		update();
+	}
+
 	void setCrop(bool present, int ax, int ay, int cropLeft, int cropRight,
 			int cropTop, int cropBottom, bool resize, bool move)
 	{
@@ -332,13 +357,61 @@ public:
 		update();
 	}
 
+	void setDrawFrame(bool on)
+	{
+		drawFrame = on;
+		if(!on)
+			draggingFrame = false;
+		setCursor(on ? Qt::CrossCursor : Qt::ArrowCursor);
+		update();
+	}
+
+	void setHoleDraggable(bool on)
+	{
+		holeDraggable = on;
+	}
+
+	struct RepairPatch
+	{
+		QRect dest;
+		QRect source;
+		bool neighbor = false;
+	};
+
 	void setRepair(bool present, int x0, int y0, int x1, int y1)
 	{
-		haveRepair = present;
-		repairX0 = qMin(x0, x1);
-		repairY0 = qMin(y0, y1);
-		repairX1 = qMax(x0, x1);
-		repairY1 = qMax(y0, y1);
+		repairs.clear();
+		if(present)
+		{
+			RepairPatch patch;
+			patch.dest = QRect(QPoint(qMin(x0, x1), qMin(y0, y1)), QPoint(qMax(x0, x1) - 1, qMax(y0, y1) - 1));
+			patch.neighbor = true;
+			repairs.append(patch);
+		}
+		haveRepair = !repairs.isEmpty();
+		update();
+	}
+
+	void setRepairs(const QList<RepairPatch> &next)
+	{
+		repairs = next;
+		haveRepair = !repairs.isEmpty();
+		update();
+	}
+
+	void setPendingRepair(bool present, int x0, int y0, int x1, int y1)
+	{
+		havePending = present;
+		pendingX0 = qMin(x0, x1);
+		pendingY0 = qMin(y0, y1);
+		pendingX1 = qMax(x0, x1);
+		pendingY1 = qMax(y0, y1);
+		update();
+	}
+
+	void setRepairFeather(int pixels)
+	{
+		repairFeather = qMax(0, pixels);
 		update();
 	}
 
@@ -354,9 +427,16 @@ protected:
 			painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
 			painter.drawImage(dest, shown);
 		}
+		if(showPartner && !partner.isNull())
+		{
+			painter.setPen(QPen(QColor("#8dcea0"), 2.0, Qt::DashLine));
+			painter.setBrush(QColor(141, 206, 160, 28));
+			painter.drawRect(fullToWidget(
+					partner.x(), partner.y(), partner.x() + partner.width(), partner.y() + partner.height()));
+		}
 		if(showHole && !hole.isNull())
 		{
-			painter.setPen(QPen(QColor("#6fce8c"), 2));
+			painter.setPen(QPen(QColor("#6fce8c"), 2.5));
 			painter.setBrush(QColor(111, 206, 140, 48));
 			painter.drawRect(fullToWidget(hole.x(), hole.y(), hole.x() + hole.width(), hole.y() + hole.height()));
 		}
@@ -369,15 +449,39 @@ protected:
 			painter.drawRect(crop);
 			paintStamps(painter, crop);
 		}
-		if(haveRepair || draggingRepair)
+		if(draggingFrame)
 		{
-			const int x0 = draggingRepair ? qMin(dragX0, dragX1) : repairX0;
-			const int y0 = draggingRepair ? qMin(dragY0, dragY1) : repairY0;
-			const int x1 = draggingRepair ? qMax(dragX0, dragX1) + 1 : repairX1;
-			const int y1 = draggingRepair ? qMax(dragY0, dragY1) + 1 : repairY1;
+			painter.setPen(QPen(QColor("#f0c14a"), 2, Qt::DashLine));
+			painter.setBrush(QColor(240, 193, 74, 36));
+			painter.drawRect(fullToWidget(
+					qMin(dragX0, dragX1), qMin(dragY0, dragY1),
+					qMax(dragX0, dragX1) + 1, qMax(dragY0, dragY1) + 1));
+		}
+		for(int i = 0; i < repairs.size(); ++i)
+		{
+			const RepairPatch &patch = repairs.at(i);
 			painter.setPen(QPen(QColor("#7fd4ff"), 2));
 			painter.setBrush(Qt::NoBrush);
-			painter.drawRect(fullToWidget(x0, y0, x1, y1));
+			painter.drawRect(fullToWidget(patch.dest.left(), patch.dest.top(), patch.dest.right() + 1, patch.dest.bottom() + 1));
+			if(!patch.neighbor && patch.source.width() > 1 && patch.source.height() > 1)
+			{
+				painter.setPen(QPen(QColor("#e07a2f"), 2, Qt::DashLine));
+				painter.drawRect(fullToWidget(patch.source.left(), patch.source.top(), patch.source.right() + 1, patch.source.bottom() + 1));
+			}
+		}
+		if(havePending)
+		{
+			painter.setPen(QPen(QColor("#7fd4ff"), 2, Qt::DashLine));
+			painter.setBrush(Qt::NoBrush);
+			painter.drawRect(fullToWidget(pendingX0, pendingY0, pendingX1, pendingY1));
+		}
+		if(draggingRepair)
+		{
+			painter.setPen(QPen(QColor("#7fd4ff"), 2));
+			painter.setBrush(Qt::NoBrush);
+			painter.drawRect(fullToWidget(
+					qMin(dragX0, dragX1), qMin(dragY0, dragY1),
+					qMax(dragX0, dragX1) + 1, qMax(dragY0, dragY1) + 1));
 		}
 	}
 
@@ -385,12 +489,36 @@ protected:
 	{
 		if(event->button() != Qt::LeftButton)
 			return;
+		if(drawFrame)
+		{
+			const QPointF full = widgetToFull(event->pos());
+			draggingFrame = true;
+			dragX0 = dragX1 = qRound(full.x());
+			dragY0 = dragY1 = qRound(full.y());
+			update();
+			return;
+		}
 		if(repairMode)
 		{
 			const QPointF full = widgetToFull(event->pos());
 			draggingRepair = true;
 			dragX0 = dragX1 = qRound(full.x());
 			dragY0 = dragY1 = qRound(full.y());
+			return;
+		}
+		const DragKind holeHit = hitHole(event->pos());
+		if(holeHit != DragNone)
+		{
+			drag = holeHit;
+			origin = widgetToFull(event->pos());
+			baseHole = hole;
+			return;
+		}
+		if(hitPartner(event->pos()))
+		{
+			drag = DragPerfMove;
+			origin = widgetToFull(event->pos());
+			baseHole = hole;
 			return;
 		}
 		drag = hit(event->pos());
@@ -407,12 +535,18 @@ protected:
 
 	void mouseMoveEvent(QMouseEvent *event)
 	{
-		if(draggingRepair)
+		if(draggingFrame || draggingRepair)
 		{
 			const QPointF full = widgetToFull(event->pos());
 			dragX1 = qRound(full.x());
 			dragY1 = qRound(full.y());
 			update();
+			return;
+		}
+		if(drag == DragPerfMove || drag == DragPerfLeft || drag == DragPerfRight
+				|| drag == DragPerfTop || drag == DragPerfBottom)
+		{
+			moveHole(widgetToFull(event->pos()));
 			return;
 		}
 		if(drag == DragNone)
@@ -459,15 +593,23 @@ protected:
 
 	void mouseReleaseEvent(QMouseEvent *event)
 	{
-		if(draggingRepair)
+		if(draggingFrame || draggingRepair)
 		{
+			const bool frame = draggingFrame;
+			draggingFrame = false;
 			draggingRepair = false;
 			const int x0 = qMin(dragX0, dragX1);
 			const int y0 = qMin(dragY0, dragY1);
 			const int x1 = qMax(dragX0, dragX1) + 1;
 			const int y1 = qMax(dragY0, dragY1) + 1;
-			if(x1 - x0 >= 4 && y1 - y0 >= 4 && onRepair)
-				onRepair(x0, y0, x1, y1);
+			const int minSpan = frame ? 8 : 4;
+			if(x1 - x0 >= minSpan && y1 - y0 >= minSpan)
+			{
+				if(frame && onFrame)
+					onFrame(x0, y0, x1, y1);
+				else if(!frame && onRepair)
+					onRepair(x0, y0, x1, y1);
+			}
 			update();
 			return;
 		}
@@ -512,6 +654,103 @@ private:
 		return QRectF(
 				QPointF(dest.left() + x0 * sx, dest.top() + y0 * sy),
 				QPointF(dest.left() + x1 * sx, dest.top() + y1 * sy)).normalized();
+	}
+
+	void moveHole(const QPointF &now)
+	{
+		if(baseHole.isNull())
+			return;
+		const int fx = qRound(now.x());
+		const int fy = qRound(now.y());
+		const int ox = qRound(origin.x());
+		const int oy = qRound(origin.y());
+		int x = baseHole.x();
+		int y = baseHole.y();
+		int w = baseHole.width();
+		int h = baseHole.height();
+		const int right = x + w;
+		const int bottom = y + h;
+		if(drag == DragPerfMove)
+		{
+			x += fx - ox;
+			y += fy - oy;
+		}
+		else if(drag == DragPerfLeft)
+		{
+			x = qMin(x + (fx - ox), right - 8);
+			w = right - x;
+		}
+		else if(drag == DragPerfRight)
+			w = qMax(8, (right + (fx - ox)) - x);
+		else if(drag == DragPerfTop)
+		{
+			y = qMin(y + (fy - oy), bottom - 8);
+			h = bottom - y;
+		}
+		else if(drag == DragPerfBottom)
+			h = qMax(8, (bottom + (fy - oy)) - y);
+		if(onHole)
+			onHole(x, y, w, h);
+	}
+
+	DragKind hitHole(const QPoint &pos) const
+	{
+		if(!holeDraggable || !showHole || hole.isNull())
+			return DragNone;
+		const QRectF box = fullToWidget(hole.x(), hole.y(), hole.x() + hole.width(), hole.y() + hole.height());
+		if(box.isNull())
+			return DragNone;
+		const double thresh = 14.0;
+		const bool yNear = pos.y() >= box.top() - thresh && pos.y() <= box.bottom() + thresh;
+		const bool xNear = pos.x() >= box.left() - thresh && pos.x() <= box.right() + thresh;
+		DragKind edge = DragNone;
+		double best = thresh + 1.0;
+		if(yNear)
+		{
+			const double dl = qAbs(pos.x() - box.left());
+			const double dr = qAbs(pos.x() - box.right());
+			if(dl < best)
+			{
+				best = dl;
+				edge = DragPerfLeft;
+			}
+			if(dr < best)
+			{
+				best = dr;
+				edge = DragPerfRight;
+			}
+		}
+		if(xNear)
+		{
+			const double dt = qAbs(pos.y() - box.top());
+			const double db = qAbs(pos.y() - box.bottom());
+			if(dt < best)
+			{
+				best = dt;
+				edge = DragPerfTop;
+			}
+			if(db < best)
+			{
+				best = db;
+				edge = DragPerfBottom;
+			}
+		}
+		if(edge != DragNone && best <= thresh)
+			return edge;
+		if(box.contains(pos))
+			return DragPerfMove;
+		return DragNone;
+	}
+
+	bool hitPartner(const QPoint &pos) const
+	{
+		if(!holeDraggable || !showPartner || partner.isNull())
+			return false;
+		const QRectF box = fullToWidget(
+				partner.x(), partner.y(), partner.x() + partner.width(), partner.y() + partner.height());
+		if(box.isNull())
+			return false;
+		return box.adjusted(-8.0, -8.0, 8.0, 8.0).contains(pos);
 	}
 
 	DragKind hit(const QPoint &pos) const
@@ -569,86 +808,143 @@ private:
 		return DragNone;
 	}
 
+	void featherPatch(QImage &copy, const QImage &original, int x0, int y0, int x1, int y1, double sx) const
+	{
+		int featherPx = qRound(repairFeather * sx);
+		if(repairFeather > 0 && featherPx < 1)
+			featherPx = 1;
+		if(featherPx <= 0)
+			return;
+		for(int y = y0; y < y1; ++y)
+		{
+			const int dy = qMin(y - y0, y1 - 1 - y);
+			for(int x = x0; x < x1; ++x)
+			{
+				const int dist = qMin(dy, qMin(x - x0, x1 - 1 - x));
+				if(dist >= featherPx)
+					continue;
+				double amount = (dist + 0.5) / double(featherPx);
+				if(amount > 1.0)
+					amount = 1.0;
+				const double weight = amount * amount * (3.0 - 2.0 * amount);
+				const QRgb was = original.pixel(x, y);
+				const QRgb now = copy.pixel(x, y);
+				auto mix = [&](int filled, int before) {
+					return qBound(0, qRound(weight * filled + (1.0 - weight) * before), 255);
+				};
+				copy.setPixel(x, y, qRgba(
+						mix(qRed(now), qRed(was)),
+						mix(qGreen(now), qGreen(was)),
+						mix(qBlue(now), qBlue(was)),
+						255));
+			}
+		}
+	}
+
 	QImage repairedImage() const
 	{
-		if(image.isNull())
+		if(image.isNull() || repairs.isEmpty())
 			return image;
-		const bool live = draggingRepair;
-		if(!haveRepair && !live)
-			return image;
-		int x0 = live ? qMin(dragX0, dragX1) : repairX0;
-		int y0 = live ? qMin(dragY0, dragY1) : repairY0;
-		int x1 = live ? qMax(dragX0, dragX1) + 1 : repairX1;
-		int y1 = live ? qMax(dragY0, dragY1) + 1 : repairY1;
 		if(fullW < 1 || fullH < 1 || !haveCrop)
 			return image;
 		const double sx = image.width() / double(fullW);
 		const double sy = image.height() / double(fullH);
-		x0 = qBound(0, qRound(x0 * sx), image.width());
-		x1 = qBound(0, qRound(x1 * sx), image.width());
-		y0 = qBound(0, qRound(y0 * sy), image.height());
-		y1 = qBound(0, qRound(y1 * sy), image.height());
-		if(x1 - x0 < 2 || y1 - y0 < 2)
-			return image;
 		QImage copy = image.convertToFormat(QImage::Format_ARGB32);
-		const double centerX = (anchorX + (left + right) / 2.0) * sx;
-		const double centerY = (anchorY + (top + bottom) / 2.0) * sy;
-		const double midX = (x0 + x1) / 2.0;
-		const double midY = (y0 + y1) / 2.0;
-		const double towardX = centerX - midX;
-		const double towardY = centerY - midY;
-		const int spanX = x1 - x0;
-		const int spanY = y1 - y0;
-		if(qAbs(towardX) >= qAbs(towardY))
+		const QImage original = copy;
+		for(int i = 0; i < repairs.size(); ++i)
 		{
-			if(towardX >= 0)
+			const RepairPatch &patch = repairs.at(i);
+			int x0 = qBound(0, qRound(patch.dest.left() * sx), copy.width());
+			int x1 = qBound(0, qRound((patch.dest.right() + 1) * sx), copy.width());
+			int y0 = qBound(0, qRound(patch.dest.top() * sy), copy.height());
+			int y1 = qBound(0, qRound((patch.dest.bottom() + 1) * sy), copy.height());
+			if(x1 - x0 < 2 || y1 - y0 < 2)
+				continue;
+			if(!patch.neighbor)
 			{
-				for(int offset = 0; offset < spanX; ++offset)
+				int sx0 = qBound(0, qRound(patch.source.left() * sx), original.width());
+				int sx1 = qBound(0, qRound((patch.source.right() + 1) * sx), original.width());
+				int sy0 = qBound(0, qRound(patch.source.top() * sy), original.height());
+				int sy1 = qBound(0, qRound((patch.source.bottom() + 1) * sy), original.height());
+				const int destW = x1 - x0;
+				const int destH = y1 - y0;
+				const int srcW = sx1 - sx0;
+				const int srcH = sy1 - sy0;
+				if(srcW < 1 || srcH < 1)
+					continue;
+				for(int y = 0; y < destH; ++y)
 				{
-					const int source = qMin(copy.width() - 1, x1 + offset);
-					const int dest = x1 - 1 - offset;
-					if(dest < x0)
-						break;
-					for(int y = y0; y < y1; ++y)
-						copy.setPixel(dest, y, image.pixel(source, y));
+					const int sourceY = sy0 + qMin(srcH - 1, y * srcH / destH);
+					for(int x = 0; x < destW; ++x)
+					{
+						const int sourceX = sx0 + qMin(srcW - 1, x * srcW / destW);
+						copy.setPixel(x0 + x, y0 + y, original.pixel(sourceX, sourceY));
+					}
 				}
 			}
 			else
 			{
-				for(int offset = 0; offset < spanX; ++offset)
+				const double centerX = (anchorX + (left + right) / 2.0) * sx;
+				const double centerY = (anchorY + (top + bottom) / 2.0) * sy;
+				const double midX = (x0 + x1) / 2.0;
+				const double midY = (y0 + y1) / 2.0;
+				const double towardX = centerX - midX;
+				const double towardY = centerY - midY;
+				const int spanX = x1 - x0;
+				const int spanY = y1 - y0;
+				if(qAbs(towardX) >= qAbs(towardY))
 				{
-					const int source = qMax(0, x0 - 1 - offset);
-					const int dest = x0 + offset;
-					if(dest >= x1)
-						break;
-					for(int y = y0; y < y1; ++y)
-						copy.setPixel(dest, y, image.pixel(source, y));
+					if(towardX >= 0)
+					{
+						for(int offset = 0; offset < spanX; ++offset)
+						{
+							const int source = qMin(original.width() - 1, x1 + offset);
+							const int dest = x1 - 1 - offset;
+							if(dest < x0)
+								break;
+							for(int y = y0; y < y1; ++y)
+								copy.setPixel(dest, y, original.pixel(source, y));
+						}
+					}
+					else
+					{
+						for(int offset = 0; offset < spanX; ++offset)
+						{
+							const int source = qMax(0, x0 - 1 - offset);
+							const int dest = x0 + offset;
+							if(dest >= x1)
+								break;
+							for(int y = y0; y < y1; ++y)
+								copy.setPixel(dest, y, original.pixel(source, y));
+						}
+					}
+				}
+				else if(towardY >= 0)
+				{
+					for(int offset = 0; offset < spanY; ++offset)
+					{
+						const int source = qMin(original.height() - 1, y1 + offset);
+						const int dest = y1 - 1 - offset;
+						if(dest < y0)
+							break;
+						for(int x = x0; x < x1; ++x)
+							copy.setPixel(x, dest, original.pixel(x, source));
+					}
+				}
+				else
+				{
+					for(int offset = 0; offset < spanY; ++offset)
+					{
+						const int source = qMax(0, y0 - 1 - offset);
+						const int dest = y0 + offset;
+						if(dest >= y1)
+							break;
+						for(int x = x0; x < x1; ++x)
+							copy.setPixel(x, dest, original.pixel(x, source));
+					}
 				}
 			}
-		}
-		else if(towardY >= 0)
-		{
-			for(int offset = 0; offset < spanY; ++offset)
-			{
-				const int source = qMin(copy.height() - 1, y1 + offset);
-				const int dest = y1 - 1 - offset;
-				if(dest < y0)
-					break;
-				for(int x = x0; x < x1; ++x)
-					copy.setPixel(x, dest, image.pixel(x, source));
-			}
-		}
-		else
-		{
-			for(int offset = 0; offset < spanY; ++offset)
-			{
-				const int source = qMax(0, y0 - 1 - offset);
-				const int dest = y0 + offset;
-				if(dest >= y1)
-					break;
-				for(int x = x0; x < x1; ++x)
-					copy.setPixel(x, dest, image.pixel(x, source));
-			}
+			featherPatch(copy, original, x0, y0, x1, y1, sx);
 		}
 		return copy;
 	}
@@ -699,8 +995,20 @@ private:
 
 	void updateCursor(const QPoint &pos)
 	{
-		const DragKind kind = hit(pos);
-		if(kind == DragLeft || kind == DragRight || kind == DragMoveX)
+		if(drawFrame)
+		{
+			setCursor(Qt::CrossCursor);
+			return;
+		}
+		const DragKind holeKind = hitHole(pos);
+		const DragKind kind = holeKind != DragNone ? holeKind : (hitPartner(pos) ? DragPerfMove : hit(pos));
+		if(kind == DragPerfLeft || kind == DragPerfRight)
+			setCursor(Qt::SizeHorCursor);
+		else if(kind == DragPerfTop || kind == DragPerfBottom)
+			setCursor(Qt::SizeVerCursor);
+		else if(kind == DragPerfMove)
+			setCursor(Qt::SizeAllCursor);
+		else if(kind == DragLeft || kind == DragRight || kind == DragMoveX)
 			setCursor(Qt::SizeHorCursor);
 		else if(kind == DragTop || kind == DragBottom || kind == DragMoveY)
 			setCursor(Qt::SizeVerCursor);
@@ -728,19 +1036,28 @@ private:
 	int baseAx = 0;
 	int baseAy = 0;
 	bool showHole = false;
+	bool showPartner = false;
+	QRect partner;
 	bool haveCrop = false;
 	bool resizeEdges = false;
 	bool moveCrop = false;
 	bool repairMode = false;
 	bool haveRepair = false;
+	bool havePending = false;
 	bool draggingRepair = false;
+	QList<RepairPatch> repairs;
+	bool drawFrame = false;
+	bool draggingFrame = false;
+	bool holeDraggable = true;
+	QRect baseHole;
 	DragKind drag = DragNone;
 	QList<Stamp> stamps;
 	int stampFrame = 1;
-	int repairX0 = 0;
-	int repairY0 = 0;
-	int repairX1 = 0;
-	int repairY1 = 0;
+	int pendingX0 = 0;
+	int pendingY0 = 0;
+	int pendingX1 = 0;
+	int pendingY1 = 0;
+	int repairFeather = 0;
 	int dragX0 = 0;
 	int dragY0 = 0;
 	int dragX1 = 0;
@@ -766,7 +1083,7 @@ FrameSnedeWindow::FrameSnedeWindow(const QString &folder, QWidget *parent, bool 
 				| Qt::WindowCloseButtonHint);
 		resize(1180, 740);
 	}
-	setWindowTitle(tr("FrameSnede"));
+	setWindowTitle(tr("Frame crop"));
 	net = new QNetworkAccessManager(this);
 	pollTimer = new QTimer(this);
 	pollTimer->setInterval(400);
@@ -789,6 +1106,44 @@ void FrameSnedeWindow::reject()
 	QDialog::reject();
 }
 
+namespace {
+
+template <typename Widget>
+Widget *i18n(Widget *widget, const char *source)
+{
+	widget->setProperty("i18nSource", QByteArray(source));
+	widget->setText(QCoreApplication::translate("QDialog", source));
+	return widget;
+}
+
+void addI18nRow(QFormLayout *form, const char *source, QWidget *field)
+{
+	QWidget *parent = form->parentWidget() ? form->parentWidget() : field;
+	form->addRow(i18n(new QLabel(parent), source), field);
+}
+
+void addI18nRow(QFormLayout *form, const char *source, QLayout *field)
+{
+	QWidget *parent = form->parentWidget();
+	form->addRow(i18n(new QLabel(parent), source), field);
+}
+
+void addI18nItem(QComboBox *box, const char *source, const QString &data)
+{
+	box->addItem(QCoreApplication::translate("QDialog", source), data);
+	QStringList sources = box->property("i18nItems").toStringList();
+	sources.append(QString::fromUtf8(source));
+	box->setProperty("i18nItems", sources);
+}
+
+void markPlaceholder(QLineEdit *edit, const char *source)
+{
+	edit->setProperty("i18nPlaceholder", QByteArray(source));
+	edit->setPlaceholderText(QCoreApplication::translate("QDialog", source));
+}
+
+}
+
 void FrameSnedeWindow::buildUi()
 {
 	view = new FrameSnedeView(this);
@@ -798,34 +1153,50 @@ void FrameSnedeWindow::buildUi()
 	view->onRepair = [this](int x0, int y0, int x1, int y1) {
 		setRepairRect(x0, y0, x1, y1);
 	};
+	frameSlider = new QSlider(Qt::Horizontal, this);
+	frameSlider->setRange(1, 1);
+	frameSlider->setValue(1);
+	frameSlider->setEnabled(false);
+	view->onFrame = [this](int x0, int y0, int x1, int y1) {
+		setFrameRect(x0, y0, x1, y1);
+	};
+	view->onHole = [this](int x, int y, int w, int h) {
+		placeHole(x, y, w, h);
+	};
 
 	sourceEdit = new QLineEdit(this);
 	sourceEdit->setReadOnly(true);
 	outputEdit = new QLineEdit(this);
 	outputEdit->setReadOnly(true);
-	countLabel = new QLabel(tr("Geen bronmap"), this);
+	countLabel = i18n(new QLabel(this), "Geen bronmap");
 	processSummary = new QLabel(this);
 	processSummary->setWordWrap(true);
-	chooseSourceButton = new QPushButton(tr("Kies bronmap"), this);
-	chooseOutputButton = new QPushButton(tr("Kies doelmap"), this);
-	processButton = new QPushButton(tr("Uitsnijden"), this);
+	chooseSourceButton = i18n(new QPushButton(this), "Kies bronmap");
+	chooseOutputButton = i18n(new QPushButton(this), "Kies doelmap");
+	processButton = i18n(new QPushButton(this), "Uitsnijden");
 	paintOpen(processButton);
-	scanButton = new QPushButton(tr("Toon foute frames"), this);
-	rescanButton = new QPushButton(tr("Her-scan foute frames"), this);
-	folderButton = new QPushButton(tr("Her-scan de hele map"), this);
-	restoreButton = new QPushButton(tr("Zet vorige foute frames terug"), this);
-	resetButton = new QPushButton(tr("Zet lijnen op het voorstel"), this);
-	stopButton = new QPushButton(tr("Stop"), this);
-	prevButton = new QPushButton(tr("Vorige"), this);
-	nextButton = new QPushButton(tr("Volgende"), this);
+	scanButton = i18n(new QPushButton(this), "Toon foute frames");
+	rescanButton = i18n(new QPushButton(this), "Her-scan foute frames");
+	folderButton = i18n(new QPushButton(this), "Her-scan de hele map");
+	restoreButton = i18n(new QPushButton(this), "Zet vorige foute frames terug");
+	resetButton = i18n(new QPushButton(this), "Zet lijnen op het voorstel");
+	drawFrameButton = i18n(new QPushButton(this), "Teken frame");
+	paintGold(drawFrameButton);
+	stopButton = i18n(new QPushButton(this), "Stop");
+	paintDanger(stopButton);
+	sectionStopButton = i18n(new QPushButton(this), "Stop");
+	paintDanger(sectionStopButton);
+	resetInputsButton = i18n(new QPushButton(this), "Zet invoer terug");
+	prevButton = i18n(new QPushButton(this), "Vorige");
+	nextButton = i18n(new QPushButton(this), "Volgende");
 	gotoSpin = new QSpinBox(this);
 	gotoSpin->setRange(1, 1);
-	gotoButton = new QPushButton(tr("Ga naar"), this);
-	wipeButton = new QPushButton(tr("Wis frame"), this);
-	moveButton = new QPushButton(tr("Verplaats frame"), this);
-	saveProjectButton = new QPushButton(tr("Bewaar project"), this);
-	openProjectButton = new QPushButton(tr("Open project"), this);
-	closeProjectButton = new QPushButton(tr("Close project"), this);
+	gotoButton = i18n(new QPushButton(this), "Ga naar");
+	wipeButton = i18n(new QPushButton(this), "Wis frame");
+	moveButton = i18n(new QPushButton(this), "Verplaats frame");
+	saveProjectButton = i18n(new QPushButton(this), "Bewaar project");
+	openProjectButton = i18n(new QPushButton(this), "Open project");
+	closeProjectButton = i18n(new QPushButton(this), "Close project");
 	projectNameEdit = new QLineEdit(this);
 	projectList = new QComboBox(this);
 	paintDanger(scanButton);
@@ -840,18 +1211,18 @@ void FrameSnedeWindow::buildUi()
 	paintGold(prevButton);
 	paintGold(nextButton);
 	paintGold(gotoButton);
-	findDupButton = new QPushButton(tr("Zoek identieke frames"), this);
-	extractDupButton = new QPushButton(tr("Verplaats naar dubbel"), this);
+	findDupButton = i18n(new QPushButton(this), "Zoek identieke frames");
+	extractDupButton = i18n(new QPushButton(this), "Verplaats naar dubbel");
 	paintDanger(findDupButton);
 	paintGold(extractDupButton);
 	shiftSpin = new QSpinBox(this);
 	shiftSpin->setRange(0, 4000);
-	shiftSpin->setSpecialValueText(tr("automatisch"));
+	shiftSpin->setProperty("i18nSpecial", QByteArray("automatisch")); shiftSpin->setSpecialValueText(tr("automatisch"));
 	shiftSpin->setValue(0);
-	inputCountDisplay = new QLabel(tr("Bronmap: geen map"), this);
-	outputCountDisplay = new QLabel(tr("Doelmap: niet gekozen"), this);
-	faultCountDisplay = new QLabel(tr("Foute frames: 0"), this);
-	dupCountDisplay = new QLabel(tr("Dubbele frames: 0"), this);
+	inputCountDisplay = i18n(new QLabel(this), "Bronmap: geen map");
+	outputCountDisplay = i18n(new QLabel(this), "Doelmap: niet gekozen");
+	faultCountDisplay = i18n(new QLabel(this), "Foute frames: 0");
+	dupCountDisplay = i18n(new QLabel(this), "Dubbele frames: 0");
 	processEta = new QLabel(this);
 	scanEta = new QLabel(this);
 	dupEta = new QLabel(this);
@@ -869,12 +1240,12 @@ void FrameSnedeWindow::buildUi()
 	paintEta(dupEta);
 	paintEta(statusEta);
 	formatNameEdit = new QLineEdit(this);
-	formatNameEdit->setPlaceholderText(tr("Naam van het formaat"));
+	markPlaceholder(formatNameEdit, "Naam van het formaat");
 	formatList = new QListWidget(this);
 	formatList->setMaximumHeight(120);
-	saveFormatButton = new QPushButton(tr("Bewaar formaat"), this);
-	useFormatButton = new QPushButton(tr("Gebruik formaat"), this);
-	deleteFormatButton = new QPushButton(tr("Wis formaat"), this);
+	saveFormatButton = i18n(new QPushButton(this), "Bewaar formaat");
+	useFormatButton = i18n(new QPushButton(this), "Gebruik formaat");
+	deleteFormatButton = i18n(new QPushButton(this), "Wis formaat");
 	paintGold(saveFormatButton);
 	paintOpen(useFormatButton);
 	paintDanger(deleteFormatButton);
@@ -882,7 +1253,13 @@ void FrameSnedeWindow::buildUi()
 	rangeToSpin = new QSpinBox(this);
 	sourceRangeFrom = new QSpinBox(this);
 	sourceRangeTo = new QSpinBox(this);
-	for(QSpinBox *spin : {rangeFromSpin, rangeToSpin, sourceRangeFrom, sourceRangeTo})
+	referenceBox = i18n(new QCheckBox(this), "Zichtbaar beeld als referentie");
+	referenceScope = new QComboBox(this);
+	addI18nItem(referenceScope, "Alle frames", QString("all"));
+	addI18nItem(referenceScope, "Dit bereik", QString("range"));
+	referenceFrom = new QSpinBox(this);
+	referenceTo = new QSpinBox(this);
+	for(QSpinBox *spin : {rangeFromSpin, rangeToSpin, sourceRangeFrom, sourceRangeTo, referenceFrom, referenceTo})
 	{
 		spin->setRange(1, 1);
 		spin->setValue(1);
@@ -891,44 +1268,61 @@ void FrameSnedeWindow::buildUi()
 	paintRangeDisplay(rangeToSpin, tr("Tot: "));
 	paintRangeDisplay(sourceRangeFrom, tr("Van: "));
 	paintRangeDisplay(sourceRangeTo, tr("Tot: "));
-	rangeButton = new QPushButton(tr("Her-scan dit bereik"), this);
-	sourceRescanButton = new QPushButton(tr("Her-scan de hele map"), this);
-	sourceRangeButton = new QPushButton(tr("Her-scan dit bereik"), this);
-	paintGold(rangeButton);
+	paintRangeDisplay(referenceFrom, tr("Van: "));
+	paintRangeDisplay(referenceTo, tr("Tot: "));
+	rangeButton = i18n(new QPushButton(this), "Her-scan dit bereik");
+	sourceScanButton = i18n(new QPushButton(this), "Zoek foute frames");
+	sourceRescanButton = i18n(new QPushButton(this), "Her-scan de hele map");
+	sourceRangeButton = i18n(new QPushButton(this), "Her-scan dit bereik");
+	paintOrange(rangeButton);
+	paintDanger(sourceScanButton);
 	paintGold(sourceRescanButton);
-	paintGold(sourceRangeButton);
+	paintOrange(sourceRangeButton);
+	auto makeHold = [this](QPushButton *&pause, QPushButton *&resume) {
+		pause = i18n(new QPushButton(this), "Pauze");
+		resume = i18n(new QPushButton(this), "Ga verder");
+		paintFresh(pause);
+		paintOpen(resume);
+	};
+	makeHold(processPauseButton, processResumeButton);
+	makeHold(sourceScanPauseButton, sourceScanResumeButton);
+	makeHold(sourceRescanPauseButton, sourceRescanResumeButton);
+	makeHold(sourceRangePauseButton, sourceRangeResumeButton);
+	makeHold(dupPauseButton, dupResumeButton);
 	tweenSpanSpin = new QSpinBox(this);
 	tweenCountSpin = new QSpinBox(this);
 	tweenSpanSpin->setRange(1, 4);
 	tweenCountSpin->setRange(1, 4);
 	tweenSpanSpin->setValue(1);
 	tweenCountSpin->setValue(1);
-	tweenButton = new QPushButton(tr("Maak tussenframes"), this);
+	tweenButton = i18n(new QPushButton(this), "Maak tussenframes");
 	paintGold(tweenButton);
-	repairButton = new QPushButton(tr("Teken herstelvak"), this);
-	clearRepairButton = new QPushButton(tr("Wis herstelvak"), this);
-	paintGold(repairButton);
+	repairButton = i18n(new QPushButton(this), "Teken herstelvak");
+	clearRepairButton = i18n(new QPushButton(this), "Wis herstelvak");
+	paintOrange(repairButton);
 	paintDanger(clearRepairButton);
-	repairHint = new QLabel(
-			tr("Sleep een rechthoek over het wit van de perforatie en het zwart erboven of eronder. Dat stuk wordt vervangen door het beeld er vlak naast."),
-			this);
+	repairFeatherSpin = new QSpinBox(this);
+	repairFeatherSpin->setRange(0, 80);
+	repairFeatherSpin->setValue(0);
+	repairFeatherSpin->setSuffix(tr(" px"));
+	repairHint = i18n(new QLabel(this), "Teken herstelvak zet eerst de grootte in een hoek van het kader. Daarna sleep je de uitsnede die die hoek vult. Dat kan in de vier hoeken, tegelijk. Zachte rand vervaagt de overgang. 0 houdt een harde lijn.");
 	repairHint->setWordWrap(true);
 	imprintList = new QListWidget(this);
 	imprintList->setMaximumHeight(88);
 	imprintText = new QLineEdit(this);
 	imprintText->setMaxLength(80);
-	imprintText->setPlaceholderText(tr("Tekst op de uitsnede"));
+	markPlaceholder(imprintText, "Tekst op de uitsnede");
 	imprintPlace = new QComboBox(this);
-	imprintPlace->addItem(tr("Linksboven"), QString("top-left"));
-	imprintPlace->addItem(tr("Midden boven"), QString("top-center"));
-	imprintPlace->addItem(tr("Rechtsboven"), QString("top-right"));
-	imprintPlace->addItem(tr("Links"), QString("middle-left"));
-	imprintPlace->addItem(tr("Midden"), QString("middle-center"));
-	imprintPlace->addItem(tr("Rechts"), QString("middle-right"));
-	imprintPlace->addItem(tr("Linksonder"), QString("bottom-left"));
-	imprintPlace->addItem(tr("Midden onder"), QString("bottom-center"));
-	imprintPlace->addItem(tr("Rechtsonder"), QString("bottom-right"));
-	imprintColorButton = new QPushButton(tr("#ffffff"), this);
+	addI18nItem(imprintPlace, "Linksboven", QString("top-left"));
+	addI18nItem(imprintPlace, "Midden boven", QString("top-center"));
+	addI18nItem(imprintPlace, "Rechtsboven", QString("top-right"));
+	addI18nItem(imprintPlace, "Links", QString("middle-left"));
+	addI18nItem(imprintPlace, "Midden", QString("middle-center"));
+	addI18nItem(imprintPlace, "Rechts", QString("middle-right"));
+	addI18nItem(imprintPlace, "Linksonder", QString("bottom-left"));
+	addI18nItem(imprintPlace, "Midden onder", QString("bottom-center"));
+	addI18nItem(imprintPlace, "Rechtsonder", QString("bottom-right"));
+	imprintColorButton = i18n(new QPushButton(this), "#ffffff");
 	imprintTransparency = new QSpinBox(this);
 	imprintTransparency->setRange(0, 100);
 	imprintSize = new QSpinBox(this);
@@ -942,26 +1336,44 @@ void FrameSnedeWindow::buildUi()
 	imprintEnd->setRange(1, 1000000);
 	imprintStart->setValue(1);
 	imprintEnd->setValue(1000000);
-	addImprintButton = new QPushButton(tr("Tekst toevoegen"), this);
-	removeImprintButton = new QPushButton(tr("Weg"), this);
+	addImprintButton = i18n(new QPushButton(this), "Tekst toevoegen");
+	removeImprintButton = i18n(new QPushButton(this), "Weg");
 	paintGold(addImprintButton);
 	paintDanger(removeImprintButton);
 
+	edgeBox = new QComboBox(this);
+	addI18nItem(edgeBox, "Donkere rand, licht gat", QString("dark"));
+	addI18nItem(edgeBox, "Doorzichtige rand", QString("clear"));
 	sideBox = new QComboBox(this);
-	sideBox->addItem(tr("Automatisch"), QString("auto"));
-	sideBox->addItem(tr("Links"), QString("left"));
-	sideBox->addItem(tr("Rechts"), QString("right"));
-	sideBox->addItem(tr("Boven"), QString("top"));
-	sideBox->addItem(tr("Onder"), QString("bottom"));
+	addI18nItem(sideBox, "Automatisch", QString("auto"));
+	addI18nItem(sideBox, "Links", QString("left"));
+	addI18nItem(sideBox, "Rechts", QString("right"));
+	addI18nItem(sideBox, "Boven", QString("top"));
+	addI18nItem(sideBox, "Onder", QString("bottom"));
 	sensitivitySlider = new QSlider(Qt::Horizontal, this);
 	sensitivitySlider->setRange(0, 100);
 	sensitivitySlider->setValue(sensitivity);
 	sensitivityLabel = new QLabel(QString::number(sensitivity), this);
+	pairBox = i18n(new QCheckBox(this), "Tweede referentie");
+	pairBox->setStyleSheet(
+			"QCheckBox { color: #d7ffe4; font-size: 14px; font-weight: 600; padding: 6px 4px; spacing: 8px; }");
+	pairSlider = new QSlider(Qt::Horizontal, this);
+	pairSlider->setRange(0, 100);
+	pairSlider->setValue(pairSens);
+	pairLabel = new QLabel(QString::number(pairSens), this);
 	bandSlider = new QSlider(Qt::Horizontal, this);
 	bandSlider->setRange(8, 50);
 	bandSlider->setValue(36);
 	bandLabel = new QLabel("36%", this);
-	perfLabel = new QLabel(tr("Open een bronmap. FrameSnede zoekt een licht gat in een donkere rand."), this);
+	padLeftSpin = new QSpinBox(this);
+	padRightSpin = new QSpinBox(this);
+	padTopSpin = new QSpinBox(this);
+	padBottomSpin = new QSpinBox(this);
+	padLeftSpin->setRange(-4000, 4000);
+	padRightSpin->setRange(-4000, 4000);
+	padTopSpin->setRange(-4000, 4000);
+	padBottomSpin->setRange(-4000, 4000);
+	perfLabel = i18n(new QLabel(this), "Het groene vlak dekt de perforatie tot de rand. Sleep een zijde om die rand te zetten, of gebruik de groene randen hieronder. Het kader volgt die hoek.");
 	perfLabel->setWordWrap(true);
 
 	spinLeft = new QSpinBox(this);
@@ -972,33 +1384,31 @@ void FrameSnedeWindow::buildUi()
 	spinRight->setRange(-20000, 20000);
 	spinTop->setRange(-20000, 20000);
 	spinBottom->setRange(-20000, 20000);
-	lockBox = new QCheckBox(tr("Fixeer afmetingen"), this);
+	lockBox = i18n(new QCheckBox(this), "Fixeer afmetingen");
 	lockBox->setStyleSheet(
 			"QCheckBox { color: #ffe7a3; font-size: 14px; font-weight: 600; padding: 8px 4px; spacing: 8px; }");
 	{
 		const QFontMetrics metrics(lockBox->font());
 		lockBox->setMinimumWidth(metrics.boundingRect(lockBox->text()).width() + 48);
 	}
-	cropSize = new QLabel(tr("Nog geen kader"), this);
+	cropSize = i18n(new QLabel(this), "Nog geen kader");
 	lineHint = new QLabel(this);
 	lineHint->setWordWrap(true);
 	scanSummary = new QLabel(this);
 	scanSummary->setWordWrap(true);
 	faultList = new QListWidget(this);
 	faultList->setSelectionMode(QAbstractItemView::ExtendedSelection);
-	frameLabel = new QLabel(tr("Geen frame"), this);
+	frameLabel = i18n(new QLabel(this), "Geen frame");
 	frameLabel->setWordWrap(true);
-	skippedBox = new QCheckBox(tr("Alleen door foute frames"), this);
-	faultBrowseBox = new QCheckBox(tr("Alleen door foute frames"), this);
+	skippedBox = i18n(new QCheckBox(this), "Alleen door foute frames");
+	faultBrowseBox = i18n(new QCheckBox(this), "Alleen door foute frames");
 	statusLabel = new QLabel(this);
 	statusLabel->setWordWrap(true);
 	statusLabel->setMinimumHeight(36);
 
 	QWidget *projectTab = new QWidget(this);
 	QVBoxLayout *projectLayout = new QVBoxLayout(projectTab);
-	QLabel *projectHint = new QLabel(
-			tr("Bewaar de bronmap, de doelmap, de lijnen en de foute frames onder een naam. Zonder naam gebruikt FrameSnede de naam van de bronmap. Bewaar project en Open project in AEO-Light doen hetzelfde voor dit venster."),
-			this);
+	QLabel *projectHint = i18n(new QLabel(this), "Bewaar de bronmap, de doelmap, de lijnen en de foute frames onder een naam. Zonder naam gebruikt Frame crop de naam van de bronmap. Een bewaard AEO-Light-project opent dit project mee, en dit project opent dat AEO-Light-project.");
 	projectHint->setWordWrap(true);
 	projectLayout->addWidget(projectHint);
 	projectLayout->addWidget(projectNameEdit);
@@ -1023,52 +1433,100 @@ void FrameSnedeWindow::buildUi()
 	bigCounts->addWidget(inputCountDisplay, 1);
 	bigCounts->addWidget(outputCountDisplay, 1);
 	sourceLayout->addLayout(bigCounts);
-	QHBoxLayout *smallCounts = new QHBoxLayout();
-	smallCounts->addWidget(faultCountDisplay, 1);
-	smallCounts->addWidget(dupCountDisplay, 1);
-	sourceLayout->addLayout(smallCounts);
 	sourceLayout->addLayout(outputRow);
+	QHBoxLayout *cropTools = new QHBoxLayout();
+	cropTools->addWidget(sectionStopButton, 1);
+	cropTools->addWidget(resetInputsButton, 1);
+	sourceLayout->addLayout(cropTools);
+	sourceLayout->addWidget(referenceBox);
+	QHBoxLayout *referenceRow = new QHBoxLayout();
+	referenceRow->addWidget(referenceScope);
+	referenceRow->addWidget(referenceFrom, 1);
+	referenceRow->addWidget(referenceTo, 1);
+	sourceLayout->addLayout(referenceRow);
+	QLabel *referenceHint = i18n(new QLabel(this), "De lijnen en de perforatie van het beeld in beeld gelden voor de gekozen frames.");
+	referenceHint->setWordWrap(true);
+	sourceLayout->addWidget(referenceHint);
 	sourceLayout->addWidget(processButton);
+	QHBoxLayout *processHold = new QHBoxLayout();
+	processHold->addWidget(processPauseButton, 1);
+	processHold->addWidget(processResumeButton, 1);
+	sourceLayout->addLayout(processHold);
 	sourceLayout->addWidget(processEta);
 	sourceLayout->addWidget(processSummary);
-	QLabel *rescanHint = new QLabel(
-			tr("Her-scan meet de map opnieuw. De hele map, of alleen de frames van tot en met."),
-			this);
+	QLabel *faultSearchTitle = i18n(new QLabel(this), "Zoek foute frames");
+	faultSearchTitle->setStyleSheet("QLabel { color: #f2d48a; font-size: 15px; font-weight: 600; }");
+	sourceLayout->addWidget(faultSearchTitle);
+	QHBoxLayout *faultSearchRow = new QHBoxLayout();
+	faultSearchRow->addWidget(faultCountDisplay);
+	faultSearchRow->addWidget(sourceScanButton, 1);
+	sourceLayout->addLayout(faultSearchRow);
+	QHBoxLayout *scanHold = new QHBoxLayout();
+	scanHold->addWidget(sourceScanPauseButton, 1);
+	scanHold->addWidget(sourceScanResumeButton, 1);
+	sourceLayout->addLayout(scanHold);
+	QLabel *dupHint = i18n(new QLabel(this), "Zoek identieke frames vergelijkt opeenvolgende opnames. De afwijkende opname gaat naar de map dubbel in de bronmap. De andere blijft staan.");
+	dupHint->setWordWrap(true);
+	sourceLayout->addWidget(dupHint);
+	QHBoxLayout *shiftRow = new QHBoxLayout();
+	shiftRow->addWidget(i18n(new QLabel(this), "Verschuiving in pixels"));
+	shiftRow->addWidget(shiftSpin, 1);
+	sourceLayout->addLayout(shiftRow);
+	QHBoxLayout *dupSearchRow = new QHBoxLayout();
+	dupSearchRow->addWidget(dupCountDisplay);
+	dupSearchRow->addWidget(findDupButton, 1);
+	sourceLayout->addLayout(dupSearchRow);
+	QHBoxLayout *dupHold = new QHBoxLayout();
+	dupHold->addWidget(dupPauseButton, 1);
+	dupHold->addWidget(dupResumeButton, 1);
+	sourceLayout->addLayout(dupHold);
+	sourceLayout->addWidget(dupEta);
+	sourceLayout->addWidget(dupSummary);
+	sourceLayout->addWidget(dupList);
+	sourceLayout->addWidget(extractDupButton);
+	QLabel *rescanHint = i18n(new QLabel(this), "Her-scan meet de map opnieuw. De hele map, of alleen de frames van tot en met.");
 	rescanHint->setWordWrap(true);
 	sourceLayout->addWidget(rescanHint);
 	sourceLayout->addWidget(sourceRescanButton);
+	QHBoxLayout *rescanHold = new QHBoxLayout();
+	rescanHold->addWidget(sourceRescanPauseButton, 1);
+	rescanHold->addWidget(sourceRescanResumeButton, 1);
+	sourceLayout->addLayout(rescanHold);
 	QHBoxLayout *sourceRangeRow = new QHBoxLayout();
 	sourceRangeRow->addWidget(sourceRangeFrom, 1);
 	sourceRangeRow->addWidget(sourceRangeTo, 1);
 	sourceLayout->addLayout(sourceRangeRow);
 	sourceLayout->addWidget(sourceRangeButton);
-	QLabel *dupHint = new QLabel(
-			tr("Zoek identieke frames vergelijkt opeenvolgende opnames. De afwijkende opname gaat naar de map dubbel in de bronmap. De andere blijft staan."),
-			this);
-	dupHint->setWordWrap(true);
-	sourceLayout->addWidget(dupHint);
-	QHBoxLayout *shiftRow = new QHBoxLayout();
-	shiftRow->addWidget(new QLabel(tr("Verschuiving in pixels"), this));
-	shiftRow->addWidget(shiftSpin, 1);
-	sourceLayout->addLayout(shiftRow);
-	sourceLayout->addWidget(findDupButton);
-	sourceLayout->addWidget(dupEta);
-	sourceLayout->addWidget(dupSummary);
-	sourceLayout->addWidget(dupList);
-	sourceLayout->addWidget(extractDupButton);
+	QHBoxLayout *rangeHold = new QHBoxLayout();
+	rangeHold->addWidget(sourceRangePauseButton, 1);
+	rangeHold->addWidget(sourceRangeResumeButton, 1);
+	sourceLayout->addLayout(rangeHold);
 	sourceLayout->addStretch(1);
 
 	QWidget *perfTab = new QWidget(this);
 	QFormLayout *perfForm = new QFormLayout(perfTab);
-	perfForm->addRow(tr("Kant"), sideBox);
+	addI18nRow(perfForm, "Rand", edgeBox);
+	addI18nRow(perfForm, "Kant", sideBox);
 	QHBoxLayout *sensRow = new QHBoxLayout();
 	sensRow->addWidget(sensitivitySlider, 1);
 	sensRow->addWidget(sensitivityLabel);
-	perfForm->addRow(tr("Gevoeligheid"), sensRow);
+	addI18nRow(perfForm, "Gevoeligheid", sensRow);
+	perfForm->addRow(pairBox);
+	QHBoxLayout *pairRow = new QHBoxLayout();
+	pairRow->addWidget(pairSlider, 1);
+	pairRow->addWidget(pairLabel);
+	addI18nRow(perfForm, "Wisselgevoeligheid", pairRow);
+	QLabel *pairHint = i18n(new QLabel(this), "De lijnen en beide perforatievierkanten moeten aan elkaar vastzitten. Lukt het ene gat niet, dan geldt het andere. 0 wisselt alleen als een gat ontbreekt. Hoger wisselt ook bij een zwakke meting.");
+	pairHint->setWordWrap(true);
+	perfForm->addRow(pairHint);
 	QHBoxLayout *bandRow = new QHBoxLayout();
 	bandRow->addWidget(bandSlider, 1);
 	bandRow->addWidget(bandLabel);
-	perfForm->addRow(tr("Zoekzone"), bandRow);
+	addI18nRow(perfForm, "Zoekzone", bandRow);
+	addI18nRow(perfForm, "Groene rand links", padLeftSpin);
+	addI18nRow(perfForm, "Groene rand rechts", padRightSpin);
+	addI18nRow(perfForm, "Groene rand boven", padTopSpin);
+	addI18nRow(perfForm, "Groene rand onder", padBottomSpin);
 	perfForm->addRow(perfLabel);
 
 	QWidget *lineTab = new QWidget(this);
@@ -1082,17 +1540,16 @@ void FrameSnedeWindow::buildUi()
 	lockLayout->addWidget(lockBox);
 	lineLayout->addWidget(lockFrame);
 	QFormLayout *lineForm = new QFormLayout();
-	lineForm->addRow(tr("Links"), spinLeft);
-	lineForm->addRow(tr("Rechts"), spinRight);
-	lineForm->addRow(tr("Boven"), spinTop);
-	lineForm->addRow(tr("Onder"), spinBottom);
+	addI18nRow(lineForm, "Links", spinLeft);
+	addI18nRow(lineForm, "Rechts", spinRight);
+	addI18nRow(lineForm, "Boven", spinTop);
+	addI18nRow(lineForm, "Onder", spinBottom);
 	lineLayout->addLayout(lineForm);
 	lineLayout->addWidget(cropSize);
 	lineLayout->addWidget(lineHint);
+	lineLayout->addWidget(drawFrameButton);
 	lineLayout->addWidget(resetButton);
-	QLabel *formatHint = new QLabel(
-			tr("Bewaar de afmetingen en de perforatie als een formaat. Kies het later in de lijst om het opnieuw te gebruiken."),
-			this);
+	QLabel *formatHint = i18n(new QLabel(this), "Bewaar de afmetingen en de perforatie als een formaat. Kies het later in de lijst om het opnieuw te gebruiken.");
 	formatHint->setWordWrap(true);
 	lineLayout->addWidget(formatHint);
 	lineLayout->addWidget(formatNameEdit);
@@ -1118,9 +1575,7 @@ void FrameSnedeWindow::buildUi()
 	faultLayout->addWidget(restoreButton);
 	faultLayout->addWidget(scanEta);
 	faultLayout->addWidget(scanSummary);
-	QLabel *moveHint = new QLabel(
-			tr("Wis frame en Verplaats frame zetten het beeld in de map Foute frames in de bronmap. Het bestand blijft daar staan."),
-			this);
+	QLabel *moveHint = i18n(new QLabel(this), "Wis frame en Verplaats frame zetten het beeld in de map Foute frames in de bronmap. Het bestand blijft daar staan.");
 	moveHint->setWordWrap(true);
 	faultLayout->addWidget(moveHint);
 	QHBoxLayout *moveRow = new QHBoxLayout();
@@ -1137,9 +1592,7 @@ void FrameSnedeWindow::buildUi()
 	tabs->addTab(lineTab, tr("Lijnen"));
 	QWidget *imprintTab = new QWidget(this);
 	QVBoxLayout *imprintLayout = new QVBoxLayout(imprintTab);
-	QLabel *imprintHint = new QLabel(
-			tr("Tot negen teksten op de uitsnede. Omhoog is een negatieve verschuiving, omlaag een positieve. Van en tot zijn framenummers. Transparantie 0 is dekkend, 100 is onzichtbaar."),
-			this);
+	QLabel *imprintHint = i18n(new QLabel(this), "Tot negen teksten op de uitsnede. Omhoog is een negatieve verschuiving, omlaag een positieve. Van en tot zijn framenummers. Transparantie 0 is dekkend, 100 is onzichtbaar.");
 	imprintHint->setWordWrap(true);
 	imprintLayout->addWidget(imprintHint);
 	imprintLayout->addWidget(imprintList);
@@ -1149,13 +1602,13 @@ void FrameSnedeWindow::buildUi()
 	imprintLayout->addLayout(imprintAddRow);
 	imprintLayout->addWidget(imprintText);
 	QFormLayout *imprintForm = new QFormLayout();
-	imprintForm->addRow(tr("Plaats"), imprintPlace);
-	imprintForm->addRow(tr("Kleur"), imprintColorButton);
-	imprintForm->addRow(tr("Transparantie"), imprintTransparency);
-	imprintForm->addRow(tr("Grootte"), imprintSize);
-	imprintForm->addRow(tr("Omlaag"), imprintShift);
-	imprintForm->addRow(tr("Van frame"), imprintStart);
-	imprintForm->addRow(tr("Tot frame"), imprintEnd);
+	addI18nRow(imprintForm, "Plaats", imprintPlace);
+	addI18nRow(imprintForm, "Kleur", imprintColorButton);
+	addI18nRow(imprintForm, "Transparantie", imprintTransparency);
+	addI18nRow(imprintForm, "Grootte", imprintSize);
+	addI18nRow(imprintForm, "Omlaag", imprintShift);
+	addI18nRow(imprintForm, "Van frame", imprintStart);
+	addI18nRow(imprintForm, "Tot frame", imprintEnd);
 	imprintLayout->addLayout(imprintForm);
 	imprintLayout->addStretch(1);
 	tabs->addTab(imprintTab, tr("Inprint"));
@@ -1173,9 +1626,9 @@ void FrameSnedeWindow::buildUi()
 	transportCol->addLayout(transport);
 	transportCol->addWidget(skippedBox);
 	QHBoxLayout *tweenRow = new QHBoxLayout();
-	tweenRow->addWidget(new QLabel(tr("Bereik"), this));
+	tweenRow->addWidget(i18n(new QLabel(this), "Bereik"));
 	tweenRow->addWidget(tweenSpanSpin);
-	tweenRow->addWidget(new QLabel(tr("Tussen"), this));
+	tweenRow->addWidget(i18n(new QLabel(this), "Tussen"));
 	tweenRow->addWidget(tweenCountSpin);
 	tweenRow->addWidget(tweenButton, 1);
 	transportCol->addLayout(tweenRow);
@@ -1183,12 +1636,18 @@ void FrameSnedeWindow::buildUi()
 	repairRow->addWidget(repairButton);
 	repairRow->addWidget(clearRepairButton);
 	transportCol->addLayout(repairRow);
+	QHBoxLayout *featherRow = new QHBoxLayout();
+	featherRow->addWidget(i18n(new QLabel(this), "Zachte rand"));
+	featherRow->addWidget(repairFeatherSpin);
+	featherRow->addStretch(1);
+	transportCol->addLayout(featherRow);
 	transportCol->addWidget(repairHint);
 
 	QWidget *left = new QWidget(this);
 	QVBoxLayout *leftLayout = new QVBoxLayout(left);
 	leftLayout->setContentsMargins(0, 0, 0, 0);
 	leftLayout->addWidget(view, 1);
+	leftLayout->addWidget(frameSlider);
 	leftLayout->addLayout(transportCol);
 
 	QSplitter *splitter = new QSplitter(Qt::Horizontal, this);
@@ -1209,16 +1668,34 @@ void FrameSnedeWindow::buildUi()
 	connect(chooseSourceButton, &QPushButton::clicked, this, [this]() { chooseSource(); });
 	connect(chooseOutputButton, &QPushButton::clicked, this, [this]() { chooseOutput(); });
 	connect(processButton, &QPushButton::clicked, this, [this]() { startProcess(); });
+	connect(processPauseButton, &QPushButton::clicked, this, [this]() { pauseRunningJob(); });
+	connect(processResumeButton, &QPushButton::clicked, this, [this]() { continuePaused(QString("process")); });
+	connect(sourceScanButton, &QPushButton::clicked, this, [this]() { arm(ConfirmScan); });
+	connect(sourceScanPauseButton, &QPushButton::clicked, this, [this]() { pauseRunningJob(); });
+	connect(sourceScanResumeButton, &QPushButton::clicked, this, [this]() { continuePaused(QString("scan-first")); });
+	connect(sourceRescanPauseButton, &QPushButton::clicked, this, [this]() { pauseRunningJob(); });
+	connect(sourceRescanResumeButton, &QPushButton::clicked, this, [this]() { continuePaused(QString("scan-full")); });
+	connect(sourceRangePauseButton, &QPushButton::clicked, this, [this]() { pauseRunningJob(); });
+	connect(sourceRangeResumeButton, &QPushButton::clicked, this, [this]() { continuePaused(QString("scan-range")); });
+	connect(dupPauseButton, &QPushButton::clicked, this, [this]() { pauseRunningJob(); });
+	connect(dupResumeButton, &QPushButton::clicked, this, [this]() { continuePaused(QString("duplicates")); });
 	connect(stopButton, &QPushButton::clicked, this, [this]() { cancelJob(); });
+	connect(sectionStopButton, &QPushButton::clicked, this, [this]() { cancelJob(); });
+	connect(resetInputsButton, &QPushButton::clicked, this, [this]() { resetInputs(); });
+	connect(referenceBox, &QCheckBox::toggled, this, [this](bool) { paintButtons(); });
+	connect(referenceScope, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
+			this, [this](int) { paintButtons(); });
 	connect(scanButton, &QPushButton::clicked, this, [this]() { arm(ConfirmScan); });
 	connect(rescanButton, &QPushButton::clicked, this, [this]() { arm(ConfirmRescan); });
 	connect(folderButton, &QPushButton::clicked, this, [this]() { arm(ConfirmFolder); });
 	connect(restoreButton, &QPushButton::clicked, this, [this]() { restoreFaults(); });
 	connect(resetButton, &QPushButton::clicked, this, [this]() { resetLines(); });
+	connect(drawFrameButton, &QPushButton::clicked, this, [this]() { toggleDrawFrame(); });
 	connect(prevButton, &QPushButton::clicked, this, [this]() { stepFrame(-1); });
 	connect(nextButton, &QPushButton::clicked, this, [this]() { stepFrame(1); });
 	connect(gotoButton, &QPushButton::clicked, this, [this]() { goToFrame(); });
 	connect(gotoSpin, &QSpinBox::editingFinished, this, [this]() { goToFrame(); });
+	connect(frameSlider, &QSlider::valueChanged, this, [this](int value) { slideFrame(value); });
 	connect(wipeButton, &QPushButton::clicked, this, [this]() { armMove(ConfirmWipe); });
 	connect(moveButton, &QPushButton::clicked, this, [this]() { armMove(ConfirmMove); });
 	connect(saveProjectButton, &QPushButton::clicked, this, [this]() { saveLinkedProject(); });
@@ -1245,6 +1722,11 @@ void FrameSnedeWindow::buildUi()
 	});
 	connect(tweenButton, &QPushButton::clicked, this, [this]() { armTween(); });
 	connect(repairButton, &QPushButton::clicked, this, [this]() { toggleRepair(); });
+	connect(repairFeatherSpin, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
+			this, [this](int value) {
+		repairFeather = qMax(0, value);
+		syncView();
+	});
 	connect(clearRepairButton, &QPushButton::clicked, this, [this]() { clearRepair(); });
 	connect(addImprintButton, &QPushButton::clicked, this, [this]() {
 		if(imprints.size() >= 9)
@@ -1294,12 +1776,16 @@ void FrameSnedeWindow::buildUi()
 	{
 		QList<QPushButton *> pressButtons;
 		pressButtons << saveProjectButton << openProjectButton << closeProjectButton << processButton
+				<< processPauseButton << processResumeButton
 				<< scanButton << rescanButton << folderButton << restoreButton
 				<< wipeButton << moveButton << prevButton << nextButton << gotoButton
-				<< findDupButton << extractDupButton
+				<< findDupButton << extractDupButton << dupPauseButton << dupResumeButton
 				<< saveFormatButton << useFormatButton << deleteFormatButton
-				<< rangeButton << sourceRescanButton << sourceRangeButton
-				<< tweenButton << repairButton << clearRepairButton
+				<< rangeButton << sourceScanButton << sourceRescanButton << sourceRangeButton
+				<< sourceScanPauseButton << sourceScanResumeButton
+				<< sourceRescanPauseButton << sourceRescanResumeButton
+				<< sourceRangePauseButton << sourceRangeResumeButton
+				<< tweenButton << repairButton << clearRepairButton << drawFrameButton
 				<< addImprintButton << removeImprintButton;
 		for(int i = 0; i < pressButtons.size(); ++i)
 		{
@@ -1309,13 +1795,45 @@ void FrameSnedeWindow::buildUi()
 	}
 	connect(lockBox, &QCheckBox::toggled, this, [this](bool checked) {
 		cropLocked = checked;
-		syncView();
-		paintButtons();
+		if(!checked && pairOn && !applying)
+		{
+			setStatus(tr("De tweede referentie gaat uit. De lijnen en de perforatievierkanten zitten niet meer aan elkaar vast."), false);
+			clearPair(true);
+		}
+		else
+		{
+			syncView();
+			paintButtons();
+		}
+	});
+	connect(pairBox, &QCheckBox::toggled, this, [this](bool checked) {
+		if(!applying)
+			setPairEnabled(checked);
+	});
+	connect(pairSlider, static_cast<void (QSlider::*)(int)>(&QSlider::valueChanged),
+			this, [this](int value) {
+		pairSens = value;
+		pairLabel->setText(QString::number(value));
+	});
+	connect(pairSlider, &QSlider::sliderReleased, this, [this]() {
+		pairSens = pairSlider->value();
+		if(pairOn && !frames.isEmpty())
+			loadFrame(index);
 	});
 	connect(skippedBox, &QCheckBox::toggled, this, [this](bool checked) { applyBrowse(checked); });
 	connect(faultBrowseBox, &QCheckBox::toggled, this, [this](bool checked) { applyBrowse(checked); });
+	connect(edgeBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
+			this, [this](int) {
+		if(!applying && !frames.isEmpty())
+			loadFrame(index);
+	});
 	connect(sideBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
 			this, [this](int) {
+		if(!applying && pairOn)
+		{
+			clearPair(false);
+			setStatus(tr("De tweede referentie gaat uit omdat de kant verandert."), false);
+		}
 		if(!applying && !frames.isEmpty())
 			loadFrame(index);
 	});
@@ -1339,6 +1857,23 @@ void FrameSnedeWindow::buildUi()
 		if(!frames.isEmpty())
 			loadFrame(index);
 	});
+	const auto readPad = [this](int) {
+		if(applying)
+			return;
+		padLeft = padLeftSpin->value();
+		padRight = padRightSpin->value();
+		padTop = padTopSpin->value();
+		padBottom = padBottomSpin->value();
+		if(!realPerf && haveManual)
+			manualWindow = padLeft || padTop || padRight || padBottom;
+		applyHolePad();
+		tieCropToHole();
+		syncView();
+	};
+	connect(padLeftSpin, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged), this, readPad);
+	connect(padRightSpin, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged), this, readPad);
+	connect(padTopSpin, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged), this, readPad);
+	connect(padBottomSpin, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged), this, readPad);
 	connect(spinLeft, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
 			this, [this](int value) { changeOffset(0, value); });
 	connect(spinRight, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
@@ -1361,6 +1896,89 @@ void FrameSnedeWindow::buildUi()
 	loadImprintRow(imprintRow);
 	refreshFormats();
 	paintButtons();
+	syncView();
+}
+
+void FrameSnedeWindow::changeEvent(QEvent *event)
+{
+	if(event->type() == QEvent::LanguageChange)
+		retranslate();
+	QDialog::changeEvent(event);
+}
+
+void FrameSnedeWindow::retranslate()
+{
+	setWindowTitle(tr("Frame crop"));
+	const QList<QWidget *> widgets = findChildren<QWidget *>();
+	for(QWidget *widget : widgets)
+	{
+		if(widget == perfLabel)
+			continue;
+		const QByteArray source = widget->property("i18nSource").toByteArray();
+		if(source.isEmpty())
+			continue;
+		const QString text = tr(source.constData());
+		if(QLabel *label = qobject_cast<QLabel *>(widget))
+			label->setText(text);
+		else if(QPushButton *button = qobject_cast<QPushButton *>(widget))
+			button->setText(text);
+		else if(QCheckBox *box = qobject_cast<QCheckBox *>(widget))
+			box->setText(text);
+	}
+	for(QLineEdit *edit : findChildren<QLineEdit *>())
+	{
+		const QByteArray source = edit->property("i18nPlaceholder").toByteArray();
+		if(!source.isEmpty())
+			edit->setPlaceholderText(tr(source.constData()));
+	}
+	for(QComboBox *box : findChildren<QComboBox *>())
+	{
+		const QStringList sources = box->property("i18nItems").toStringList();
+		if(sources.isEmpty())
+			continue;
+		QSignalBlocker blocker(box);
+		for(int i = 0; i < sources.size() && i < box->count(); ++i)
+			box->setItemText(i, tr(sources.at(i).toUtf8().constData()));
+	}
+	for(QSpinBox *spin : findChildren<QSpinBox *>())
+	{
+		const QByteArray source = spin->property("i18nSpecial").toByteArray();
+		if(!source.isEmpty())
+			spin->setSpecialValueText(tr(source.constData()));
+	}
+	if(repairFeatherSpin)
+		repairFeatherSpin->setSuffix(tr(" px"));
+	if(tabs)
+	{
+		const char *names[] = {
+			"Project", "Bronmap", "Perforatie", "Lijnen", "Inprint", "Foute frames"
+		};
+		for(int i = 0; i < 6 && i < tabs->count(); ++i)
+			tabs->setTabText(i, tr(names[i]));
+		keepTabTextWhole(tabs);
+	}
+	paintRangeDisplay(rangeFromSpin, tr("Van: "));
+	paintRangeDisplay(rangeToSpin, tr("Tot: "));
+	paintRangeDisplay(sourceRangeFrom, tr("Van: "));
+	paintRangeDisplay(sourceRangeTo, tr("Tot: "));
+	paintRangeDisplay(referenceFrom, tr("Van: "));
+	paintRangeDisplay(referenceTo, tr("Tot: "));
+	if(lockBox)
+	{
+		const QFontMetrics metrics(lockBox->font());
+		lockBox->setMinimumWidth(metrics.boundingRect(lockBox->text()).width() + 48);
+	}
+	if(!realPerf && perfLabel)
+		perfLabel->setText(tr("Het groene vlak dekt de perforatie tot de rand. Sleep een zijde om die rand te zetten, of gebruik de groene randen hieronder. Het kader volgt die hoek."));
+	if(inputDir.isEmpty())
+		countLabel->setText(tr("Geen bronmap"));
+	else if(frames.size() == 1)
+		countLabel->setText(tr("1 beeld"));
+	else
+		countLabel->setText(tr("%1 beelden").arg(frames.size()));
+	paintButtons();
+	paintCounts();
+	updateTransport();
 	syncView();
 }
 
@@ -1570,7 +2188,8 @@ void FrameSnedeWindow::pingEngine(int attempt)
 
 void FrameSnedeWindow::setStatus(const QString &text, bool error)
 {
-	statusLabel->setText(text);
+	const QByteArray bytes = text.toUtf8();
+	statusLabel->setText(QCoreApplication::translate("QDialog", bytes.constData()));
 	statusLabel->setStyleSheet(error ? QString("color: #e15b4c;") : QString());
 }
 
@@ -1585,9 +2204,19 @@ void FrameSnedeWindow::paintButtons()
 	rescanButton->setEnabled(canRun && count > 0);
 	folderButton->setVisible(true);
 	folderButton->setEnabled(canRun);
+	sourceScanButton->setEnabled(canRun);
 	sourceRescanButton->setEnabled(canRun);
 	rangeButton->setEnabled(canRun && !frames.isEmpty());
 	sourceRangeButton->setEnabled(canRun && !frames.isEmpty());
+	const auto gateTask = [this](QPushButton *pause, QPushButton *resume, const char *task) {
+		pause->setEnabled(jobActive && activeTask == QLatin1String(task) && !pausing);
+		resume->setEnabled(!jobActive && pausedTask == QLatin1String(task));
+	};
+	gateTask(processPauseButton, processResumeButton, "process");
+	gateTask(sourceScanPauseButton, sourceScanResumeButton, "scan-first");
+	gateTask(sourceRescanPauseButton, sourceRescanResumeButton, "scan-full");
+	gateTask(sourceRangePauseButton, sourceRangeResumeButton, "scan-range");
+	gateTask(dupPauseButton, dupResumeButton, "duplicates");
 	rangeFromSpin->setEnabled(!jobActive && !frames.isEmpty());
 	rangeToSpin->setEnabled(!jobActive && !frames.isEmpty());
 	sourceRangeFrom->setEnabled(!jobActive && !frames.isEmpty());
@@ -1596,10 +2225,28 @@ void FrameSnedeWindow::paintButtons()
 	restoreButton->setEnabled(!jobActive && previous);
 	processButton->setEnabled(canRun && !outputDir.trimmed().isEmpty());
 	stopButton->setEnabled(jobActive);
+	if(sectionStopButton)
+		sectionStopButton->setEnabled(jobActive);
+	if(resetInputsButton)
+		resetInputsButton->setEnabled(!jobActive);
+	if(referenceBox)
+	{
+		const bool ready = !jobActive && !frames.isEmpty();
+		const bool referenceOn = ready && referenceBox->isChecked();
+		const bool referenceRange = referenceOn
+				&& referenceScope->currentData().toString() == QLatin1String("range");
+		referenceBox->setEnabled(ready);
+		referenceScope->setEnabled(referenceOn);
+		referenceFrom->setEnabled(referenceRange);
+		referenceTo->setEnabled(referenceRange);
+	}
 	chooseSourceButton->setEnabled(engineReady && !jobActive);
 	chooseOutputButton->setEnabled(!jobActive);
+	edgeBox->setEnabled(!frames.isEmpty() && !jobActive);
 	sideBox->setEnabled(!frames.isEmpty() && !jobActive);
 	sensitivitySlider->setEnabled(!frames.isEmpty() && !jobActive);
+	pairBox->setEnabled(!frames.isEmpty() && !jobActive);
+	pairSlider->setEnabled(pairOn && !jobActive);
 	bandSlider->setEnabled(!frames.isEmpty() && !jobActive);
 	const bool hold = skippedOnly && !cropLocked;
 	const bool lines = haveOffsets && !hold && !jobActive;
@@ -1632,9 +2279,15 @@ void FrameSnedeWindow::paintButtons()
 	else
 		moveButton->setText(tr("Ja, verplaats"));
 	if(confirmKind != ConfirmScan)
+	{
 		scanButton->setText(tr("Toon foute frames"));
+		sourceScanButton->setText(tr("Zoek foute frames"));
+	}
 	else
+	{
 		scanButton->setText(tr("Ja, scan"));
+		sourceScanButton->setText(tr("Ja, scan"));
+	}
 	if(confirmKind != ConfirmRescan)
 	{
 		rescanButton->setText(count == 1
@@ -1683,7 +2336,16 @@ void FrameSnedeWindow::paintButtons()
 	imprintText->setEnabled(editImprint);
 	repairButton->setEnabled(!jobActive && !frames.isEmpty());
 	clearRepairButton->setEnabled(!jobActive && haveRepair);
-	repairButton->setText(repairMode ? tr("Sleep het herstelvak") : tr("Teken herstelvak"));
+	repairFeatherSpin->setEnabled(!jobActive);
+	repairButton->setText(!repairMode ? tr("Teken herstelvak")
+			: (repairStep == 2 ? tr("Sleep de uitsnede") : tr("Sleep de grootte")));
+	drawFrameButton->setEnabled(!jobActive && !frames.isEmpty());
+	drawFrameButton->setText(drawFrameMode ? tr("Sleep de rechthoek") : tr("Teken frame"));
+	const bool canPad = !jobActive && (realPerf || haveManual);
+	padLeftSpin->setEnabled(canPad);
+	padRightSpin->setEnabled(canPad);
+	padTopSpin->setEnabled(canPad);
+	padBottomSpin->setEnabled(canPad);
 	imprintPlace->setEnabled(editImprint);
 	imprintColorButton->setEnabled(editImprint);
 	imprintTransparency->setEnabled(editImprint);
@@ -1709,33 +2371,46 @@ void FrameSnedeWindow::paintButtons()
 	{
 		lineHint->setText(tr("Alleen door foute frames houdt de lijnen vast. Fixeer afmetingen om het kader te verplaatsen."));
 	}
+	else if(drawFrameMode)
+	{
+		lineHint->setText(tr("Sleep een rechthoek om het beeld. Die rechthoek wordt het kader en blijft aan de perforatie hangen."));
+	}
+	else if(cropLocked && pairOn)
+	{
+		lineHint->setText(tr("De lijnen en beide perforatievierkanten zitten aan elkaar vast. Lukt het ene gat niet, dan geldt het andere. Sleep een vierkant om alles samen te verplaatsen."));
+	}
 	else if(cropLocked)
 	{
-		lineHint->setText(tr("De lijnen schuiven niet meer los van elkaar. Sleep het kader om het te verplaatsen. De maat blijft gelijk, en het kader blijft aan de perforatie hangen."));
+		lineHint->setText(tr("De lijnen schuiven niet meer los van elkaar. Sleep het kader om het te verplaatsen. Sleep een zijde van het groene vlak om de rand van de perforatie te zetten. Het kader schuift mee."));
 	}
 	else
 	{
-		lineHint->setText(tr("Positief is rechts of omlaag vanaf de ankerhoek. Sleep een lijn om hem te zetten."));
+		lineHint->setText(tr("Teken frame zet het kader met een rechthoek. Het groene vlak dekt de perforatie tot de rand. Sleep een zijde om die rand bij te stellen. Het kader volgt die hoek."));
 	}
 }
 
 void FrameSnedeWindow::syncView()
 {
 	const bool hold = skippedOnly && !cropLocked;
-	const bool canResize = haveOffsets && !hold && !cropLocked && !jobActive;
-	const bool canMove = haveOffsets && !hold && cropLocked && !jobActive;
+	const bool canResize = haveOffsets && !hold && !cropLocked && !jobActive && !drawFrameMode;
+	const bool canMove = haveOffsets && !hold && cropLocked && !jobActive && !drawFrameMode;
 	if(realPerf)
 		view->setPerforation(true, perfRect);
 	else
 		view->setPerforation(haveManual, manualRect);
-	const int ax = (anchorModeHole && realPerf) ? anchorX : 0;
-	const int ay = (anchorModeHole && realPerf) ? anchorY : 0;
+	{
+		const QRect partner = partnerRect();
+		view->setPartner(pairOn && !partner.isNull(), partner);
+	}
+	view->setDrawFrame(drawFrameMode && !jobActive);
+	view->setHoleDraggable(!jobActive && !drawFrameMode && !repairMode && (realPerf || haveManual));
+	const bool tied = anchorModeHole && (realPerf || haveManual);
+	const int ax = tied ? anchorX : 0;
+	const int ay = tied ? anchorY : 0;
 	view->setCrop(haveOffsets, ax, ay, offLeft, offRight, offTop, offBottom, canResize, canMove);
 	view->setRepairMode(repairMode && !jobActive);
-	if(haveRepair)
-		view->setRepair(true, ax + repairLeft, ay + repairTop, ax + repairRight, ay + repairBottom);
-	else
-		view->setRepair(false, 0, 0, 0, 0);
+	view->setRepairFeather(repairFeather);
+	showRepairs();
 	{
 		QSignalBlocker b1(spinLeft);
 		QSignalBlocker b2(spinRight);
@@ -1745,6 +2420,16 @@ void FrameSnedeWindow::syncView()
 		spinRight->setValue(offRight);
 		spinTop->setValue(offTop);
 		spinBottom->setValue(offBottom);
+	}
+	{
+		QSignalBlocker p1(padLeftSpin);
+		QSignalBlocker p2(padRightSpin);
+		QSignalBlocker p3(padTopSpin);
+		QSignalBlocker p4(padBottomSpin);
+		padLeftSpin->setValue(padLeft);
+		padRightSpin->setValue(padRight);
+		padTopSpin->setValue(padTop);
+		padBottomSpin->setValue(padBottom);
 	}
 	if(!haveOffsets)
 		cropSize->setText(tr("Nog geen kader"));
@@ -1786,30 +2471,54 @@ void FrameSnedeWindow::applyInfo(const QJsonObject &info)
 	realPerf = info.value("perforation").isObject();
 	haveManual = info.value("manual_perforation").isObject();
 	manualRect = QRect();
+	rawManual = QRect();
 	if(realPerf)
 	{
 		const QJsonObject perf = info.value("perforation").toObject();
 		perfSide = perf.value("side").toString();
-		anchorX = perf.value("anchor_x").toInt();
-		anchorY = perf.value("anchor_y").toInt();
-		perfRect = QRect(perf.value("x").toInt(), perf.value("y").toInt(),
+		rawPerf = QRect(perf.value("x").toInt(), perf.value("y").toInt(),
 				perf.value("width").toInt(), perf.value("height").toInt());
 		lastSuggestion = info.value("suggestion").toObject();
 	}
 	else
 	{
 		perfSide.clear();
-		anchorX = 0;
-		anchorY = 0;
-		perfRect = QRect();
+		rawPerf = QRect();
 		lastSuggestion = QJsonObject();
+		manualSide.clear();
 		if(haveManual)
 		{
 			const QJsonObject perf = info.value("manual_perforation").toObject();
-			manualRect = QRect(perf.value("x").toInt(), perf.value("y").toInt(),
+			rawManual = QRect(perf.value("x").toInt(), perf.value("y").toInt(),
 					perf.value("width").toInt(), perf.value("height").toInt());
+			manualSide = perf.value("side").toString();
+			if(manualSide.isEmpty())
+				manualSide = QString("left");
 		}
 	}
+	if(info.value("pair_role").toString() != QLatin1String("second"))
+	{
+		haveDetect = false;
+		havePartner = false;
+		if(realPerf)
+		{
+			const QJsonObject perf = info.value("perforation").toObject();
+			detectAx = perf.value("anchor_x").toInt();
+			detectAy = perf.value("anchor_y").toInt();
+			detectW = perf.value("width").toInt();
+			detectH = perf.value("height").toInt();
+			detectSide = perf.value("side").toString();
+			haveDetect = detectW >= 4 && detectH >= 4 && !detectSide.isEmpty();
+			const QJsonObject partner = info.value("partner").toObject();
+			if(partner.contains("anchor_x"))
+			{
+				partnerAx = partner.value("anchor_x").toInt();
+				partnerAy = partner.value("anchor_y").toInt();
+				havePartner = true;
+			}
+		}
+	}
+	applyHolePad();
 
 	const QJsonObject suggestion = info.value("suggestion").toObject();
 	if(realPerf && boxOk(suggestion) && (fallback || !haveOffsets))
@@ -1877,11 +2586,13 @@ void FrameSnedeWindow::loadFrame(int nextIndex)
 	updateTransport();
 	selectFaultRow();
 	view->clearImage();
-	const QString path = QString("/api/frame?index=%1&side=%2&band=%3&sensitivity=%4")
+	const QString path = QString("/api/frame?index=%1&side=%2&band=%3&sensitivity=%4&edge=%5")
 			.arg(index)
 			.arg(sideBox->currentData().toString())
 			.arg(QString::number(band, 'f', 3))
-			.arg(sensitivity);
+			.arg(sensitivity)
+			.arg(edgeName())
+			+ pairQuery();
 	send("GET", path, QByteArray(),
 			[this, token](const QJsonObject &info) {
 		if(token != loadGeneration)
@@ -1940,6 +2651,24 @@ void FrameSnedeWindow::updateTransport()
 		prevButton->setEnabled(index > 0);
 		nextButton->setEnabled(!frames.isEmpty() && index < frames.size() - 1);
 	}
+	if(frameSlider)
+	{
+		QSignalBlocker block(frameSlider);
+		if(skippedOnly)
+		{
+			const QList<int> ids = faultIndexes();
+			const int pos = ids.indexOf(index);
+			frameSlider->setRange(1, qMax(1, ids.size()));
+			frameSlider->setValue(pos < 0 ? 1 : pos + 1);
+			frameSlider->setEnabled(!ids.isEmpty());
+		}
+		else
+		{
+			frameSlider->setRange(1, qMax(1, frames.size()));
+			frameSlider->setValue(frames.isEmpty() ? 1 : index + 1);
+			frameSlider->setEnabled(!frames.isEmpty());
+		}
+	}
 	if(!gotoSpin->hasFocus())
 	{
 		QSignalBlocker block(gotoSpin);
@@ -1947,7 +2676,7 @@ void FrameSnedeWindow::updateTransport()
 		gotoSpin->setValue(frames.isEmpty() ? 1 : index + 1);
 	}
 	const int last = qMax(1, frames.size());
-	for(QSpinBox *spin : {rangeFromSpin, rangeToSpin, sourceRangeFrom, sourceRangeTo})
+	for(QSpinBox *spin : {rangeFromSpin, rangeToSpin, sourceRangeFrom, sourceRangeTo, referenceFrom, referenceTo})
 	{
 		QSignalBlocker block(spin);
 		spin->setRange(1, last);
@@ -2075,7 +2804,21 @@ void FrameSnedeWindow::rememberFaults()
 
 bool FrameSnedeWindow::readyForJob() const
 {
-	return engineReady && !jobActive && !inputDir.isEmpty() && haveOffsets && anchorModeHole;
+	return engineReady && !jobActive && !inputDir.isEmpty() && haveOffsets
+			&& (anchorModeHole || realPerf || haveManual);
+}
+
+void FrameSnedeWindow::ensureCropReady()
+{
+	if(anchorModeHole || !(realPerf || haveManual) || !haveOffsets)
+		return;
+	tieCropToHole();
+}
+
+QString FrameSnedeWindow::edgeName() const
+{
+	const QString value = edgeBox ? edgeBox->currentData().toString() : QString("dark");
+	return value == QLatin1String("clear") ? QString("clear") : QString("dark");
 }
 
 QString FrameSnedeWindow::jobSide() const
@@ -2083,8 +2826,12 @@ QString FrameSnedeWindow::jobSide() const
 	const QString chosen = sideBox->currentData().toString();
 	if(chosen != "auto")
 		return chosen;
-	if(realPerf)
+	if(realPerf && !perfSide.isEmpty())
 		return perfSide;
+	if(!manualSide.isEmpty())
+		return manualSide;
+	if(haveOffsets)
+		return QString("left");
 	return QString();
 }
 
@@ -2099,6 +2846,14 @@ QJsonObject FrameSnedeWindow::jobBody(bool subset) const
 	body.insert("side", jobSide());
 	body.insert("band", band);
 	body.insert("sensitivity", sensitivity);
+	body.insert("edge", edgeName());
+	QJsonObject pad;
+	pad.insert("left", padLeft);
+	pad.insert("top", padTop);
+	pad.insert("right", padRight);
+	pad.insert("bottom", padBottom);
+	body.insert("perf_pad", pad);
+	body.insert("manual_window", manualWindow || haveOffsets);
 	body.insert("offsets", offsets);
 	if(refW > 0 && refH > 0)
 	{
@@ -2127,16 +2882,13 @@ QJsonObject FrameSnedeWindow::jobBody(bool subset) const
 	}
 	body.insert("imprints", texts);
 	if(haveRepair)
-	{
-		QJsonObject repair;
-		repair.insert("left", repairLeft);
-		repair.insert("right", repairRight);
-		repair.insert("top", repairTop);
-		repair.insert("bottom", repairBottom);
-		body.insert("repair", repair);
-	}
+		body.insert("repair", repairObject());
 	else
 		body.insert("repair", QJsonValue());
+	if(pairOn && cropLocked)
+		body.insert("pair", pairObject());
+	else
+		body.insert("pair", QJsonValue());
 	return body;
 }
 
@@ -2212,6 +2964,7 @@ void FrameSnedeWindow::armRange(int from, int to)
 
 void FrameSnedeWindow::startScanJob(bool subset, bool fullFolder, const QStringList &onlyNames)
 {
+	ensureCropReady();
 	const QString side = jobSide();
 	if(!readyForJob() || side.isEmpty())
 	{
@@ -2232,6 +2985,15 @@ void FrameSnedeWindow::startScanJob(bool subset, bool fullFolder, const QStringL
 	const bool ranged = !onlyNames.isEmpty();
 	partialRange = ranged;
 	fullRescan = fullFolder && !ranged;
+	scanMerge = false;
+	if(ranged)
+		activeTask = QString("scan-range");
+	else if(subset)
+		activeTask = QString("scan-faults");
+	else if(fullFolder)
+		activeTask = QString("scan-full");
+	else
+		activeTask = QString("scan-first");
 	jobKind = QString("scan");
 	scanEta->setText(tr("Resterende tijd: berekenen..."));
 	statusEta->setText(scanEta->text());
@@ -2253,9 +3015,26 @@ void FrameSnedeWindow::startScanJob(bool subset, bool fullFolder, const QStringL
 			only.append(onlyNames.at(i));
 		body.insert("only", only);
 	}
+	if(!applyVisibleReference(body, false))
+	{
+		partialRange = false;
+		fullRescan = false;
+		activeTask.clear();
+		jobKind.clear();
+		return;
+	}
+	if(partialRange && referenceBox && referenceBox->isChecked()
+			&& referenceScope->currentData().toString() == QLatin1String("range"))
+	{
+		scanSummary->setText(tr("Deel van de map opnieuw meten, frames %1 tot %2...")
+				.arg(pendingRangeFrom).arg(pendingRangeTo));
+		setStatus(scanSummary->text(), false);
+	}
 	send("POST", "/api/scan", QJsonDocument(body).toJson(QJsonDocument::Compact),
 			[this](const QJsonObject &) {
 		haveScanned = true;
+		pausedTask.clear();
+		resuming = false;
 		beginJob();
 	},
 			[this](const QString &message) {
@@ -2268,6 +3047,7 @@ void FrameSnedeWindow::startScanJob(bool subset, bool fullFolder, const QStringL
 
 void FrameSnedeWindow::startProcess()
 {
+	ensureCropReady();
 	if(!readyForJob() || jobSide().isEmpty())
 	{
 		setStatus(tr("Er is nog geen perforatie gevonden om de lijnen aan vast te zetten."), true);
@@ -2285,17 +3065,116 @@ void FrameSnedeWindow::startProcess()
 	}
 	QJsonObject body = jobBody(false);
 	body.insert("output_dir", outputDir);
+	body.insert("input_dir", inputDir);
+	const QString project = projectNameEdit->text().trimmed();
+	body.insert("name", project.isEmpty() ? QDir(inputDir).dirName() : project);
+	if(!applyVisibleReference(body, true))
+		return;
 	outputBase = qMax(0, outputImages);
+	activeTask = QString("process");
+	scanMerge = false;
 	jobKind = QString("process");
-	processSummary->setText(tr("Bezig met uitsnijden..."));
+	if(referenceBox && referenceBox->isChecked()
+			&& referenceScope->currentData().toString() == QLatin1String("range"))
+		processSummary->setText(tr("Bezig met uitsnijden met het zichtbare beeld, frames %1 tot %2...")
+				.arg(qMin(referenceFrom->value(), referenceTo->value()))
+				.arg(qMax(referenceFrom->value(), referenceTo->value())));
+	else if(referenceBox && referenceBox->isChecked())
+		processSummary->setText(tr("Bezig met uitsnijden met het zichtbare beeld..."));
+	else
+		processSummary->setText(tr("Bezig met uitsnijden..."));
 	processEta->setText(tr("Resterende tijd: berekenen..."));
 	statusEta->setText(processEta->text());
 	setStatus(processSummary->text(), false);
 	send("POST", "/api/process", QJsonDocument(body).toJson(QJsonDocument::Compact),
-			[this](const QJsonObject &) { beginJob(); },
+			[this](const QJsonObject &) {
+		pausedTask.clear();
+		resuming = false;
+		beginJob();
+	},
 			[this](const QString &message) {
 		processSummary->setText(message);
 		setStatus(message, true);
+	});
+}
+
+void FrameSnedeWindow::pauseRunningJob()
+{
+	if(!jobActive || pausing)
+		return;
+	pausing = true;
+	paintButtons();
+	QJsonObject body = jobBody(false);
+	body.insert("input_dir", inputDir);
+	body.insert("output_dir", outputDir);
+	body.insert("crop_locked", cropLocked);
+	body.insert("aeo_project", linkedAeoProject);
+	const QString project = projectNameEdit->text().trimmed();
+	body.insert("name", project.isEmpty() ? QDir(inputDir).dirName() : project);
+	if(shiftSpin->value() > 0)
+		body.insert("shift_pixels", shiftSpin->value());
+	setStatus(tr("Pauzeren..."), false);
+	send("POST", "/api/pause", QJsonDocument(body).toJson(QJsonDocument::Compact),
+			[this](const QJsonObject &) {},
+			[this](const QString &message) {
+		pausing = false;
+		setStatus(message, true);
+		paintButtons();
+	});
+}
+
+void FrameSnedeWindow::continuePaused(const QString &task)
+{
+	if(jobActive || task.isEmpty() || pausedTask != task)
+		return;
+	activeTask = task;
+	scanMerge = task.startsWith(QLatin1String("scan"));
+	partialRange = task == QLatin1String("scan-range");
+	fullRescan = task == QLatin1String("scan-full");
+	if(task == QLatin1String("process"))
+	{
+		jobKind = QString("process");
+		outputBase = qMax(0, outputImages);
+		processSummary->setText(tr("Bezig met uitsnijden..."));
+		processEta->setText(tr("Resterende tijd: berekenen..."));
+		statusEta->setText(processEta->text());
+		setStatus(processSummary->text(), false);
+	}
+	else if(task == QLatin1String("duplicates"))
+	{
+		jobKind = QString("duplicates");
+		dupSummary->setText(tr("Identieke frames zoeken..."));
+		dupEta->setText(tr("Resterende tijd: berekenen..."));
+		statusEta->setText(dupEta->text());
+		setStatus(dupSummary->text(), false);
+	}
+	else
+	{
+		jobKind = QString("scan");
+		scanEta->setText(tr("Resterende tijd: berekenen..."));
+		statusEta->setText(scanEta->text());
+		if(task == QLatin1String("scan-range"))
+			scanSummary->setText(tr("Deel van de map opnieuw meten, frames %1 tot %2...")
+					.arg(pendingRangeFrom).arg(pendingRangeTo));
+		else if(task == QLatin1String("scan-full"))
+			scanSummary->setText(tr("Hele map opnieuw meten..."));
+		else
+			scanSummary->setText(tr("Map scannen..."));
+		setStatus(scanSummary->text(), false);
+	}
+	send("POST", "/api/resume", QByteArray("{}"),
+			[this](const QJsonObject &) {
+		resuming = true;
+		pausedTask.clear();
+		beginJob();
+	},
+			[this](const QString &message) {
+		scanMerge = false;
+		partialRange = false;
+		fullRescan = false;
+		resuming = false;
+		setStatus(message, true);
+		paintButtons();
 	});
 }
 
@@ -2307,6 +3186,205 @@ void FrameSnedeWindow::cancelJob()
 	send("POST", "/api/cancel", QByteArray("{}"),
 			[this](const QJsonObject &) {},
 			[this](const QString &message) { setStatus(message, true); });
+}
+
+void FrameSnedeWindow::resetInputs()
+{
+	if(jobActive)
+		return;
+	applying = true;
+	if(edgeBox)
+		edgeBox->setCurrentIndex(0);
+	if(sideBox)
+		sideBox->setCurrentIndex(0);
+	sensitivity = 50;
+	if(sensitivitySlider)
+		sensitivitySlider->setValue(50);
+	if(sensitivityLabel)
+		sensitivityLabel->setText(QString::number(50));
+	pairSens = 40;
+	if(pairSlider)
+		pairSlider->setValue(40);
+	if(pairLabel)
+		pairLabel->setText(QString::number(40));
+	band = 0.36;
+	if(bandSlider)
+		bandSlider->setValue(36);
+	if(bandLabel)
+		bandLabel->setText(QLatin1String("36%"));
+	padLeft = padTop = padRight = padBottom = 0;
+	for(QSpinBox *spin : {padLeftSpin, padRightSpin, padTopSpin, padBottomSpin})
+	{
+		if(spin)
+			spin->setValue(0);
+	}
+	if(lockBox)
+		lockBox->setChecked(false);
+	cropLocked = false;
+	if(shiftSpin)
+		shiftSpin->setValue(0);
+	if(repairFeatherSpin)
+		repairFeatherSpin->setValue(0);
+	haveRepair = false;
+	repairMode = false;
+	repairStep = 0;
+	repairPatches = QJsonArray();
+	drawFrameMode = false;
+	manualWindow = false;
+	haveOffsets = false;
+	fallback = true;
+	imprints = QJsonArray();
+	imprintRow = -1;
+	if(imprintGuard == false)
+		imprintGuard = true;
+	if(imprintText)
+		imprintText->clear();
+	if(imprintPlace)
+	{
+		const int place = imprintPlace->findData(QString("bottom-center"));
+		imprintPlace->setCurrentIndex(place >= 0 ? place : 0);
+	}
+	if(imprintColorButton)
+	{
+		imprintColorButton->setText(QString("#ffffff"));
+		imprintColorButton->setStyleSheet(QString("QPushButton { background: %1; color: #111111; }").arg(QString("#ffffff")));
+	}
+	if(imprintTransparency)
+		imprintTransparency->setValue(0);
+	if(imprintSize)
+		imprintSize->setValue(36);
+	if(imprintShift)
+		imprintShift->setValue(0);
+	if(imprintStart)
+		imprintStart->setValue(1);
+	if(imprintEnd)
+		imprintEnd->setValue(1000000);
+	imprintGuard = false;
+	refreshImprintList();
+	if(tweenSpanSpin)
+		tweenSpanSpin->setValue(1);
+	if(tweenCountSpin)
+		tweenCountSpin->setValue(1);
+	if(formatNameEdit)
+		formatNameEdit->clear();
+	const int last = qMax(1, frames.size());
+	for(QSpinBox *spin : {rangeFromSpin, sourceRangeFrom, referenceFrom})
+	{
+		if(spin)
+			spin->setValue(1);
+	}
+	for(QSpinBox *spin : {rangeToSpin, sourceRangeTo, referenceTo})
+	{
+		if(spin)
+			spin->setValue(last);
+	}
+	if(referenceBox)
+		referenceBox->setChecked(false);
+	if(referenceScope)
+		referenceScope->setCurrentIndex(0);
+	setBrowseChecked(false);
+	skippedOnly = false;
+	clearPair(false);
+	applying = false;
+	syncView();
+	paintButtons();
+	if(!frames.isEmpty())
+		loadFrame(index);
+	setStatus(tr("Invoer staat weer op de beginwaarden. Bronmap en doelmap blijven staan."), false);
+}
+
+QJsonObject FrameSnedeWindow::visibleReference() const
+{
+	const bool tied = anchorModeHole && (realPerf || haveManual);
+	const QRect hole = realPerf ? perfRect : manualRect;
+	const QString side = realPerf ? perfSide : manualSide;
+	if(!haveOffsets || hole.width() < 4 || hole.height() < 4 || side.isEmpty())
+		return QJsonObject();
+	const int ax = tied ? anchorX : 0;
+	const int ay = tied ? anchorY : 0;
+	QJsonObject crop;
+	crop.insert("left", ax + offLeft);
+	crop.insert("top", ay + offTop);
+	crop.insert("right", ax + offRight);
+	crop.insert("bottom", ay + offBottom);
+	QJsonObject perf;
+	perf.insert("x", hole.x());
+	perf.insert("y", hole.y());
+	perf.insert("width", hole.width());
+	perf.insert("height", hole.height());
+	perf.insert("side", side);
+	QJsonObject fixed;
+	fixed.insert("crop", crop);
+	fixed.insert("perforation", perf);
+	return fixed;
+}
+
+QStringList FrameSnedeWindow::referenceNames() const
+{
+	QStringList names;
+	if(frames.isEmpty() || !referenceFrom || !referenceTo)
+		return names;
+	const int last = frames.size();
+	const int from = qBound(1, qMin(referenceFrom->value(), referenceTo->value()), last);
+	const int to = qBound(1, qMax(referenceFrom->value(), referenceTo->value()), last);
+	for(int i = from - 1; i < to; ++i)
+		names.append(frames.at(i));
+	return names;
+}
+
+bool FrameSnedeWindow::applyVisibleReference(QJsonObject &body, bool cropping)
+{
+	if(!referenceBox || !referenceBox->isChecked())
+		return true;
+	const QJsonObject fixed = visibleReference();
+	if(fixed.isEmpty())
+	{
+		setStatus(tr("Het zichtbare beeld heeft nog geen lijnen en perforatie."), true);
+		return false;
+	}
+	body.insert("fixed_reference", fixed);
+	if(!referenceScope || referenceScope->currentData().toString() != QLatin1String("range"))
+		return true;
+	const QStringList names = referenceNames();
+	if(names.isEmpty())
+	{
+		setStatus(tr("Er zijn geen frames in dit bereik."), true);
+		return false;
+	}
+	QSet<QString> allowed;
+	QJsonArray list;
+	for(int i = 0; i < names.size(); ++i)
+	{
+		allowed.insert(names.at(i));
+		list.append(names.at(i));
+	}
+	if(body.contains("only"))
+	{
+		QJsonArray kept;
+		const QJsonArray current = body.value("only").toArray();
+		for(int i = 0; i < current.size(); ++i)
+		{
+			if(allowed.contains(current.at(i).toString()))
+				kept.append(current.at(i));
+		}
+		if(kept.isEmpty())
+		{
+			setStatus(tr("Er zijn geen frames in dit bereik."), true);
+			return false;
+		}
+		body.insert("only", kept);
+		return true;
+	}
+	if(cropping)
+	{
+		body.insert("range_names", list);
+		return true;
+	}
+	body.insert("only", list);
+	partialRange = true;
+	pendingRangeFrom = qBound(1, qMin(referenceFrom->value(), referenceTo->value()), frames.size());
+	pendingRangeTo = qBound(1, qMax(referenceFrom->value(), referenceTo->value()), frames.size());
+	return true;
 }
 
 void FrameSnedeWindow::beginJob()
@@ -2354,6 +3432,7 @@ void FrameSnedeWindow::onJob(const QJsonObject &job)
 		return;
 	}
 	jobActive = false;
+	pausing = false;
 	pollTimer->stop();
 	const QString kind = job.value("kind").toString();
 	if(kind == "scan")
@@ -2372,7 +3451,9 @@ void FrameSnedeWindow::showProgress(const QJsonObject &job)
 {
 	QString label = tr("Bezig");
 	const QString kind = job.value("kind").toString();
-	if(kind == "scan")
+	if(pausing || job.value("pausing").toBool())
+		label = tr("Pauzeren...");
+	else if(kind == "scan")
 		label = (job.value("rescan").toBool() || fullRescan) ? tr("Her-scan") : tr("Scannen");
 	else if(kind == "duplicates")
 		label = tr("Identieke frames");
@@ -2417,6 +3498,10 @@ void FrameSnedeWindow::finishScan(const QJsonObject &job)
 	const QString error = job.value("error").toString();
 	if(!error.isEmpty())
 	{
+		if(resuming)
+			pausedTask = activeTask;
+		resuming = false;
+		scanMerge = false;
 		fullRescan = false;
 		partialRange = false;
 		scanSummary->setText(error);
@@ -2455,8 +3540,10 @@ void FrameSnedeWindow::finishScan(const QJsonObject &job)
 		}
 	}
 
+	const bool paused = job.value("paused").toBool();
+	const bool mergeChecked = partialRange || paused || scanMerge;
 	QHash<QString, QString> next;
-	if(partialRange)
+	if(mergeChecked)
 	{
 		next = faults;
 		QSet<QString>::const_iterator checkedIt = checked.constBegin();
@@ -2497,7 +3584,13 @@ void FrameSnedeWindow::finishScan(const QJsonObject &job)
 	}
 	faults = next;
 
-	const QString stopped = job.value("cancelled").toBool() ? tr("Gestopt. ") : QString();
+	QString stopped;
+	if(paused)
+		stopped = tr("Gepauzeerd. Klik Ga verder. ");
+	else if(job.value("cancelled").toBool())
+		stopped = tr("Gestopt. ");
+	else if(scanMerge)
+		stopped = tr("Verdergegaan. ");
 	QString summary;
 	if(partialRange)
 	{
@@ -2547,6 +3640,12 @@ void FrameSnedeWindow::finishScan(const QJsonObject &job)
 				.arg(job.value("failed").toInt())
 				.arg(job.value("total").toInt());
 	}
+	if(paused)
+		pausedTask = activeTask;
+	else
+		pausedTask.clear();
+	resuming = false;
+	scanMerge = false;
 	fullRescan = false;
 	partialRange = false;
 	int keptLeft = 0;
@@ -2593,15 +3692,25 @@ void FrameSnedeWindow::finishProcess(const QJsonObject &job)
 	const QString error = job.value("error").toString();
 	if(!error.isEmpty())
 	{
+		if(resuming)
+			pausedTask = activeTask;
+		resuming = false;
 		processSummary->setText(error);
 		setStatus(error, true);
 		return;
 	}
+	const bool paused = job.value("paused").toBool();
 	QString summary = tr("%1 frames uitgesneden, %2 overgeslagen.")
 			.arg(job.value("succeeded").toInt())
 			.arg(job.value("failed").toInt());
-	if(job.value("cancelled").toBool())
+	if(paused)
+	{
+		pausedTask = QString("process");
+		summary = tr("Gepauzeerd. Klik Ga verder om de rest uit te snijden. ") + summary;
+	}
+	else if(job.value("cancelled").toBool())
 		summary = tr("Gestopt. ") + summary;
+	resuming = false;
 	const QString report = job.value("report_path").toString();
 	if(!report.isEmpty())
 		summary += tr(" Rapport: %1").arg(report);
@@ -2656,6 +3765,8 @@ void FrameSnedeWindow::paintCounts()
 	dupCountDisplay->setText(duplicateNames.size() == 1
 			? tr("Dubbele frames: 1")
 			: tr("Dubbele frames: %1").arg(duplicateNames.size()));
+	faultCountDisplay->updateGeometry();
+	dupCountDisplay->updateGeometry();
 }
 
 void FrameSnedeWindow::refreshOutputCount()
@@ -2724,6 +3835,7 @@ void FrameSnedeWindow::armDuplicates()
 
 void FrameSnedeWindow::startDuplicates()
 {
+	ensureCropReady();
 	const QString side = jobSide();
 	if(!readyForJob() || side.isEmpty())
 	{
@@ -2733,6 +3845,8 @@ void FrameSnedeWindow::startDuplicates()
 	duplicateNames.clear();
 	duplicateMessages.clear();
 	rebuildDuplicates();
+	activeTask = QString("duplicates");
+	scanMerge = false;
 	QJsonObject body = jobBody(false);
 	if(shiftSpin->value() > 0)
 		body.insert("shift_pixels", shiftSpin->value());
@@ -2742,7 +3856,11 @@ void FrameSnedeWindow::startDuplicates()
 	statusEta->setText(dupEta->text());
 	setStatus(dupSummary->text(), false);
 	send("POST", "/api/duplicates", QJsonDocument(body).toJson(QJsonDocument::Compact),
-			[this](const QJsonObject &) { beginJob(); },
+			[this](const QJsonObject &) {
+		pausedTask.clear();
+		resuming = false;
+		beginJob();
+	},
 			[this](const QString &message) {
 		dupSummary->setText(message);
 		setStatus(message, true);
@@ -2755,10 +3873,23 @@ void FrameSnedeWindow::finishDuplicates(const QJsonObject &job)
 	const QString error = job.value("error").toString();
 	if(!error.isEmpty())
 	{
+		if(resuming)
+			pausedTask = activeTask;
+		resuming = false;
 		dupSummary->setText(error);
 		setStatus(error, true);
 		return;
 	}
+	if(job.value("paused").toBool())
+	{
+		pausedTask = QString("duplicates");
+		resuming = false;
+		dupSummary->setText(tr("Gepauzeerd. Klik Ga verder om de rest te vergelijken."));
+		setStatus(dupSummary->text(), false);
+		return;
+	}
+	resuming = false;
+	pausedTask.clear();
 	duplicateNames.clear();
 	duplicateMessages.clear();
 	const QJsonArray found = job.value("duplicates").toArray();
@@ -2934,6 +4065,23 @@ void FrameSnedeWindow::saveFormat()
 	stored.insert("side", side.isEmpty() ? sideBox->currentData().toString() : side);
 	stored.insert("sensitivity", sensitivity);
 	stored.insert("band", band);
+	stored.insert("edge", edgeName());
+	stored.insert("pad_left", padLeft);
+	stored.insert("pad_top", padTop);
+	stored.insert("pad_right", padRight);
+	stored.insert("pad_bottom", padBottom);
+	if(pairOn && cropLocked)
+	{
+		stored.insert("pair", true);
+		stored.insert("pair_dx", pairDx);
+		stored.insert("pair_dy", pairDy);
+		stored.insert("pair_px", pairPx);
+		stored.insert("pair_py", pairPy);
+		stored.insert("pair_w", pairPw);
+		stored.insert("pair_h", pairPh);
+		stored.insert("pair_side", pairSide);
+		stored.insert("pair_sens", pairSens);
+	}
 	settings.setValue(name, QString::fromUtf8(QJsonDocument(stored).toJson(QJsonDocument::Compact)));
 	settings.endGroup();
 	refreshFormats();
@@ -2976,6 +4124,22 @@ void FrameSnedeWindow::useFormat()
 	}
 	sensitivity = qBound(0, stored.value("sensitivity").toInt(sensitivity), 100);
 	band = stored.value("band").toDouble(band);
+	if(stored.contains("pad_left"))
+	{
+		padLeft = stored.value("pad_left").toInt();
+		padTop = stored.value("pad_top").toInt();
+		padRight = stored.value("pad_right").toInt();
+		padBottom = stored.value("pad_bottom").toInt();
+		applyHolePad();
+	}
+	{
+		const int edgeIndex = edgeBox->findData(stored.value("edge").toString("dark"));
+		if(edgeIndex >= 0)
+		{
+			QSignalBlocker block(edgeBox);
+			edgeBox->setCurrentIndex(edgeIndex);
+		}
+	}
 	if(band < 0.08)
 		band = 0.08;
 	if(band > 0.50)
@@ -2997,6 +4161,27 @@ void FrameSnedeWindow::useFormat()
 		QSignalBlocker block(lockBox);
 		lockBox->setChecked(true);
 	}
+	pairOn = stored.value("pair").toBool() && !stored.value("pair_side").toString().isEmpty();
+	if(pairOn)
+	{
+		pairDx = stored.value("pair_dx").toInt();
+		pairDy = stored.value("pair_dy").toInt();
+		pairPx = stored.value("pair_px").toDouble();
+		pairPy = stored.value("pair_py").toDouble();
+		pairPw = stored.value("pair_w").toInt();
+		pairPh = stored.value("pair_h").toInt();
+		pairSide = stored.value("pair_side").toString();
+		pairSens = qBound(0, stored.value("pair_sens").toInt(pairSens), 100);
+	}
+	{
+		QSignalBlocker block(pairBox);
+		pairBox->setChecked(pairOn);
+	}
+	{
+		QSignalBlocker block(pairSlider);
+		pairSlider->setValue(pairSens);
+	}
+	pairLabel->setText(QString::number(pairSens));
 	applyOffsets(left, right, top, bottom, true);
 	formatNameEdit->setText(name);
 	setStatus(tr("Formaat %1 staat aan. De maat blijft gelijk.").arg(name), false);
@@ -3126,6 +4311,297 @@ void FrameSnedeWindow::writeImprintRow()
 	pushStamps();
 }
 
+void FrameSnedeWindow::applyHolePad()
+{
+	const bool measured = realPerf && !rawPerf.isNull();
+	const bool manual = !measured && haveManual && !rawManual.isNull();
+	if(!measured && !manual)
+	{
+		anchorX = 0;
+		anchorY = 0;
+		perfRect = QRect();
+		return;
+	}
+	const QRect raw = measured ? rawPerf : rawManual;
+	const QString side = measured ? perfSide : manualSide;
+	int left = padLeft;
+	int top = padTop;
+	int right = padRight;
+	int bottom = padBottom;
+	if(raw.width() + left + right < 8)
+	{
+		const int overflow = 8 - (raw.width() + left + right);
+		if(qAbs(right) >= qAbs(left))
+			right += overflow;
+		else
+			left += overflow;
+	}
+	if(raw.height() + top + bottom < 8)
+	{
+		const int overflow = 8 - (raw.height() + top + bottom);
+		if(qAbs(bottom) >= qAbs(top))
+			bottom += overflow;
+		else
+			top += overflow;
+	}
+	padLeft = left;
+	padTop = top;
+	padRight = right;
+	padBottom = bottom;
+	int x1 = raw.x() - left;
+	int y1 = raw.y() - top;
+	int x2 = raw.x() + raw.width() + right;
+	int y2 = raw.y() + raw.height() + bottom;
+	if(fullW > 0 && fullH > 0)
+	{
+		const int limitX = qMax(0, fullW - 2);
+		const int limitY = qMax(0, fullH - 2);
+		x1 = qBound(0, x1, limitX);
+		y1 = qBound(0, y1, limitY);
+		x2 = qBound(x1 + 1, x2, qMax(1, fullW));
+		y2 = qBound(y1 + 1, y2, qMax(1, fullH));
+		if(x2 - x1 < 4)
+			x2 = qMin(qMax(1, fullW), x1 + 4);
+		if(y2 - y1 < 4)
+			y2 = qMin(qMax(1, fullH), y1 + 4);
+	}
+	padLeft = raw.x() - x1;
+	padTop = raw.y() - y1;
+	padRight = x2 - (raw.x() + raw.width());
+	padBottom = y2 - (raw.y() + raw.height());
+	const QRect shown(x1, y1, x2 - x1, y2 - y1);
+	if(measured)
+		perfRect = shown;
+	else
+		manualRect = shown;
+	if(side == QLatin1String("left"))
+	{
+		anchorX = x2;
+		anchorY = y1;
+	}
+	else if(side == QLatin1String("right"))
+	{
+		anchorX = x1;
+		anchorY = y1;
+	}
+	else if(side == QLatin1String("top"))
+	{
+		anchorX = x1;
+		anchorY = y2;
+	}
+	else
+	{
+		anchorX = x1;
+		anchorY = y1;
+	}
+}
+
+void FrameSnedeWindow::placeHole(int x, int y, int w, int h)
+{
+	const bool measured = realPerf && !rawPerf.isNull();
+	const QRect raw = measured ? rawPerf : rawManual;
+	if(raw.isNull() || w < 8 || h < 8)
+		return;
+	if(!measured)
+		manualWindow = true;
+	padLeft = raw.x() - x;
+	padRight = (x + w) - (raw.x() + raw.width());
+	padTop = raw.y() - y;
+	padBottom = (y + h) - (raw.y() + raw.height());
+	applyHolePad();
+	tieCropToHole();
+	syncView();
+}
+
+void FrameSnedeWindow::tieCropToHole()
+{
+	if(!(realPerf || haveManual))
+		return;
+	if(!anchorModeHole && haveOffsets)
+	{
+		offLeft -= anchorX;
+		offRight -= anchorX;
+		offTop -= anchorY;
+		offBottom -= anchorY;
+		fallback = false;
+	}
+	anchorModeHole = true;
+}
+
+void FrameSnedeWindow::setPairEnabled(bool on)
+{
+	if(!on)
+	{
+		clearPair(true);
+		setStatus(tr("De tweede referentie staat uit. Het kader hangt weer aan één perforatie."), false);
+		return;
+	}
+	if(!cropLocked)
+	{
+		QSignalBlocker block(lockBox);
+		lockBox->setChecked(true);
+		cropLocked = true;
+	}
+	if(!capturePair())
+	{
+		QSignalBlocker block(pairBox);
+		pairBox->setChecked(false);
+		pairOn = false;
+		setStatus(tr("Er is geen tweede perforatie op dit frame om vast te zetten."), true);
+		syncView();
+		paintButtons();
+		return;
+	}
+	pairOn = true;
+	setStatus(tr("De twee perforaties en de lijnen zitten aan elkaar vast. Lukt het ene gat niet, dan geldt het andere."), false);
+	syncView();
+	paintButtons();
+	if(!frames.isEmpty())
+		loadFrame(index);
+}
+
+bool FrameSnedeWindow::capturePair()
+{
+	if(!haveDetect || !havePartner || fullW < 1 || fullH < 1)
+		return false;
+	if(qAbs(partnerAx - detectAx) < 4 && qAbs(partnerAy - detectAy) < 4)
+		return false;
+	pairDx = partnerAx - detectAx;
+	pairDy = partnerAy - detectAy;
+	pairPx = double(detectAx) / double(fullW);
+	pairPy = double(detectAy) / double(fullH);
+	pairPw = detectW;
+	pairPh = detectH;
+	pairSide = detectSide;
+	if(pairSlider)
+		pairSens = pairSlider->value();
+	return true;
+}
+
+void FrameSnedeWindow::clearPair(bool reload)
+{
+	pairOn = false;
+	pairDx = 0;
+	pairDy = 0;
+	pairPx = 0.0;
+	pairPy = 0.0;
+	pairPw = 0;
+	pairPh = 0;
+	pairSide.clear();
+	if(pairBox)
+	{
+		QSignalBlocker block(pairBox);
+		pairBox->setChecked(false);
+	}
+	syncView();
+	paintButtons();
+	if(reload && !frames.isEmpty())
+		loadFrame(index);
+}
+
+QRect FrameSnedeWindow::partnerRect() const
+{
+	if(!pairOn || !cropLocked)
+		return QRect();
+	const bool measured = realPerf && !perfRect.isNull();
+	const bool placed = !measured && haveManual && !manualRect.isNull();
+	if(!measured && !placed)
+		return QRect();
+	const QRect hole = measured ? perfRect : manualRect;
+	QString side = measured ? perfSide : manualSide;
+	if(side.isEmpty())
+		side = pairSide;
+	if(hole.width() < 4 || hole.height() < 4)
+		return QRect();
+	int x = anchorX + pairDx;
+	int y = anchorY + pairDy;
+	if(side == QLatin1String("left"))
+		x -= hole.width();
+	else if(side == QLatin1String("top"))
+		y -= hole.height();
+	return QRect(x, y, hole.width(), hole.height());
+}
+
+QString FrameSnedeWindow::pairQuery() const
+{
+	if(!pairOn || !cropLocked || pairSide.isEmpty())
+		return QString();
+	return QString("&pair=1&pdx=%1&pdy=%2&px=%3&py=%4&pw=%5&ph=%6&pside=%7&psens=%8")
+			.arg(pairDx)
+			.arg(pairDy)
+			.arg(QString::number(pairPx, 'f', 6))
+			.arg(QString::number(pairPy, 'f', 6))
+			.arg(pairPw)
+			.arg(pairPh)
+			.arg(pairSide)
+			.arg(pairSens);
+}
+
+QJsonObject FrameSnedeWindow::pairObject() const
+{
+	QJsonObject pair;
+	pair.insert("enabled", true);
+	pair.insert("sensitivity", pairSens);
+	pair.insert("dx", pairDx);
+	pair.insert("dy", pairDy);
+	pair.insert("primary_x", pairPx);
+	pair.insert("primary_y", pairPy);
+	pair.insert("primary_w", pairPw);
+	pair.insert("primary_h", pairPh);
+	pair.insert("side", pairSide);
+	return pair;
+}
+
+void FrameSnedeWindow::toggleDrawFrame()
+{
+	if(jobActive || frames.isEmpty())
+	{
+		setStatus(tr("Open eerst een bronmap."), true);
+		return;
+	}
+	drawFrameMode = !drawFrameMode;
+	if(drawFrameMode)
+		repairMode = false;
+	setStatus(drawFrameMode
+			? tr("Sleep een rechthoek om het beeld. Die rechthoek wordt het kader.")
+			: tr("Het kader blijft staan."), false);
+	syncView();
+	paintButtons();
+}
+
+void FrameSnedeWindow::setFrameRect(int x0, int y0, int x1, int y1)
+{
+	drawFrameMode = false;
+	if(realPerf || haveManual)
+	{
+		applyHolePad();
+		anchorModeHole = true;
+	}
+	const bool tied = anchorModeHole && (realPerf || haveManual);
+	const int ax = tied ? anchorX : 0;
+	const int ay = tied ? anchorY : 0;
+	const int left = qMin(x0, x1) - ax;
+	const int right = qMax(x0, x1) - ax;
+	const int top = qMin(y0, y1) - ay;
+	const int bottom = qMax(y0, y1) - ay;
+	if(right - left < 8 || bottom - top < 8)
+	{
+		setStatus(tr("Teken een grotere rechthoek om het beeld."), true);
+		syncView();
+		paintButtons();
+		return;
+	}
+	fallback = false;
+	applyOffsets(left, right, top, bottom, true);
+	if(refW == 0)
+	{
+		refW = fullW;
+		refH = fullH;
+	}
+	setStatus(tr("Het kader volgt de getekende rechthoek. Verschuif het groene venster om het op de perforatie te zetten."), false);
+	paintButtons();
+}
+
 void FrameSnedeWindow::toggleRepair()
 {
 	if(jobActive || frames.isEmpty())
@@ -3134,8 +4610,11 @@ void FrameSnedeWindow::toggleRepair()
 		return;
 	}
 	repairMode = !repairMode;
+	repairStep = repairMode ? 1 : 0;
+	if(repairMode)
+		drawFrameMode = false;
 	setStatus(repairMode
-			? tr("Sleep een rechthoek over het wit en het zwart dat in het beeld valt.")
+			? tr("Sleep de grootte van het herstelvak in een hoek van het kader.")
 			: tr("Het herstelvak blijft staan."), false);
 	syncView();
 	paintButtons();
@@ -3145,29 +4624,147 @@ void FrameSnedeWindow::clearRepair()
 {
 	haveRepair = false;
 	repairMode = false;
+	repairStep = 0;
+	repairPatches = QJsonArray();
 	syncView();
 	paintButtons();
 	setStatus(tr("Het herstelvak is gewist."), false);
 }
 
+QJsonObject FrameSnedeWindow::repairObject() const
+{
+	QJsonObject repair;
+	repair.insert("feather", repairFeather);
+	repair.insert("patches", repairPatches);
+	return repair;
+}
+
+void FrameSnedeWindow::showRepairs()
+{
+	const bool tied = anchorModeHole && (realPerf || haveManual);
+	const int ax = tied ? anchorX : 0;
+	const int ay = tied ? anchorY : 0;
+	QList<FrameSnedeView::RepairPatch> shown;
+	for(int i = 0; i < repairPatches.size(); ++i)
+	{
+		const QJsonObject item = repairPatches.at(i).toObject();
+		FrameSnedeView::RepairPatch patch;
+		patch.dest = QRect(
+				QPoint(ax + item.value("left").toInt(), ay + item.value("top").toInt()),
+				QPoint(ax + item.value("right").toInt() - 1, ay + item.value("bottom").toInt() - 1));
+		patch.neighbor = !item.contains("source_left");
+		if(!patch.neighbor)
+		{
+			patch.source = QRect(
+					QPoint(ax + item.value("source_left").toInt(), ay + item.value("source_top").toInt()),
+					QPoint(ax + item.value("source_right").toInt() - 1, ay + item.value("source_bottom").toInt() - 1));
+		}
+		shown.append(patch);
+	}
+	view->setRepairs(shown);
+	if(repairMode && repairStep == 2)
+		view->setPendingRepair(true, ax + pendingLeft, ay + pendingTop, ax + pendingRight, ay + pendingBottom);
+	else
+		view->setPendingRepair(false, 0, 0, 0, 0);
+}
+
 void FrameSnedeWindow::setRepairRect(int x0, int y0, int x1, int y1)
 {
-	const int ax = (anchorModeHole && realPerf) ? anchorX : 0;
-	const int ay = (anchorModeHole && realPerf) ? anchorY : 0;
-	repairLeft = qMin(x0, x1) - ax;
-	repairRight = qMax(x0, x1) - ax;
-	repairTop = qMin(y0, y1) - ay;
-	repairBottom = qMax(y0, y1) - ay;
-	if(repairRight - repairLeft < 4 || repairBottom - repairTop < 4)
+	if(!haveOffsets)
 	{
-		setStatus(tr("Teken een grotere rechthoek over het stuk dat weg moet."), true);
+		setStatus(tr("Zet eerst het kader. Het herstelvak komt in een hoek van dat kader."), true);
 		return;
 	}
+	const bool tied = anchorModeHole && (realPerf || haveManual);
+	const int ax = tied ? anchorX : 0;
+	const int ay = tied ? anchorY : 0;
+	const int cropLeft = ax + offLeft;
+	const int cropTop = ay + offTop;
+	const int cropRight = ax + offRight;
+	const int cropBottom = ay + offBottom;
+	if(repairStep != 2)
+	{
+		int width = qMax(x0, x1) - qMin(x0, x1);
+		int height = qMax(y0, y1) - qMin(y0, y1);
+		if(width < 4 || height < 4)
+		{
+			setStatus(tr("Teken een grotere rechthoek over het stuk dat weg moet."), true);
+			return;
+		}
+		width = qMin(width, cropRight - cropLeft);
+		height = qMin(height, cropBottom - cropTop);
+		const int midX = (qMin(x0, x1) + qMax(x0, x1)) / 2;
+		const int midY = (qMin(y0, y1) + qMax(y0, y1)) / 2;
+		const bool rightSide = midX >= (cropLeft + cropRight) / 2;
+		const bool bottomSide = midY >= (cropTop + cropBottom) / 2;
+		const int destLeft = rightSide ? cropRight - width : cropLeft;
+		const int destTop = bottomSide ? cropBottom - height : cropTop;
+		pendingCorner = (bottomSide ? 2 : 0) + (rightSide ? 1 : 0);
+		pendingLeft = destLeft - ax;
+		pendingRight = destLeft + width - ax;
+		pendingTop = destTop - ay;
+		pendingBottom = destTop + height - ay;
+		repairStep = 2;
+		syncView();
+		paintButtons();
+		setStatus(tr("Sleep nu de uitsnede die dat hoekstuk moet vullen."), false);
+		return;
+	}
+	const int sourceLeft = qMin(x0, x1) - ax;
+	const int sourceRight = qMax(x0, x1) - ax;
+	const int sourceTop = qMin(y0, y1) - ay;
+	const int sourceBottom = qMax(y0, y1) - ay;
+	if(sourceRight - sourceLeft < 4 || sourceBottom - sourceTop < 4)
+	{
+		setStatus(tr("Teken een grotere uitsnede om het hoekstuk te vullen."), true);
+		return;
+	}
+	QJsonObject patch;
+	patch.insert("corner", pendingCorner);
+	patch.insert("left", pendingLeft);
+	patch.insert("right", pendingRight);
+	patch.insert("top", pendingTop);
+	patch.insert("bottom", pendingBottom);
+	patch.insert("source_left", sourceLeft);
+	patch.insert("source_right", sourceRight);
+	patch.insert("source_top", sourceTop);
+	patch.insert("source_bottom", sourceBottom);
+	QJsonArray next;
+	for(int i = 0; i < repairPatches.size(); ++i)
+	{
+		const QJsonObject item = repairPatches.at(i).toObject();
+		if(item.value("corner").toInt(-1) != pendingCorner)
+			next.append(item);
+	}
+	if(next.size() >= 4)
+	{
+		setStatus(tr("Er staan al vier hoeken. Wis het herstelvak om opnieuw te beginnen."), true);
+		return;
+	}
+	next.append(patch);
+	repairPatches = next;
 	haveRepair = true;
-	repairMode = false;
+	repairStep = 1;
 	syncView();
 	paintButtons();
-	setStatus(tr("Het herstelvak vervangt dat stuk door het beeld er vlak naast. Het gaat mee bij het uitsnijden."), false);
+	setStatus(tr("Het hoekstuk is gevuld met die uitsnede. Je kunt nog een hoek doen, tot vier."), false);
+}
+
+void FrameSnedeWindow::slideFrame(int value)
+{
+	if(frames.isEmpty())
+		return;
+	int next = value - 1;
+	if(skippedOnly)
+	{
+		const QList<int> ids = faultIndexes();
+		if(value < 1 || value > ids.size())
+			return;
+		next = ids.at(value - 1);
+	}
+	if(next < 0 || next >= frames.size() || next == index)
+		return;
+	loadFrame(next);
 }
 
 void FrameSnedeWindow::pushStamps()
@@ -3289,6 +4886,17 @@ void FrameSnedeWindow::openSource(const QString &path)
 		refreshImprintList();
 		haveRepair = false;
 		repairMode = false;
+		repairStep = 0;
+		repairPatches = QJsonArray();
+		drawFrameMode = false;
+		if(!restoring)
+		{
+			padLeft = 0;
+			padTop = 0;
+			padRight = 0;
+			padBottom = 0;
+			manualWindow = false;
+		}
 		setBrowseChecked(false);
 		if(restoring)
 			applyRestore(restore);
@@ -3297,6 +4905,7 @@ void FrameSnedeWindow::openSource(const QString &path)
 			projectName = QDir(inputDir).dirName();
 			projectNameEdit->setText(projectName);
 			projectSaved = false;
+			clearPair(false);
 		}
 		countLabel->setText(frames.size() == 1
 				? tr("1 beeld")
@@ -3390,6 +4999,26 @@ QString FrameSnedeWindow::linkedProjectName() const
 	return projectSaved ? projectName : QString();
 }
 
+void FrameSnedeWindow::setLinkedAeoProject(const QString &path)
+{
+	linkedAeoProject = path.trimmed();
+}
+
+void FrameSnedeWindow::setSuppressAeoLink(bool on)
+{
+	suppressAeoLink = on;
+}
+
+void FrameSnedeWindow::setOpenAeoHandler(const std::function<void(const QString &)> &handler)
+{
+	openAeoHandler = handler;
+}
+
+void FrameSnedeWindow::setRememberLinkHandler(const std::function<void(const QString &)> &handler)
+{
+	rememberLinkHandler = handler;
+}
+
 bool FrameSnedeWindow::hasOpenFolder() const
 {
 	return !inputDir.isEmpty();
@@ -3420,6 +5049,22 @@ void FrameSnedeWindow::applyRestore(const QJsonObject &project)
 	}
 	sensitivity = qBound(0, qRound(project.value("sensitivity").toDouble(sensitivity)), 100);
 	band = project.value("band").toDouble(band);
+	{
+		const QJsonObject pad = project.value("perf_pad").toObject();
+		padLeft = pad.value("left").toInt();
+		padTop = pad.value("top").toInt();
+		padRight = pad.value("right").toInt();
+		padBottom = pad.value("bottom").toInt();
+		manualWindow = project.value("manual_window").toBool();
+	}
+	{
+		const int edgeIndex = edgeBox->findData(project.value("edge").toString("dark"));
+		if(edgeIndex >= 0)
+		{
+			QSignalBlocker block(edgeBox);
+			edgeBox->setCurrentIndex(edgeIndex);
+		}
+	}
 	if(band < 0.08)
 		band = 0.08;
 	if(band > 0.50)
@@ -3450,18 +5095,76 @@ void FrameSnedeWindow::applyRestore(const QJsonObject &project)
 		QSignalBlocker block(lockBox);
 		lockBox->setChecked(cropLocked);
 	}
+	{
+		const QJsonObject pair = project.value("pair").toObject();
+		pairOn = cropLocked && pair.value("enabled").toBool() && !pair.value("side").toString().isEmpty();
+		if(pairOn)
+		{
+			pairDx = pair.value("dx").toInt();
+			pairDy = pair.value("dy").toInt();
+			pairPx = pair.value("primary_x").toDouble();
+			pairPy = pair.value("primary_y").toDouble();
+			pairPw = pair.value("primary_w").toInt();
+			pairPh = pair.value("primary_h").toInt();
+			pairSide = pair.value("side").toString();
+			pairSens = qBound(0, qRound(pair.value("sensitivity").toDouble(pairSens)), 100);
+		}
+		if(pairBox)
+		{
+			QSignalBlocker block(pairBox);
+			pairBox->setChecked(pairOn);
+		}
+		if(pairSlider)
+		{
+			QSignalBlocker block(pairSlider);
+			pairSlider->setValue(pairSens);
+		}
+		if(pairLabel)
+			pairLabel->setText(QString::number(pairSens));
+	}
 	const QJsonObject repair = project.value("repair").toObject();
-	haveRepair = repair.contains("left") && repair.contains("right")
+	repairPatches = QJsonArray();
+	const QJsonArray savedPatches = repair.value("patches").toArray();
+	for(int i = 0; i < savedPatches.size() && repairPatches.size() < 4; ++i)
+	{
+		const QJsonObject item = savedPatches.at(i).toObject();
+		if(item.value("right").toInt() - item.value("left").toInt() >= 2
+				&& item.value("bottom").toInt() - item.value("top").toInt() >= 2)
+			repairPatches.append(item);
+	}
+	if(repairPatches.isEmpty()
+			&& repair.contains("left") && repair.contains("right")
 			&& repair.value("right").toInt() - repair.value("left").toInt() >= 2
-			&& repair.value("bottom").toInt() - repair.value("top").toInt() >= 2;
+			&& repair.value("bottom").toInt() - repair.value("top").toInt() >= 2)
+	{
+		QJsonObject old;
+		old.insert("left", repair.value("left").toInt());
+		old.insert("right", repair.value("right").toInt());
+		old.insert("top", repair.value("top").toInt());
+		old.insert("bottom", repair.value("bottom").toInt());
+		repairPatches.append(old);
+	}
+	haveRepair = !repairPatches.isEmpty();
 	if(haveRepair)
 	{
-		repairLeft = repair.value("left").toInt();
-		repairRight = repair.value("right").toInt();
-		repairTop = repair.value("top").toInt();
-		repairBottom = repair.value("bottom").toInt();
+		repairFeather = qBound(0, repair.value("feather").toInt(), 80);
+		if(repairFeatherSpin)
+		{
+			QSignalBlocker block(repairFeatherSpin);
+			repairFeatherSpin->setValue(repairFeather);
+		}
+	}
+	else
+	{
+		repairFeather = 0;
+		if(repairFeatherSpin)
+		{
+			QSignalBlocker block(repairFeatherSpin);
+			repairFeatherSpin->setValue(0);
+		}
 	}
 	repairMode = false;
+	repairStep = 0;
 	const QJsonObject ref = project.value("reference_size").toObject();
 	refW = ref.value("width").toInt();
 	refH = ref.value("height").toInt();
@@ -3487,6 +5190,19 @@ void FrameSnedeWindow::applyRestore(const QJsonObject &project)
 	haveScanned = !faults.isEmpty() || !kept.isEmpty();
 	imprints = project.value("imprints").toArray();
 	imprintRow = imprints.isEmpty() ? -1 : 0;
+	{
+		const QString fromFile = project.value("aeo_project").toString().trimmed();
+		const QString keep = suppressAeoLink ? linkedAeoProject : QString();
+		linkedAeoProject = keep.isEmpty() ? fromFile : keep;
+		const bool openAeo = !suppressAeoLink && !linkedAeoProject.isEmpty();
+		const QString aeoPath = linkedAeoProject;
+		suppressAeoLink = false;
+		if(openAeo && openAeoHandler)
+		{
+			const auto handler = openAeoHandler;
+			QTimer::singleShot(0, this, [handler, aeoPath]() { handler(aeoPath); });
+		}
+	}
 	refreshImprintList();
 	if(!imprints.isEmpty())
 		loadImprintRow(0);
@@ -3559,9 +5275,15 @@ bool FrameSnedeWindow::saveLinkedProject()
 		setStatus(tr("FrameSnede is nog niet gestart."), true);
 		return false;
 	}
-	if(inputDir.isEmpty() || !haveOffsets || jobSide().isEmpty())
+	ensureCropReady();
+	if(inputDir.isEmpty() || !haveOffsets)
 	{
 		setStatus(tr("Open een bronmap en zet de lijnen vast voor je het project bewaart."), true);
+		return false;
+	}
+	if(jobSide().isEmpty())
+	{
+		setStatus(tr("Kies de kant van de perforatie. Automatisch vindt op dit frame geen gat."), true);
 		return false;
 	}
 	if(outputDir.trimmed().isEmpty())
@@ -3576,6 +5298,7 @@ bool FrameSnedeWindow::saveLinkedProject()
 	body.insert("input_dir", inputDir);
 	body.insert("output_dir", outputDir);
 	body.insert("crop_locked", cropLocked);
+	body.insert("aeo_project", linkedAeoProject);
 	QJsonArray faultNames;
 	QJsonArray keptNames;
 	for(int i = 0; i < frames.size(); ++i)
@@ -3600,6 +5323,8 @@ bool FrameSnedeWindow::saveLinkedProject()
 		projectName = typed;
 	projectNameEdit->setText(projectName);
 	projectSaved = true;
+	if(rememberLinkHandler && !projectName.isEmpty())
+		rememberLinkHandler(projectName);
 	const QString message = saved.value("message").toString();
 	setStatus(message.isEmpty() ? tr("Project bewaard.") : message, false);
 	refreshProjects();
@@ -3648,8 +5373,25 @@ void FrameSnedeWindow::closeLinkedProject()
 		refreshImprintList();
 		haveRepair = false;
 		repairMode = false;
+		repairStep = 0;
+		repairPatches = QJsonArray();
+		repairFeather = 0;
+		if(repairFeatherSpin)
+		{
+			QSignalBlocker block(repairFeatherSpin);
+			repairFeatherSpin->setValue(0);
+		}
+		drawFrameMode = false;
+		clearPair(false);
+		padLeft = 0;
+		padTop = 0;
+		padRight = 0;
+		padBottom = 0;
+		manualWindow = false;
 		projectName.clear();
 		projectSaved = false;
+		linkedAeoProject.clear();
+		suppressAeoLink = false;
 		projectNameEdit->clear();
 		pendingRestore = QJsonObject();
 		setBrowseChecked(false);

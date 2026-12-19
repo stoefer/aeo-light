@@ -23,6 +23,7 @@ from framesnede.crop import (
 from framesnede.detect import (
     Perforation,
     adjust_perforation,
+    cover_perforation_rim,
     dark_limits,
     find_perforation,
     find_perforations,
@@ -359,6 +360,37 @@ def test_rounded_hole_stays_within_one_pixel():
     assert abs(found.h - th) <= 2
 
 
+def test_green_box_covers_the_soft_rim_and_stops_at_the_film():
+    """Een inset kern moet tot de rand van het gat groeien, niet de film in."""
+
+    height, width = 420, 560
+    gray = np.full((height, width), 186, dtype=np.uint8)
+    gray[:, 220:] = 28
+    x, y, w, h = 48, 150, 96, 72
+    gray[y : y + h, x : x + w] = 246
+    # Zachte rand: buiten dim, tegen de kern aan bijna even helder als het gat.
+    for step in range(8):
+        level = 190 + step * 7
+        gray[y + step, x + step : x + w - step] = level
+        gray[y + h - 1 - step, x + step : x + w - step] = level
+        gray[y + step : y + h - step, x + step] = level
+        gray[y + step : y + h - step, x + w - 1 - step] = level
+    inset = 14
+    found = cover_perforation_rim(
+        gray, x + inset, y + inset, w - 2 * inset, h - 2 * inset, "left"
+    )
+    fx, fy, fw, fh = found
+    # De buitenste pixels liggen al tegen de film aan en horen er niet meer bij.
+    assert abs(fx - x) <= 5
+    assert abs(fy - y) <= 5
+    assert abs((fx + fw) - (x + w)) <= 5
+    assert abs((fy + fh) - (y + h)) <= 5
+    assert fx >= x - 1
+    assert fy >= y - 1
+    assert fx + fw <= x + w + 1
+    assert fy + fh <= y + h + 1
+
+
 def test_ignores_edge_marks_specks_and_a_bright_window():
     image, truth = make_scan(specks=True, edge_mark=True, decoy=True, seed=3)
     found = find_perforation(image)
@@ -429,6 +461,40 @@ def test_scan_lists_a_frame_without_a_hole_and_writes_nothing(tmp_path: Path):
     assert not (source / "framesnede-rapport.json").exists()
     assert sorted(path.name for path in source.iterdir()) == ["goed.png", "leeg.png"]
     assert result.checked == ["goed.png", "leeg.png"]
+    skipped = scan_folder(source, offsets, side="left", skip_names={"goed.png"})
+    assert skipped.checked == ["leeg.png"]
+    assert skipped.failed == 1
+    assert skipped.cancelled is False
+
+
+def test_visible_picture_is_the_crop_for_a_range(tmp_path: Path):
+    source = tmp_path / "scans"
+    output = tmp_path / "out"
+    source.mkdir()
+    empty, _ = make_scan(hole=None)
+    Image.fromarray(empty, mode="RGB").save(source / "een.png")
+    Image.fromarray(empty, mode="RGB").save(source / "twee.png")
+    fixed = {
+        "crop": {"left": 100, "top": 80, "right": 500, "bottom": 400},
+        "perforation": {"x": 20, "y": 200, "width": 40, "height": 80, "side": "left"},
+    }
+    offsets = CropOffsets(left=10, right=200, top=10, bottom=200)
+    result = process_folder(
+        source,
+        output,
+        offsets,
+        side="left",
+        fixed=fixed,
+        range_names={"twee.png"},
+    )
+    assert result.succeeded == 1
+    assert result.total == 1
+    saved = Image.open(output / "twee.png")
+    assert saved.size == (400, 320)
+    assert not (output / "een.png").exists()
+    measured = scan_folder(source, offsets, side="left", fixed=fixed)
+    assert measured.failed == 0
+    assert measured.succeeded == 2
 
 
 def test_rescan_keeps_a_frame_it_did_not_reach(tmp_path: Path):

@@ -487,7 +487,7 @@ def test_close_drops_the_open_folder_and_the_version_is_shown(tmp_path: Path):
     try:
         with urllib.request.urlopen(base + "/") as response:
             html = response.read().decode("utf-8")
-        assert f"FrameSnede <span id=\"appVersion\" class=\"version\">{__version__}</span>" in html
+        assert f"Frame crop <span id=\"appVersion\" class=\"version\">{__version__}</span>" in html
         source = tmp_path / "scans"
         source.mkdir()
         image, _ = make_scan()
