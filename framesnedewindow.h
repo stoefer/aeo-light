@@ -138,6 +138,9 @@ private:
 	QJsonObject pairObject() const;
 	void clearRepair();
 	void setRepairRect(int x0, int y0, int x1, int y1);
+	void slideFrame(int value);
+	QJsonObject repairObject() const;
+	void showRepairs();
 	void startProcess();
 	void pauseRunningJob();
 	void continuePaused(const QString &task);
@@ -328,6 +331,7 @@ private:
 	QSpinBox *padBottomSpin = 0;
 	QPushButton *clearRepairButton = 0;
 	QSpinBox *repairFeatherSpin = 0;
+	QSlider *frameSlider = 0;
 	QLabel *repairHint = 0;
 
 	double band = 0.36;
@@ -397,6 +401,13 @@ private:
 	bool imprintGuard = false;
 	bool repairMode = false;
 	bool haveRepair = false;
+	int repairStep = 0;
+	int pendingCorner = 0;
+	int pendingLeft = 0;
+	int pendingRight = 0;
+	int pendingTop = 0;
+	int pendingBottom = 0;
+	QJsonArray repairPatches;
 	bool drawFrameMode = false;
 	bool manualWindow = false;
 	bool haveScanned = false;

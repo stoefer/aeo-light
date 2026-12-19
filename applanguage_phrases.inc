@@ -567,5 +567,14 @@ static const Phrase kPhrases[] = {
 	{ "Invoer staat weer op de beginwaarden. Bronmap en doelmap blijven staan.", "Inputs are back to their starting values. The source and output folders stay.", "" },
 	{ "Bezig met uitsnijden met het zichtbare beeld...", "Cropping with the visible picture...", "" },
 	{ "Bezig met uitsnijden met het zichtbare beeld, frames %1 tot %2...", "Cropping with the visible picture, frames %1 to %2...", "" },
+	{ "Teken herstelvak zet eerst de grootte in een hoek van het kader. Daarna sleep je de uitsnede die die hoek vult. Dat kan in de vier hoeken, tegelijk. Zachte rand vervaagt de overgang. 0 houdt een harde lijn.", "Draw repair area first sets the size in a corner of the frame. Then you drag the crop that fills that corner. This works in the four corners, at the same time. Soft edge fades the join. 0 keeps a hard line.", "" },
+	{ "Sleep de grootte", "Drag the size", "" },
+	{ "Sleep de uitsnede", "Drag the crop", "" },
+	{ "Sleep de grootte van het herstelvak in een hoek van het kader.", "Drag the size of the repair area in a corner of the frame.", "" },
+	{ "Sleep nu de uitsnede die dat hoekstuk moet vullen.", "Now drag the crop that should fill that corner.", "" },
+	{ "Zet eerst het kader. Het herstelvak komt in een hoek van dat kader.", "Set the frame first. The repair area goes in a corner of that frame.", "" },
+	{ "Teken een grotere uitsnede om het hoekstuk te vullen.", "Draw a larger crop to fill the corner.", "" },
+	{ "Er staan al vier hoeken. Wis het herstelvak om opnieuw te beginnen.", "Four corners are already set. Clear the repair area to start again.", "" },
+	{ "Het hoekstuk is gevuld met die uitsnede. Je kunt nog een hoek doen, tot vier.", "That corner is filled with that crop. You can do another corner, up to four.", "" },
 };
-static const int kPhraseCount = 568;
+static const int kPhraseCount = 577;

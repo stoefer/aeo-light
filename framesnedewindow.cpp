@@ -371,13 +371,41 @@ public:
 		holeDraggable = on;
 	}
 
+	struct RepairPatch
+	{
+		QRect dest;
+		QRect source;
+		bool neighbor = false;
+	};
+
 	void setRepair(bool present, int x0, int y0, int x1, int y1)
 	{
-		haveRepair = present;
-		repairX0 = qMin(x0, x1);
-		repairY0 = qMin(y0, y1);
-		repairX1 = qMax(x0, x1);
-		repairY1 = qMax(y0, y1);
+		repairs.clear();
+		if(present)
+		{
+			RepairPatch patch;
+			patch.dest = QRect(QPoint(qMin(x0, x1), qMin(y0, y1)), QPoint(qMax(x0, x1) - 1, qMax(y0, y1) - 1));
+			patch.neighbor = true;
+			repairs.append(patch);
+		}
+		haveRepair = !repairs.isEmpty();
+		update();
+	}
+
+	void setRepairs(const QList<RepairPatch> &next)
+	{
+		repairs = next;
+		haveRepair = !repairs.isEmpty();
+		update();
+	}
+
+	void setPendingRepair(bool present, int x0, int y0, int x1, int y1)
+	{
+		havePending = present;
+		pendingX0 = qMin(x0, x1);
+		pendingY0 = qMin(y0, y1);
+		pendingX1 = qMax(x0, x1);
+		pendingY1 = qMax(y0, y1);
 		update();
 	}
 
@@ -429,15 +457,31 @@ protected:
 					qMin(dragX0, dragX1), qMin(dragY0, dragY1),
 					qMax(dragX0, dragX1) + 1, qMax(dragY0, dragY1) + 1));
 		}
-		if(haveRepair || draggingRepair)
+		for(int i = 0; i < repairs.size(); ++i)
 		{
-			const int x0 = draggingRepair ? qMin(dragX0, dragX1) : repairX0;
-			const int y0 = draggingRepair ? qMin(dragY0, dragY1) : repairY0;
-			const int x1 = draggingRepair ? qMax(dragX0, dragX1) + 1 : repairX1;
-			const int y1 = draggingRepair ? qMax(dragY0, dragY1) + 1 : repairY1;
+			const RepairPatch &patch = repairs.at(i);
 			painter.setPen(QPen(QColor("#7fd4ff"), 2));
 			painter.setBrush(Qt::NoBrush);
-			painter.drawRect(fullToWidget(x0, y0, x1, y1));
+			painter.drawRect(fullToWidget(patch.dest.left(), patch.dest.top(), patch.dest.right() + 1, patch.dest.bottom() + 1));
+			if(!patch.neighbor && patch.source.width() > 1 && patch.source.height() > 1)
+			{
+				painter.setPen(QPen(QColor("#e07a2f"), 2, Qt::DashLine));
+				painter.drawRect(fullToWidget(patch.source.left(), patch.source.top(), patch.source.right() + 1, patch.source.bottom() + 1));
+			}
+		}
+		if(havePending)
+		{
+			painter.setPen(QPen(QColor("#7fd4ff"), 2, Qt::DashLine));
+			painter.setBrush(Qt::NoBrush);
+			painter.drawRect(fullToWidget(pendingX0, pendingY0, pendingX1, pendingY1));
+		}
+		if(draggingRepair)
+		{
+			painter.setPen(QPen(QColor("#7fd4ff"), 2));
+			painter.setBrush(Qt::NoBrush);
+			painter.drawRect(fullToWidget(
+					qMin(dragX0, dragX1), qMin(dragY0, dragY1),
+					qMax(dragX0, dragX1) + 1, qMax(dragY0, dragY1) + 1));
 		}
 	}
 
@@ -764,116 +808,143 @@ private:
 		return DragNone;
 	}
 
+	void featherPatch(QImage &copy, const QImage &original, int x0, int y0, int x1, int y1, double sx) const
+	{
+		int featherPx = qRound(repairFeather * sx);
+		if(repairFeather > 0 && featherPx < 1)
+			featherPx = 1;
+		if(featherPx <= 0)
+			return;
+		for(int y = y0; y < y1; ++y)
+		{
+			const int dy = qMin(y - y0, y1 - 1 - y);
+			for(int x = x0; x < x1; ++x)
+			{
+				const int dist = qMin(dy, qMin(x - x0, x1 - 1 - x));
+				if(dist >= featherPx)
+					continue;
+				double amount = (dist + 0.5) / double(featherPx);
+				if(amount > 1.0)
+					amount = 1.0;
+				const double weight = amount * amount * (3.0 - 2.0 * amount);
+				const QRgb was = original.pixel(x, y);
+				const QRgb now = copy.pixel(x, y);
+				auto mix = [&](int filled, int before) {
+					return qBound(0, qRound(weight * filled + (1.0 - weight) * before), 255);
+				};
+				copy.setPixel(x, y, qRgba(
+						mix(qRed(now), qRed(was)),
+						mix(qGreen(now), qGreen(was)),
+						mix(qBlue(now), qBlue(was)),
+						255));
+			}
+		}
+	}
+
 	QImage repairedImage() const
 	{
-		if(image.isNull())
+		if(image.isNull() || repairs.isEmpty())
 			return image;
-		const bool live = draggingRepair;
-		if(!haveRepair && !live)
-			return image;
-		int x0 = live ? qMin(dragX0, dragX1) : repairX0;
-		int y0 = live ? qMin(dragY0, dragY1) : repairY0;
-		int x1 = live ? qMax(dragX0, dragX1) + 1 : repairX1;
-		int y1 = live ? qMax(dragY0, dragY1) + 1 : repairY1;
 		if(fullW < 1 || fullH < 1 || !haveCrop)
 			return image;
 		const double sx = image.width() / double(fullW);
 		const double sy = image.height() / double(fullH);
-		x0 = qBound(0, qRound(x0 * sx), image.width());
-		x1 = qBound(0, qRound(x1 * sx), image.width());
-		y0 = qBound(0, qRound(y0 * sy), image.height());
-		y1 = qBound(0, qRound(y1 * sy), image.height());
-		if(x1 - x0 < 2 || y1 - y0 < 2)
-			return image;
 		QImage copy = image.convertToFormat(QImage::Format_ARGB32);
-		const double centerX = (anchorX + (left + right) / 2.0) * sx;
-		const double centerY = (anchorY + (top + bottom) / 2.0) * sy;
-		const double midX = (x0 + x1) / 2.0;
-		const double midY = (y0 + y1) / 2.0;
-		const double towardX = centerX - midX;
-		const double towardY = centerY - midY;
-		const int spanX = x1 - x0;
-		const int spanY = y1 - y0;
-		if(qAbs(towardX) >= qAbs(towardY))
+		const QImage original = copy;
+		for(int i = 0; i < repairs.size(); ++i)
 		{
-			if(towardX >= 0)
+			const RepairPatch &patch = repairs.at(i);
+			int x0 = qBound(0, qRound(patch.dest.left() * sx), copy.width());
+			int x1 = qBound(0, qRound((patch.dest.right() + 1) * sx), copy.width());
+			int y0 = qBound(0, qRound(patch.dest.top() * sy), copy.height());
+			int y1 = qBound(0, qRound((patch.dest.bottom() + 1) * sy), copy.height());
+			if(x1 - x0 < 2 || y1 - y0 < 2)
+				continue;
+			if(!patch.neighbor)
 			{
-				for(int offset = 0; offset < spanX; ++offset)
+				int sx0 = qBound(0, qRound(patch.source.left() * sx), original.width());
+				int sx1 = qBound(0, qRound((patch.source.right() + 1) * sx), original.width());
+				int sy0 = qBound(0, qRound(patch.source.top() * sy), original.height());
+				int sy1 = qBound(0, qRound((patch.source.bottom() + 1) * sy), original.height());
+				const int destW = x1 - x0;
+				const int destH = y1 - y0;
+				const int srcW = sx1 - sx0;
+				const int srcH = sy1 - sy0;
+				if(srcW < 1 || srcH < 1)
+					continue;
+				for(int y = 0; y < destH; ++y)
 				{
-					const int source = qMin(copy.width() - 1, x1 + offset);
-					const int dest = x1 - 1 - offset;
-					if(dest < x0)
-						break;
-					for(int y = y0; y < y1; ++y)
-						copy.setPixel(dest, y, image.pixel(source, y));
+					const int sourceY = sy0 + qMin(srcH - 1, y * srcH / destH);
+					for(int x = 0; x < destW; ++x)
+					{
+						const int sourceX = sx0 + qMin(srcW - 1, x * srcW / destW);
+						copy.setPixel(x0 + x, y0 + y, original.pixel(sourceX, sourceY));
+					}
 				}
 			}
 			else
 			{
-				for(int offset = 0; offset < spanX; ++offset)
+				const double centerX = (anchorX + (left + right) / 2.0) * sx;
+				const double centerY = (anchorY + (top + bottom) / 2.0) * sy;
+				const double midX = (x0 + x1) / 2.0;
+				const double midY = (y0 + y1) / 2.0;
+				const double towardX = centerX - midX;
+				const double towardY = centerY - midY;
+				const int spanX = x1 - x0;
+				const int spanY = y1 - y0;
+				if(qAbs(towardX) >= qAbs(towardY))
 				{
-					const int source = qMax(0, x0 - 1 - offset);
-					const int dest = x0 + offset;
-					if(dest >= x1)
-						break;
-					for(int y = y0; y < y1; ++y)
-						copy.setPixel(dest, y, image.pixel(source, y));
+					if(towardX >= 0)
+					{
+						for(int offset = 0; offset < spanX; ++offset)
+						{
+							const int source = qMin(original.width() - 1, x1 + offset);
+							const int dest = x1 - 1 - offset;
+							if(dest < x0)
+								break;
+							for(int y = y0; y < y1; ++y)
+								copy.setPixel(dest, y, original.pixel(source, y));
+						}
+					}
+					else
+					{
+						for(int offset = 0; offset < spanX; ++offset)
+						{
+							const int source = qMax(0, x0 - 1 - offset);
+							const int dest = x0 + offset;
+							if(dest >= x1)
+								break;
+							for(int y = y0; y < y1; ++y)
+								copy.setPixel(dest, y, original.pixel(source, y));
+						}
+					}
+				}
+				else if(towardY >= 0)
+				{
+					for(int offset = 0; offset < spanY; ++offset)
+					{
+						const int source = qMin(original.height() - 1, y1 + offset);
+						const int dest = y1 - 1 - offset;
+						if(dest < y0)
+							break;
+						for(int x = x0; x < x1; ++x)
+							copy.setPixel(x, dest, original.pixel(x, source));
+					}
+				}
+				else
+				{
+					for(int offset = 0; offset < spanY; ++offset)
+					{
+						const int source = qMax(0, y0 - 1 - offset);
+						const int dest = y0 + offset;
+						if(dest >= y1)
+							break;
+						for(int x = x0; x < x1; ++x)
+							copy.setPixel(x, dest, original.pixel(x, source));
+					}
 				}
 			}
-		}
-		else if(towardY >= 0)
-		{
-			for(int offset = 0; offset < spanY; ++offset)
-			{
-				const int source = qMin(copy.height() - 1, y1 + offset);
-				const int dest = y1 - 1 - offset;
-				if(dest < y0)
-					break;
-				for(int x = x0; x < x1; ++x)
-					copy.setPixel(x, dest, image.pixel(x, source));
-			}
-		}
-		else
-		{
-			for(int offset = 0; offset < spanY; ++offset)
-			{
-				const int source = qMax(0, y0 - 1 - offset);
-				const int dest = y0 + offset;
-				if(dest >= y1)
-					break;
-				for(int x = x0; x < x1; ++x)
-					copy.setPixel(x, dest, image.pixel(x, source));
-			}
-		}
-		int featherPx = qRound(repairFeather * sx);
-		if(repairFeather > 0 && featherPx < 1)
-			featherPx = 1;
-		if(featherPx > 0)
-		{
-			for(int y = y0; y < y1; ++y)
-			{
-				const int dy = qMin(y - y0, y1 - 1 - y);
-				for(int x = x0; x < x1; ++x)
-				{
-					const int dist = qMin(dy, qMin(x - x0, x1 - 1 - x));
-					if(dist >= featherPx)
-						continue;
-					double amount = (dist + 0.5) / double(featherPx);
-					if(amount > 1.0)
-						amount = 1.0;
-					const double weight = amount * amount * (3.0 - 2.0 * amount);
-					const QRgb was = image.pixel(x, y);
-					const QRgb now = copy.pixel(x, y);
-					auto mix = [&](int filled, int original) {
-						return qBound(0, qRound(weight * filled + (1.0 - weight) * original), 255);
-					};
-					copy.setPixel(x, y, qRgba(
-							mix(qRed(now), qRed(was)),
-							mix(qGreen(now), qGreen(was)),
-							mix(qBlue(now), qBlue(was)),
-							255));
-				}
-			}
+			featherPatch(copy, original, x0, y0, x1, y1, sx);
 		}
 		return copy;
 	}
@@ -972,7 +1043,9 @@ private:
 	bool moveCrop = false;
 	bool repairMode = false;
 	bool haveRepair = false;
+	bool havePending = false;
 	bool draggingRepair = false;
+	QList<RepairPatch> repairs;
 	bool drawFrame = false;
 	bool draggingFrame = false;
 	bool holeDraggable = true;
@@ -980,10 +1053,10 @@ private:
 	DragKind drag = DragNone;
 	QList<Stamp> stamps;
 	int stampFrame = 1;
-	int repairX0 = 0;
-	int repairY0 = 0;
-	int repairX1 = 0;
-	int repairY1 = 0;
+	int pendingX0 = 0;
+	int pendingY0 = 0;
+	int pendingX1 = 0;
+	int pendingY1 = 0;
 	int repairFeather = 0;
 	int dragX0 = 0;
 	int dragY0 = 0;
@@ -1080,6 +1153,10 @@ void FrameSnedeWindow::buildUi()
 	view->onRepair = [this](int x0, int y0, int x1, int y1) {
 		setRepairRect(x0, y0, x1, y1);
 	};
+	frameSlider = new QSlider(Qt::Horizontal, this);
+	frameSlider->setRange(1, 1);
+	frameSlider->setValue(1);
+	frameSlider->setEnabled(false);
 	view->onFrame = [this](int x0, int y0, int x1, int y1) {
 		setFrameRect(x0, y0, x1, y1);
 	};
@@ -1222,13 +1299,13 @@ void FrameSnedeWindow::buildUi()
 	paintGold(tweenButton);
 	repairButton = i18n(new QPushButton(this), "Teken herstelvak");
 	clearRepairButton = i18n(new QPushButton(this), "Wis herstelvak");
-	paintGold(repairButton);
+	paintOrange(repairButton);
 	paintDanger(clearRepairButton);
 	repairFeatherSpin = new QSpinBox(this);
 	repairFeatherSpin->setRange(0, 80);
 	repairFeatherSpin->setValue(0);
 	repairFeatherSpin->setSuffix(tr(" px"));
-	repairHint = i18n(new QLabel(this), "Sleep een rechthoek over het wit van de perforatie en het zwart erboven of eronder. Dat stuk wordt vervangen door het beeld er vlak naast. Zachte rand vervaagt die overgang. 0 houdt een harde lijn.");
+	repairHint = i18n(new QLabel(this), "Teken herstelvak zet eerst de grootte in een hoek van het kader. Daarna sleep je de uitsnede die die hoek vult. Dat kan in de vier hoeken, tegelijk. Zachte rand vervaagt de overgang. 0 houdt een harde lijn.");
 	repairHint->setWordWrap(true);
 	imprintList = new QListWidget(this);
 	imprintList->setMaximumHeight(88);
@@ -1570,6 +1647,7 @@ void FrameSnedeWindow::buildUi()
 	QVBoxLayout *leftLayout = new QVBoxLayout(left);
 	leftLayout->setContentsMargins(0, 0, 0, 0);
 	leftLayout->addWidget(view, 1);
+	leftLayout->addWidget(frameSlider);
 	leftLayout->addLayout(transportCol);
 
 	QSplitter *splitter = new QSplitter(Qt::Horizontal, this);
@@ -1617,6 +1695,7 @@ void FrameSnedeWindow::buildUi()
 	connect(nextButton, &QPushButton::clicked, this, [this]() { stepFrame(1); });
 	connect(gotoButton, &QPushButton::clicked, this, [this]() { goToFrame(); });
 	connect(gotoSpin, &QSpinBox::editingFinished, this, [this]() { goToFrame(); });
+	connect(frameSlider, &QSlider::valueChanged, this, [this](int value) { slideFrame(value); });
 	connect(wipeButton, &QPushButton::clicked, this, [this]() { armMove(ConfirmWipe); });
 	connect(moveButton, &QPushButton::clicked, this, [this]() { armMove(ConfirmMove); });
 	connect(saveProjectButton, &QPushButton::clicked, this, [this]() { saveLinkedProject(); });
@@ -2258,7 +2337,8 @@ void FrameSnedeWindow::paintButtons()
 	repairButton->setEnabled(!jobActive && !frames.isEmpty());
 	clearRepairButton->setEnabled(!jobActive && haveRepair);
 	repairFeatherSpin->setEnabled(!jobActive);
-	repairButton->setText(repairMode ? tr("Sleep het herstelvak") : tr("Teken herstelvak"));
+	repairButton->setText(!repairMode ? tr("Teken herstelvak")
+			: (repairStep == 2 ? tr("Sleep de uitsnede") : tr("Sleep de grootte")));
 	drawFrameButton->setEnabled(!jobActive && !frames.isEmpty());
 	drawFrameButton->setText(drawFrameMode ? tr("Sleep de rechthoek") : tr("Teken frame"));
 	const bool canPad = !jobActive && (realPerf || haveManual);
@@ -2330,10 +2410,7 @@ void FrameSnedeWindow::syncView()
 	view->setCrop(haveOffsets, ax, ay, offLeft, offRight, offTop, offBottom, canResize, canMove);
 	view->setRepairMode(repairMode && !jobActive);
 	view->setRepairFeather(repairFeather);
-	if(haveRepair)
-		view->setRepair(true, ax + repairLeft, ay + repairTop, ax + repairRight, ay + repairBottom);
-	else
-		view->setRepair(false, 0, 0, 0, 0);
+	showRepairs();
 	{
 		QSignalBlocker b1(spinLeft);
 		QSignalBlocker b2(spinRight);
@@ -2574,6 +2651,24 @@ void FrameSnedeWindow::updateTransport()
 		prevButton->setEnabled(index > 0);
 		nextButton->setEnabled(!frames.isEmpty() && index < frames.size() - 1);
 	}
+	if(frameSlider)
+	{
+		QSignalBlocker block(frameSlider);
+		if(skippedOnly)
+		{
+			const QList<int> ids = faultIndexes();
+			const int pos = ids.indexOf(index);
+			frameSlider->setRange(1, qMax(1, ids.size()));
+			frameSlider->setValue(pos < 0 ? 1 : pos + 1);
+			frameSlider->setEnabled(!ids.isEmpty());
+		}
+		else
+		{
+			frameSlider->setRange(1, qMax(1, frames.size()));
+			frameSlider->setValue(frames.isEmpty() ? 1 : index + 1);
+			frameSlider->setEnabled(!frames.isEmpty());
+		}
+	}
 	if(!gotoSpin->hasFocus())
 	{
 		QSignalBlocker block(gotoSpin);
@@ -2787,15 +2882,7 @@ QJsonObject FrameSnedeWindow::jobBody(bool subset) const
 	}
 	body.insert("imprints", texts);
 	if(haveRepair)
-	{
-		QJsonObject repair;
-		repair.insert("left", repairLeft);
-		repair.insert("right", repairRight);
-		repair.insert("top", repairTop);
-		repair.insert("bottom", repairBottom);
-		repair.insert("feather", repairFeather);
-		body.insert("repair", repair);
-	}
+		body.insert("repair", repairObject());
 	else
 		body.insert("repair", QJsonValue());
 	if(pairOn && cropLocked)
@@ -3140,6 +3227,8 @@ void FrameSnedeWindow::resetInputs()
 		repairFeatherSpin->setValue(0);
 	haveRepair = false;
 	repairMode = false;
+	repairStep = 0;
+	repairPatches = QJsonArray();
 	drawFrameMode = false;
 	manualWindow = false;
 	haveOffsets = false;
@@ -4521,10 +4610,11 @@ void FrameSnedeWindow::toggleRepair()
 		return;
 	}
 	repairMode = !repairMode;
+	repairStep = repairMode ? 1 : 0;
 	if(repairMode)
 		drawFrameMode = false;
 	setStatus(repairMode
-			? tr("Sleep een rechthoek over het wit en het zwart dat in het beeld valt.")
+			? tr("Sleep de grootte van het herstelvak in een hoek van het kader.")
 			: tr("Het herstelvak blijft staan."), false);
 	syncView();
 	paintButtons();
@@ -4534,32 +4624,147 @@ void FrameSnedeWindow::clearRepair()
 {
 	haveRepair = false;
 	repairMode = false;
+	repairStep = 0;
+	repairPatches = QJsonArray();
 	syncView();
 	paintButtons();
 	setStatus(tr("Het herstelvak is gewist."), false);
 }
 
-void FrameSnedeWindow::setRepairRect(int x0, int y0, int x1, int y1)
+QJsonObject FrameSnedeWindow::repairObject() const
+{
+	QJsonObject repair;
+	repair.insert("feather", repairFeather);
+	repair.insert("patches", repairPatches);
+	return repair;
+}
+
+void FrameSnedeWindow::showRepairs()
 {
 	const bool tied = anchorModeHole && (realPerf || haveManual);
 	const int ax = tied ? anchorX : 0;
 	const int ay = tied ? anchorY : 0;
-	repairLeft = qMin(x0, x1) - ax;
-	repairRight = qMax(x0, x1) - ax;
-	repairTop = qMin(y0, y1) - ay;
-	repairBottom = qMax(y0, y1) - ay;
-	if(repairRight - repairLeft < 4 || repairBottom - repairTop < 4)
+	QList<FrameSnedeView::RepairPatch> shown;
+	for(int i = 0; i < repairPatches.size(); ++i)
 	{
-		setStatus(tr("Teken een grotere rechthoek over het stuk dat weg moet."), true);
+		const QJsonObject item = repairPatches.at(i).toObject();
+		FrameSnedeView::RepairPatch patch;
+		patch.dest = QRect(
+				QPoint(ax + item.value("left").toInt(), ay + item.value("top").toInt()),
+				QPoint(ax + item.value("right").toInt() - 1, ay + item.value("bottom").toInt() - 1));
+		patch.neighbor = !item.contains("source_left");
+		if(!patch.neighbor)
+		{
+			patch.source = QRect(
+					QPoint(ax + item.value("source_left").toInt(), ay + item.value("source_top").toInt()),
+					QPoint(ax + item.value("source_right").toInt() - 1, ay + item.value("source_bottom").toInt() - 1));
+		}
+		shown.append(patch);
+	}
+	view->setRepairs(shown);
+	if(repairMode && repairStep == 2)
+		view->setPendingRepair(true, ax + pendingLeft, ay + pendingTop, ax + pendingRight, ay + pendingBottom);
+	else
+		view->setPendingRepair(false, 0, 0, 0, 0);
+}
+
+void FrameSnedeWindow::setRepairRect(int x0, int y0, int x1, int y1)
+{
+	if(!haveOffsets)
+	{
+		setStatus(tr("Zet eerst het kader. Het herstelvak komt in een hoek van dat kader."), true);
 		return;
 	}
+	const bool tied = anchorModeHole && (realPerf || haveManual);
+	const int ax = tied ? anchorX : 0;
+	const int ay = tied ? anchorY : 0;
+	const int cropLeft = ax + offLeft;
+	const int cropTop = ay + offTop;
+	const int cropRight = ax + offRight;
+	const int cropBottom = ay + offBottom;
+	if(repairStep != 2)
+	{
+		int width = qMax(x0, x1) - qMin(x0, x1);
+		int height = qMax(y0, y1) - qMin(y0, y1);
+		if(width < 4 || height < 4)
+		{
+			setStatus(tr("Teken een grotere rechthoek over het stuk dat weg moet."), true);
+			return;
+		}
+		width = qMin(width, cropRight - cropLeft);
+		height = qMin(height, cropBottom - cropTop);
+		const int midX = (qMin(x0, x1) + qMax(x0, x1)) / 2;
+		const int midY = (qMin(y0, y1) + qMax(y0, y1)) / 2;
+		const bool rightSide = midX >= (cropLeft + cropRight) / 2;
+		const bool bottomSide = midY >= (cropTop + cropBottom) / 2;
+		const int destLeft = rightSide ? cropRight - width : cropLeft;
+		const int destTop = bottomSide ? cropBottom - height : cropTop;
+		pendingCorner = (bottomSide ? 2 : 0) + (rightSide ? 1 : 0);
+		pendingLeft = destLeft - ax;
+		pendingRight = destLeft + width - ax;
+		pendingTop = destTop - ay;
+		pendingBottom = destTop + height - ay;
+		repairStep = 2;
+		syncView();
+		paintButtons();
+		setStatus(tr("Sleep nu de uitsnede die dat hoekstuk moet vullen."), false);
+		return;
+	}
+	const int sourceLeft = qMin(x0, x1) - ax;
+	const int sourceRight = qMax(x0, x1) - ax;
+	const int sourceTop = qMin(y0, y1) - ay;
+	const int sourceBottom = qMax(y0, y1) - ay;
+	if(sourceRight - sourceLeft < 4 || sourceBottom - sourceTop < 4)
+	{
+		setStatus(tr("Teken een grotere uitsnede om het hoekstuk te vullen."), true);
+		return;
+	}
+	QJsonObject patch;
+	patch.insert("corner", pendingCorner);
+	patch.insert("left", pendingLeft);
+	patch.insert("right", pendingRight);
+	patch.insert("top", pendingTop);
+	patch.insert("bottom", pendingBottom);
+	patch.insert("source_left", sourceLeft);
+	patch.insert("source_right", sourceRight);
+	patch.insert("source_top", sourceTop);
+	patch.insert("source_bottom", sourceBottom);
+	QJsonArray next;
+	for(int i = 0; i < repairPatches.size(); ++i)
+	{
+		const QJsonObject item = repairPatches.at(i).toObject();
+		if(item.value("corner").toInt(-1) != pendingCorner)
+			next.append(item);
+	}
+	if(next.size() >= 4)
+	{
+		setStatus(tr("Er staan al vier hoeken. Wis het herstelvak om opnieuw te beginnen."), true);
+		return;
+	}
+	next.append(patch);
+	repairPatches = next;
 	haveRepair = true;
-	repairMode = false;
+	repairStep = 1;
 	syncView();
 	paintButtons();
-	setStatus(repairFeather > 0
-			? tr("Het herstelvak vult dat stuk en laat de rand over %1 px vervagen. Het gaat mee bij het uitsnijden.").arg(repairFeather)
-			: tr("Het herstelvak vervangt dat stuk door het beeld er vlak naast. Zet Zachte rand hoger om de lijn te laten vervagen."), false);
+	setStatus(tr("Het hoekstuk is gevuld met die uitsnede. Je kunt nog een hoek doen, tot vier."), false);
+}
+
+void FrameSnedeWindow::slideFrame(int value)
+{
+	if(frames.isEmpty())
+		return;
+	int next = value - 1;
+	if(skippedOnly)
+	{
+		const QList<int> ids = faultIndexes();
+		if(value < 1 || value > ids.size())
+			return;
+		next = ids.at(value - 1);
+	}
+	if(next < 0 || next >= frames.size() || next == index)
+		return;
+	loadFrame(next);
 }
 
 void FrameSnedeWindow::pushStamps()
@@ -4681,6 +4886,8 @@ void FrameSnedeWindow::openSource(const QString &path)
 		refreshImprintList();
 		haveRepair = false;
 		repairMode = false;
+		repairStep = 0;
+		repairPatches = QJsonArray();
 		drawFrameMode = false;
 		if(!restoring)
 		{
@@ -4916,15 +5123,30 @@ void FrameSnedeWindow::applyRestore(const QJsonObject &project)
 			pairLabel->setText(QString::number(pairSens));
 	}
 	const QJsonObject repair = project.value("repair").toObject();
-	haveRepair = repair.contains("left") && repair.contains("right")
+	repairPatches = QJsonArray();
+	const QJsonArray savedPatches = repair.value("patches").toArray();
+	for(int i = 0; i < savedPatches.size() && repairPatches.size() < 4; ++i)
+	{
+		const QJsonObject item = savedPatches.at(i).toObject();
+		if(item.value("right").toInt() - item.value("left").toInt() >= 2
+				&& item.value("bottom").toInt() - item.value("top").toInt() >= 2)
+			repairPatches.append(item);
+	}
+	if(repairPatches.isEmpty()
+			&& repair.contains("left") && repair.contains("right")
 			&& repair.value("right").toInt() - repair.value("left").toInt() >= 2
-			&& repair.value("bottom").toInt() - repair.value("top").toInt() >= 2;
+			&& repair.value("bottom").toInt() - repair.value("top").toInt() >= 2)
+	{
+		QJsonObject old;
+		old.insert("left", repair.value("left").toInt());
+		old.insert("right", repair.value("right").toInt());
+		old.insert("top", repair.value("top").toInt());
+		old.insert("bottom", repair.value("bottom").toInt());
+		repairPatches.append(old);
+	}
+	haveRepair = !repairPatches.isEmpty();
 	if(haveRepair)
 	{
-		repairLeft = repair.value("left").toInt();
-		repairRight = repair.value("right").toInt();
-		repairTop = repair.value("top").toInt();
-		repairBottom = repair.value("bottom").toInt();
 		repairFeather = qBound(0, repair.value("feather").toInt(), 80);
 		if(repairFeatherSpin)
 		{
@@ -4942,6 +5164,7 @@ void FrameSnedeWindow::applyRestore(const QJsonObject &project)
 		}
 	}
 	repairMode = false;
+	repairStep = 0;
 	const QJsonObject ref = project.value("reference_size").toObject();
 	refW = ref.value("width").toInt();
 	refH = ref.value("height").toInt();
@@ -5150,6 +5373,8 @@ void FrameSnedeWindow::closeLinkedProject()
 		refreshImprintList();
 		haveRepair = false;
 		repairMode = false;
+		repairStep = 0;
+		repairPatches = QJsonArray();
 		repairFeather = 0;
 		if(repairFeatherSpin)
 		{

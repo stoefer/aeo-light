@@ -10,16 +10,14 @@ from __future__ import annotations
 import numpy as np
 
 
-def clean_repair(raw) -> dict | None:
-    """Houd een bruikbare rechthoek over, in afstanden tot de ankerhoek."""
-
+def _clean_rect(raw, prefix: str = "") -> dict | None:
     if not isinstance(raw, dict):
         return None
     try:
-        left = int(raw["left"])
-        right = int(raw["right"])
-        top = int(raw["top"])
-        bottom = int(raw["bottom"])
+        left = int(raw[prefix + "left"])
+        right = int(raw[prefix + "right"])
+        top = int(raw[prefix + "top"])
+        bottom = int(raw[prefix + "bottom"])
     except (KeyError, TypeError, ValueError):
         return None
     if right < left:
@@ -28,18 +26,50 @@ def clean_repair(raw) -> dict | None:
         top, bottom = bottom, top
     if right - left < 2 or bottom - top < 2:
         return None
+    return {
+        prefix + "left": left,
+        prefix + "right": right,
+        prefix + "top": top,
+        prefix + "bottom": bottom,
+    }
+
+
+def _feather(raw) -> int:
     try:
         feather = int(raw.get("feather", 0) or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, AttributeError):
         feather = 0
-    feather = max(0, min(400, feather))
-    return {
-        "left": left,
-        "right": right,
-        "top": top,
-        "bottom": bottom,
-        "feather": feather,
-    }
+    return max(0, min(400, feather))
+
+
+def clean_repair(raw) -> dict | None:
+    """Houd bruikbare herstelvlakken over, in afstanden tot de ankerhoek."""
+
+    if not isinstance(raw, dict):
+        return None
+    feather = _feather(raw)
+    patches_raw = raw.get("patches")
+    if isinstance(patches_raw, list):
+        patches = []
+        for item in patches_raw:
+            if len(patches) >= 4:
+                break
+            dest = _clean_rect(item)
+            if dest is None:
+                continue
+            patch = dict(dest)
+            source = _clean_rect(item, "source_")
+            if source is not None:
+                patch.update(source)
+            patches.append(patch)
+        if not patches:
+            return None
+        return {"feather": feather, "patches": patches}
+    rect = _clean_rect(raw)
+    if rect is None:
+        return None
+    rect["feather"] = feather
+    return rect
 
 
 def fill_from_neighbor(
@@ -88,6 +118,42 @@ def fill_from_neighbor(
         for offset in range(span_y):
             source = max(0, top - 1 - offset)
             out[top + offset, left:right] = image[source, left:right]
+    return _soften_edges(image, out, left, top, right, bottom, int(feather))
+
+
+def fill_from_source(
+    image: np.ndarray,
+    dest: tuple[int, int, int, int],
+    source: tuple[int, int, int, int],
+    feather: int = 0,
+) -> np.ndarray:
+    """Vul het herstelvlak met de gekozen uitsnede, geschaald naar dat vlak."""
+
+    if image.size == 0:
+        return image
+    height, width = image.shape[:2]
+    left, top, right, bottom = (int(value) for value in dest)
+    src_left, src_top, src_right, src_bottom = (int(value) for value in source)
+    left = max(0, min(width, left))
+    right = max(0, min(width, right))
+    top = max(0, min(height, top))
+    bottom = max(0, min(height, bottom))
+    src_left = max(0, min(width, src_left))
+    src_right = max(0, min(width, src_right))
+    src_top = max(0, min(height, src_top))
+    src_bottom = max(0, min(height, src_bottom))
+    if right - left < 2 or bottom - top < 2 or src_right - src_left < 1 or src_bottom - src_top < 1:
+        return image
+    out = image.copy()
+    dest_h = bottom - top
+    dest_w = right - left
+    src_h = src_bottom - src_top
+    src_w = src_right - src_left
+    rows = src_top + (np.arange(dest_h) * src_h) // dest_h
+    cols = src_left + (np.arange(dest_w) * src_w) // dest_w
+    rows = np.clip(rows, 0, height - 1)
+    cols = np.clip(cols, 0, width - 1)
+    out[top:bottom, left:right] = image[rows][:, cols]
     return _soften_edges(image, out, left, top, right, bottom, int(feather))
 
 
@@ -144,15 +210,46 @@ def repair_crop(
     """
 
     height, width = image.shape[:2]
+    try:
+        feather = int(repair.get("feather", 0) or 0)
+    except (TypeError, ValueError):
+        feather = 0
+    feather = max(0, feather)
+    patches = repair.get("patches")
+    if isinstance(patches, list):
+        out = image
+        for patch in patches[:4]:
+            if not isinstance(patch, dict):
+                continue
+            left = anchor_x + int(patch["left"]) - origin_x
+            right = anchor_x + int(patch["right"]) - origin_x
+            top = anchor_y + int(patch["top"]) - origin_y
+            bottom = anchor_y + int(patch["bottom"]) - origin_y
+            if "source_left" in patch:
+                source = (
+                    anchor_x + int(patch["source_left"]) - origin_x,
+                    anchor_y + int(patch["source_top"]) - origin_y,
+                    anchor_x + int(patch["source_right"]) - origin_x,
+                    anchor_y + int(patch["source_bottom"]) - origin_y,
+                )
+                filled = fill_from_source(image, (left, top, right, bottom), source, feather=feather)
+            else:
+                filled = fill_from_neighbor(
+                    image, (left, top, right, bottom), (width / 2.0, height / 2.0), feather=feather
+                )
+            out = out.copy()
+            y0 = max(0, min(height, top))
+            y1 = max(0, min(height, bottom))
+            x0 = max(0, min(width, left))
+            x1 = max(0, min(width, right))
+            if y1 > y0 and x1 > x0:
+                out[y0:y1, x0:x1] = filled[y0:y1, x0:x1]
+        return out
     left = anchor_x + int(repair["left"]) - origin_x
     right = anchor_x + int(repair["right"]) - origin_x
     top = anchor_y + int(repair["top"]) - origin_y
     bottom = anchor_y + int(repair["bottom"]) - origin_y
     center = (width / 2.0, height / 2.0)
-    try:
-        feather = int(repair.get("feather", 0) or 0)
-    except (TypeError, ValueError):
-        feather = 0
     return fill_from_neighbor(
-        image, (left, top, right, bottom), center, feather=max(0, feather)
+        image, (left, top, right, bottom), center, feather=feather
     )
