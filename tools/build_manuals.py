@@ -122,8 +122,8 @@ EN = {
             [
                 "The green box covers the perforation out to its edge. Drag a side of that box, or use the green edge values. The crop follows that corner.",
                 "Second reference uses the other perforation when the chosen hole is missing or weak. The lines and both perforation boxes must stay locked together.",
-                "Second perforation area is optional. Tick it and choose left, right, top or bottom. Drag a side to place that second box. On the left and the right, the fill of the perforation strip follows that inner edge.",
-                "Draw frame lets you drag the crop rectangle on the picture. The crop lines may take part of the perforation on the left and the right. That strip is filled with the picture next to it, and the fill reaches a little past the inner edge of the hole. Soft edge fades the join.",
+                "Second perforation area is optional. Tick it and choose left, right, top or bottom. Drag a side to place that second box.",
+                "Draw frame lets you drag the crop rectangle on the picture. The crop lines may take part of the perforation on the left and the right. Fill perforation is on by default and can be switched off. Each hole that falls inside the crop is filled with a piece of picture about the same size as that hole. Choose left or right and use Draw fill piece to drag the piece yourself. Soft edge fades the join.",
             ],
             [],
         ),
@@ -203,8 +203,8 @@ NL = {
             [
                 "Het groene vlak dekt de perforatie tot de rand. Sleep een zijde van dat vlak, of gebruik de groene randwaarden. Het kader volgt die hoek.",
                 "Tweede referentie gebruikt de andere perforatie als het gekozen gat ontbreekt of zwak is. De lijnen en beide perforatievlakken moeten aan elkaar vast blijven zitten.",
-                "Tweede perforatievlak is een optie. Vink het aan en kies links, rechts, boven of onder. Sleep een zijde om dat tweede vlak te zetten. Links en rechts volgt de vulling van de perforatiestrook die binnenrand.",
-                "Teken frame laat je het kader als rechthoek op het beeld slepen. De uitsnedelijnen mogen links en rechts een deel van de perforatie meenemen. Die strook wordt gevuld met het beeld ernaast, en de vulling komt een beetje voorbij de binnenrand van het gat. Zachte rand vervaagt de overgang.",
+                "Tweede perforatievlak is een optie. Vink het aan en kies links, rechts, boven of onder. Sleep een zijde om dat tweede vlak te zetten.",
+                "Teken frame laat je het kader als rechthoek op het beeld slepen. De uitsnedelijnen mogen links en rechts een deel van de perforatie meenemen. Perforatie opvullen staat aan en kan uit. Elk gat dat in het kader valt, wordt gevuld met een stuk beeld van ongeveer dezelfde grootte als dat gat. Kies links of rechts en sleep met Teken opvuldeel zelf het stuk. Zachte rand vervaagt de overgang.",
             ],
             [],
         ),

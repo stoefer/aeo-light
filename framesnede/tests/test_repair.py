@@ -51,6 +51,7 @@ def test_a_repair_needs_a_real_rectangle():
         "top": 2,
         "bottom": 9,
         "feather": 0,
+        "fill_perforation": True,
     }
     assert clean_repair(
         {"left": 0, "right": 8, "top": 0, "bottom": 8, "feather": 12}
@@ -156,6 +157,78 @@ def test_a_free_fill_covers_the_marked_spot_only_inside_the_range():
     assert inside[7, 9].tolist() == [12, 40, 70]
     assert outside[7, 9].tolist() == [250, 250, 250]
     assert inside[1, 1].tolist() == [12, 40, 70]
+
+
+def test_a_hole_is_filled_from_a_piece_of_the_same_size():
+    from framesnede.crop import CropBox
+    from framesnede.repair import cover_holes
+
+    image = np.zeros((40, 40, 3), dtype=np.uint8)
+    image[:, :] = (12, 40, 70)
+    image[10:22, 2:10] = (250, 250, 250)
+    image[0:6, :] = (200, 10, 10)
+    box = CropBox(0, 0, 40, 40)
+    filled = cover_holes(
+        image,
+        box,
+        [{"x": 2, "y": 10, "width": 8, "height": 12, "side": "left"}],
+        anchor_x=10,
+        anchor_y=10,
+    )
+    assert filled[16, 4].tolist() == [12, 40, 70]
+    assert filled[2, 4].tolist() == [200, 10, 10]
+    image[10:22, 30:38] = (20, 180, 40)
+    kept = cover_holes(
+        image,
+        box,
+        [{"x": 2, "y": 10, "width": 8, "height": 12, "side": "left"}],
+        anchor_x=10,
+        anchor_y=10,
+        sources={"left": {"left": 20, "right": 28, "top": 0, "bottom": 12}},
+    )
+    assert kept[16, 4].tolist() == [20, 180, 40]
+    assert kept[2, 4].tolist() == [200, 10, 10]
+
+
+def test_fill_off_keeps_the_perforation():
+    from PIL import Image
+
+    from framesnede.batch import _finish_crop
+    from framesnede.crop import CropBox
+
+    image = np.zeros((40, 40, 3), dtype=np.uint8)
+    image[:, :] = (12, 40, 70)
+    image[10:22, 2:10] = (250, 250, 250)
+    cropped = Image.fromarray(image, mode="RGB")
+    box = CropBox(0, 0, 40, 40)
+    hole = {"x": 2, "y": 10, "width": 8, "height": 12, "side": "left"}
+    kept = _finish_crop(
+        cropped,
+        box,
+        {"feather": 0, "patches": [], "fill_perforation": False},
+        10,
+        10,
+        None,
+        None,
+        None,
+        (),
+        holes=[hole],
+    )
+    assert clean_repair({"feather": 0, "patches": [], "fill_perforation": False})["fill_perforation"] is False
+    assert list(kept.getpixel((4, 16))) == [250, 250, 250]
+    filled = _finish_crop(
+        cropped,
+        box,
+        {"feather": 4, "patches": [], "fill_perforation": True},
+        10,
+        10,
+        None,
+        None,
+        None,
+        (),
+        holes=[hole],
+    )
+    assert list(filled.getpixel((4, 16))) == [12, 40, 70]
 
 
 def test_side_strips_are_filled_from_the_picture_beside_them():

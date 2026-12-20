@@ -733,5 +733,20 @@ static const Phrase kPhrases[] = {
 	{ " De overgeslagen frames staan in de map overgeslagen in de bronmap.", " The skipped frames are in the overgeslagen folder inside the source folder.", "" },
 	{ "%1 overgeslagen frames staan in de map overgeslagen.", "%1 skipped frames are in the overgeslagen folder.", "" },
 	{ "De perforatie van dit frame is niet opnieuw gemeten. De lijnen en het perforatievlak blijven staan.", "The perforation of this frame was not measured again. The lines and the perforation window stay where they were.", "" },
+	{ "Perforatie opvullen", "Fill perforation", "" },
+	{ "Teken opvuldeel", "Draw fill piece", "" },
+	{ "Wis opvuldeel", "Clear fill piece", "" },
+	{ "Sleep het opvuldeel", "Drag the fill piece", "" },
+	{ "Sleep het opvuldeel voor de perforatie links.", "Drag the fill piece for the left perforation.", "" },
+	{ "Sleep het opvuldeel voor de perforatie rechts.", "Drag the fill piece for the right perforation.", "" },
+	{ "Het opvuldeel blijft staan.", "The fill piece stays.", "" },
+	{ "Teken een groter opvuldeel.", "Draw a larger fill piece.", "" },
+	{ "Het opvuldeel links vult de perforatie links.", "The left fill piece fills the left perforation.", "" },
+	{ "Het opvuldeel rechts vult de perforatie rechts.", "The right fill piece fills the right perforation.", "" },
+	{ "Het opvuldeel is gewist. De perforatie gebruikt weer een stuk van dezelfde grootte ernaast.", "The fill piece is cleared. The perforation again uses a piece of the same size beside it.", "" },
+	{ "Teken herstelvak zet eerst de grootte in een hoek van het kader. Daarna sleep je de uitsnede die die hoek vult. Dat kan in de vier hoeken, tegelijk. Zachte rand vervaagt de overgang. 0 houdt een harde lijn. Perforatie opvullen vult elk gat met een stuk van ongeveer dezelfde grootte. Kies links of rechts en teken zelf het opvuldeel. Zachte rand vervaagt ook die overgang.", "Draw repair area first sets the size in a corner of the frame. Then you drag the crop that fills that corner. This works in the four corners, at the same time. Soft edge fades the join. 0 keeps a hard line. Fill perforation fills each hole with a piece of about the same size. Choose left or right and draw the fill piece yourself. Soft edge fades that join too.", "" },
+	{ "Zet het opvullen van de perforatie aan of uit.", "Turn perforation fill on or off.", "" },
+	{ "Sleep het stuk beeld dat de gekozen perforatie vult.", "Drag the piece of picture that fills the chosen perforation.", "" },
+	{ "Wis het getekende opvuldeel van de gekozen kant.", "Clear the drawn fill piece on the chosen side.", "" },
 };
-static const int kPhraseCount = 734;
+static const int kPhraseCount = 749;

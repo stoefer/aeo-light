@@ -19,7 +19,6 @@ from .crop import (
     opposite_holes,
     second_hole,
     side_inners,
-    strip_widths,
 )
 
 from .detect import (
@@ -34,7 +33,7 @@ from .pair import choose_reference
 from .images import list_frames, load_frame, save_frame, to_rgb8
 from .imprint import apply_imprints, clean_imprints
 from .filters import apply_filters, clean_filters
-from .repair import clean_repair, cover_side_strips, repair_crop
+from .repair import clean_repair, cover_holes, repair_crop
 
 ProgressFn = Callable[[int, int, str], None]
 ResultFn = Callable[["FrameResult", int, int], None]
@@ -476,31 +475,48 @@ def _finish_crop(
     perf,
     opposite,
     frame_number: int = 1,
+    holes=None,
 ):
-    """Dek de meegenomen perforatie af en pas daarna het herstelvak toe."""
+    """Dek elk meegenomen gat af en pas daarna het herstelvak toe."""
 
     from PIL import Image
 
-    if left_inner is None and right_inner is None and perf is not None:
-        left_inner, right_inner = side_inners(perf, opposite)
-    try:
-        left_edge = None if left_inner is None else int(left_inner)
-        right_edge = None if right_inner is None else int(right_inner)
-    except (TypeError, ValueError):
-        left_edge, right_edge = side_inners(perf, opposite) if perf is not None else (None, None)
-    left_width, right_width = strip_widths(box, left_edge, right_edge)
     feather = 0
+    fill_on = True
+    sources = {}
     if isinstance(repair, dict):
         try:
             feather = max(0, int(repair.get("feather", 0) or 0))
         except (TypeError, ValueError):
             feather = 0
-    if left_width < 2 and right_width < 2 and not repair:
+        if "fill_perforation" in repair:
+            fill_on = bool(repair.get("fill_perforation"))
+        for side in ("left", "right"):
+            source = repair.get(f"fill_{side}")
+            if isinstance(source, dict):
+                sources[side] = source
+    fill_holes = []
+    if fill_on:
+        for hole in list(holes or ()) + list(opposite or ()) + ([perf] if perf is not None else []):
+            if hole is not None and _hole_overlaps_crop(hole, box):
+                fill_holes.append(hole)
+    needs_repair = bool(repair) and bool(
+        repair.get("patches") or repair.get("spots") or "left" in repair
+    )
+    if not fill_holes and not needs_repair:
         return cropped
     pixels = np.array(cropped.convert("RGB"))
-    if left_width >= 2 or right_width >= 2:
-        pixels = cover_side_strips(pixels, left_width, right_width, feather)
-    if repair and (repair.get("patches") or repair.get("spots") or "left" in repair):
+    if fill_holes:
+        pixels = cover_holes(
+            pixels,
+            box,
+            fill_holes,
+            anchor_x=perf.anchor_x if perf is not None else 0,
+            anchor_y=perf.anchor_y if perf is not None else 0,
+            sources=sources,
+            feather=feather,
+        )
+    if needs_repair:
         pixels = repair_crop(
             pixels,
             repair,
@@ -511,6 +527,66 @@ def _finish_crop(
             frame_number=frame_number,
         )
     return Image.fromarray(pixels, mode="RGB")
+
+
+def _hole_overlaps_crop(hole, box: CropBox) -> bool:
+    if isinstance(hole, dict):
+        try:
+            left = int(hole.get("x"))
+            top = int(hole.get("y"))
+            right = left + int(hole.get("width"))
+            bottom = top + int(hole.get("height"))
+        except (TypeError, ValueError):
+            return False
+    else:
+        try:
+            left = int(hole.x)
+            top = int(hole.y)
+            right = left + int(hole.w)
+            bottom = top + int(hole.h)
+        except (AttributeError, TypeError, ValueError):
+            return False
+    return left < box.right and right > box.left and top < box.bottom and bottom > box.top
+
+
+def _fixed_fill_holes(
+    image,
+    perf,
+    *,
+    side: str,
+    band_fraction: float,
+    sensitivity: float,
+    edge: str,
+    perf_pad,
+    width: int,
+    height: int,
+):
+    """Neem elk gat mee dat in dit vaste kader kan vallen."""
+
+    found = [perf]
+    try:
+        rgb = to_rgb8(image)
+        found.extend(
+            find_perforations(
+                rgb,
+                side=side or perf.side,
+                band_fraction=band_fraction,
+                sensitivity=sensitivity,
+                edge=edge,
+            )
+        )
+        found.extend(
+            opposite_holes(
+                rgb,
+                perf,
+                band_fraction=band_fraction,
+                sensitivity=sensitivity,
+                edge=edge,
+            )
+        )
+    except Exception:
+        return [perf]
+    return [adjust_perforation(hole, perf_pad, width, height) for hole in found]
 
 
 def _apply_fixed_reference(
@@ -526,6 +602,11 @@ def _apply_fixed_reference(
     repair: dict | None,
     frame_number: int,
     filters: list | None = None,
+    side: str = "",
+    band_fraction: float = 0.36,
+    sensitivity: float = DEFAULT_SENSITIVITY,
+    edge: str = "dark",
+    perf_pad: tuple[int, int, int, int] | dict | None = None,
 ) -> FrameResult:
     """Gebruik het kader en de perforatie van het beeld in beeld, zonder nieuwe meting."""
 
@@ -592,6 +673,17 @@ def _apply_fixed_reference(
         perf,
         (),
         frame_number,
+        holes=_fixed_fill_holes(
+            image,
+            perf,
+            side=side or perf.side,
+            band_fraction=band_fraction,
+            sensitivity=sensitivity,
+            edge=edge,
+            perf_pad=perf_pad,
+            width=width,
+            height=height,
+        ),
     )
     if imprints:
         cropped = apply_imprints(cropped, imprints, frame_number)
@@ -669,6 +761,11 @@ def _process_one(
             repair=repair,
             frame_number=frame_number,
             filters=filters,
+            side=side,
+            band_fraction=band_fraction,
+            sensitivity=sensitivity,
+            edge=edge,
+            perf_pad=perf_pad,
         )
     try:
         rgb = to_rgb8(image)
@@ -687,6 +784,7 @@ def _process_one(
     except Exception as error:
         return FrameResult(source.name, False, f"Detectie mislukt: {error}")
     pair_role = "off"
+    fill_holes = list(holes)
     if pair:
         chosen, pair_role = choose_reference(holes, pair, width, height)
         holes = [chosen] if chosen is not None else []
@@ -701,6 +799,9 @@ def _process_one(
             )
         holes = [manual_perforation(width, height, side)]
     holes = [adjust_perforation(hole, perf_pad, width, height) for hole in holes]
+    fill_holes = [adjust_perforation(hole, perf_pad, width, height) for hole in fill_holes]
+    if not fill_holes:
+        fill_holes = list(holes)
 
     # Het best scorende gat staat vooraan. Een afgesneden gat aan de rand
     # mag het kader niet buiten beeld duwen als een volgend gat wel past.
@@ -799,6 +900,7 @@ def _process_one(
         perforation,
         opposite,
         frame_number,
+        holes=[*fill_holes, *opposite, *([second] if second is not None else [])],
     )
     if imprints:
         cropped = apply_imprints(cropped, imprints, frame_number)

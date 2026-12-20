@@ -589,6 +589,7 @@ def _inspect(
     manual_suggestion = None
     other = None
     second = None
+    opposite = []
     if perforation is None:
         message = (
             "Geen perforatie in de doorzichtige rand gevonden."
@@ -669,6 +670,7 @@ def _inspect(
         ),
         "perforations": [hole.to_dict() for hole in holes],
         "opposite": None if perforation is None or other is None else other.to_dict(),
+        "opposites": [] if perforation is None else [hole.to_dict() for hole in opposite],
         "second": None if perforation is None or second is None else second.to_dict(),
         "partner": None if partner is None else partner.to_dict(),
         "pair_role": role,

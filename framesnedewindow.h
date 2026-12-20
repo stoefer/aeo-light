@@ -154,6 +154,10 @@ private:
 	QJsonObject pairObject() const;
 	void clearRepair();
 	void setRepairRect(int x0, int y0, int x1, int y1);
+	void toggleFillDraw();
+	void setFillSource(int x0, int y0, int x1, int y1);
+	void clearFillSource();
+	void rebuildFillHoles();
 	void slideFrame(int value);
 	QJsonObject repairObject() const;
 	void showRepairs();
@@ -359,6 +363,10 @@ private:
 	QSpinBox *imprintEnd = 0;
 	QPushButton *addImprintButton = 0;
 	QPushButton *removeImprintButton = 0;
+	QCheckBox *fillBox = 0;
+	QComboBox *fillSideBox = 0;
+	QPushButton *fillDrawButton = 0;
+	QPushButton *fillClearButton = 0;
 	QPushButton *repairButton = 0;
 	QPushButton *spotButton = 0;
 	QPushButton *clearSpotButton = 0;
@@ -485,6 +493,14 @@ private:
 	bool imprintGuard = false;
 	bool repairMode = false;
 	bool haveRepair = false;
+	bool fillOn = true;
+	bool fillDrawMode = false;
+	bool fillLeftSet = false;
+	bool fillRightSet = false;
+	QRect fillLeft;
+	QRect fillRight;
+	QList<QRect> fillHoleRects;
+	QStringList fillHoleSides;
 	bool spotMode = false;
 	int repairStep = 0;
 	int pendingCorner = 0;
@@ -493,6 +509,7 @@ private:
 	int pendingTop = 0;
 	int pendingBottom = 0;
 	QJsonArray repairPatches;
+	QJsonArray fillExtraHoles;
 	QJsonArray spotPatches;
 	QJsonArray frameFilters;
 	bool drawFrameMode = false;

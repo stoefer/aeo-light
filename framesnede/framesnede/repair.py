@@ -91,19 +91,42 @@ def clean_repair(raw) -> dict | None:
         spots = _clean_spots(raw.get("spots"))
         spot_feather = _feather({"feather": raw.get("spot_feather", 0)})
         spot_from, spot_to = _spot_range(raw)
-        if not patches and not spots and feather <= 0:
+        fill_on = bool(raw.get("fill_perforation", True))
+        fill_left = _clean_rect(raw.get("fill_left"))
+        fill_right = _clean_rect(raw.get("fill_right"))
+        if not patches and not spots and feather <= 0 and fill_on and fill_left is None and fill_right is None:
             return None
-        cleaned = {"feather": feather, "patches": patches}
+        cleaned = {"feather": feather, "patches": patches, "fill_perforation": fill_on}
         if spots:
             cleaned["spots"] = spots
             cleaned["spot_feather"] = spot_feather
             cleaned["spot_from"] = spot_from
             cleaned["spot_to"] = spot_to
+        if fill_left is not None:
+            cleaned["fill_left"] = fill_left
+        if fill_right is not None:
+            cleaned["fill_right"] = fill_right
         return cleaned
     rect = _clean_rect(raw)
     spots = _clean_spots(raw.get("spots"))
-    if rect is None and not spots:
+    fill_on = bool(raw.get("fill_perforation", True))
+    fill_left = _clean_rect(raw.get("fill_left"))
+    fill_right = _clean_rect(raw.get("fill_right"))
+    if rect is None and not spots and fill_on and fill_left is None and fill_right is None:
         return None
+    if rect is None:
+        rect = {"feather": feather, "patches": [], "fill_perforation": fill_on}
+        if fill_left is not None:
+            rect["fill_left"] = fill_left
+        if fill_right is not None:
+            rect["fill_right"] = fill_right
+        if spots:
+            spot_from, spot_to = _spot_range(raw)
+            rect["spots"] = spots
+            rect["spot_feather"] = _feather({"feather": raw.get("spot_feather", 0)})
+            rect["spot_from"] = spot_from
+            rect["spot_to"] = spot_to
+        return rect
     if rect is None:
         rect = {"feather": feather, "patches": []}
     else:
@@ -114,6 +137,11 @@ def clean_repair(raw) -> dict | None:
         rect["spot_feather"] = _feather({"feather": raw.get("spot_feather", 0)})
         rect["spot_from"] = spot_from
         rect["spot_to"] = spot_to
+    rect["fill_perforation"] = fill_on
+    if fill_left is not None:
+        rect["fill_left"] = fill_left
+    if fill_right is not None:
+        rect["fill_right"] = fill_right
     return rect
 
 
@@ -261,6 +289,130 @@ def cover_side_strips(
             out = fill_from_neighbor(
                 out, (start, 0, width, height), (width / 2.0, height / 2.0), feather=feather
             )
+    return out
+
+
+def _hole_box(hole) -> tuple[int, int, int, int, str] | None:
+    if not isinstance(hole, dict):
+        return None
+    side = str(hole.get("side") or "")
+    if side not in ("left", "right"):
+        return None
+    try:
+        left = int(hole.get("x"))
+        top = int(hole.get("y"))
+        width = int(hole.get("width"))
+        height = int(hole.get("height"))
+    except (TypeError, ValueError):
+        return None
+    if width < 2 or height < 2:
+        return None
+    return left, top, left + width, top + height, side
+
+
+def _same_size_source(
+    dest: tuple[int, int, int, int],
+    side: str,
+    width: int,
+    height: int,
+) -> tuple[int, int, int, int]:
+    left, top, right, bottom = dest
+    span_x = right - left
+    span_y = bottom - top
+    if side == "left":
+        src_left = right
+        src_right = src_left + span_x
+    else:
+        src_right = left
+        src_left = src_right - span_x
+    src_top = top
+    src_bottom = top + span_y
+    if src_left < 0:
+        src_right -= src_left
+        src_left = 0
+    if src_right > width:
+        src_left -= src_right - width
+        src_right = width
+    if src_top < 0:
+        src_bottom -= src_top
+        src_top = 0
+    if src_bottom > height:
+        src_top -= src_bottom - height
+        src_bottom = height
+    src_left = max(0, src_left)
+    src_top = max(0, src_top)
+    src_right = min(width, max(src_left + 1, src_right))
+    src_bottom = min(height, max(src_top + 1, src_bottom))
+    return src_left, src_top, src_right, src_bottom
+
+
+def cover_holes(
+    image: np.ndarray,
+    box,
+    holes,
+    *,
+    anchor_x: int,
+    anchor_y: int,
+    sources: dict | None = None,
+    feather: int = 0,
+) -> np.ndarray:
+    """Vul elk gat met een stuk beeld van ongeveer dezelfde grootte.
+
+    box is de uitsnede in de scan. sources bevat per kant een rechthoek
+    in afstanden tot de ankerhoek. Zonder die rechthoek komt het stuk
+    vlak naast het gat, even groot als het gat.
+    """
+
+    if image.size == 0 or box is None:
+        return image
+    height, width = image.shape[:2]
+    origin_x = int(box.left)
+    origin_y = int(box.top)
+    out = image
+    seen: set[tuple[int, int, int, int, str]] = set()
+    for hole in holes or ():
+        packed = _hole_box(hole if isinstance(hole, dict) else getattr(hole, "to_dict", lambda: None)())
+        if packed is None and hasattr(hole, "x"):
+            packed = _hole_box(
+                {
+                    "x": hole.x,
+                    "y": hole.y,
+                    "width": hole.w,
+                    "height": hole.h,
+                    "side": hole.side,
+                }
+            )
+        if packed is None or packed in seen:
+            continue
+        seen.add(packed)
+        hole_left, hole_top, hole_right, hole_bottom, side = packed
+        margin_x = max(2, (hole_right - hole_left + 7) // 8)
+        margin_y = max(2, (hole_bottom - hole_top + 7) // 8)
+        dest_left = max(int(box.left), hole_left - margin_x)
+        dest_top = max(int(box.top), hole_top - margin_y)
+        dest_right = min(int(box.right), hole_right + margin_x)
+        dest_bottom = min(int(box.bottom), hole_bottom + margin_y)
+        if dest_right - dest_left < 2 or dest_bottom - dest_top < 2:
+            continue
+        local_dest = (
+            dest_left - origin_x,
+            dest_top - origin_y,
+            dest_right - origin_x,
+            dest_bottom - origin_y,
+        )
+        manual = None
+        if isinstance(sources, dict):
+            manual = sources.get(side)
+        if isinstance(manual, dict):
+            source = (
+                anchor_x + int(manual["left"]) - origin_x,
+                anchor_y + int(manual["top"]) - origin_y,
+                anchor_x + int(manual["right"]) - origin_x,
+                anchor_y + int(manual["bottom"]) - origin_y,
+            )
+        else:
+            source = _same_size_source(local_dest, side, width, height)
+        out = fill_from_source(out, local_dest, source, feather=feather)
     return out
 
 
