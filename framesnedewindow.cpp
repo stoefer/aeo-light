@@ -154,6 +154,38 @@ void rememberPress(QPushButton *button)
 	});
 }
 
+class WholeTabBar : public QTabBar
+{
+public:
+	explicit WholeTabBar(QWidget *parent = 0) : QTabBar(parent) {}
+
+protected:
+	QSize tabSizeHint(int index) const
+	{
+		QSize size = QTabBar::tabSizeHint(index);
+		const QFontMetrics metrics(font());
+		const int text = metrics.boundingRect(tabText(index)).width();
+		// The Windows style draws its own tab margin inside the tab, on top of
+		// the stylesheet padding. 36 px leaves the whole label visible.
+		size.setWidth(qMax(size.width(), text + 36));
+		return size;
+	}
+
+	QSize minimumTabSizeHint(int index) const
+	{
+		return tabSizeHint(index);
+	}
+};
+
+class WholeTabWidget : public QTabWidget
+{
+public:
+	explicit WholeTabWidget(QWidget *parent = 0) : QTabWidget(parent)
+	{
+		setTabBar(new WholeTabBar(this));
+	}
+};
+
 void keepTabTextWhole(QTabWidget *tabs)
 {
 	QFont font = tabs->tabBar()->font();
@@ -170,6 +202,7 @@ void keepTabTextWhole(QTabWidget *tabs)
 			"QTabBar::tab:selected { background: #4f8cc9; color: #ffffff;"
 			" border-color: #74a6d8; font-weight: 500; }"
 			"QTabBar::tab:hover:!selected { background: #454545; }");
+	tabs->tabBar()->updateGeometry();
 }
 
 void paintCount(QLabel *label, bool large, const QString &fill, const QString &ink, const QString &border)
@@ -2240,7 +2273,7 @@ void FrameSnedeWindow::buildUi()
 	}
 	showFilterParams();
 
-	tabs = new QTabWidget(this);
+	tabs = new WholeTabWidget(this);
 	tabs->setMinimumWidth(420);
 	tabs->addTab(projectTab, tr("Project"));
 	tabs->addTab(sourceTab, tr("Bronmap"));
