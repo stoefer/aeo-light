@@ -203,6 +203,39 @@ def _fit_interval(start: int, end: int, low: int, high: int) -> tuple[int, int]:
     return start, end
 
 
+def side_inners(
+    perf: Perforation, opposite: Sequence[Perforation] | None = None
+) -> tuple[int | None, int | None]:
+    """Binnenrand links en rechts, als de perforatie aan een zijkant zit."""
+
+    if perf.side not in ("left", "right"):
+        return None, None
+    other = _aligned_opposite(perf, opposite or ())
+    if perf.side == "left":
+        return perf.anchor_x, None if other is None else other.anchor_x
+    return None if other is None else other.anchor_x, perf.anchor_x
+
+
+def strip_widths(
+    box: CropBox, left_inner: int | None, right_inner: int | None
+) -> tuple[int, int]:
+    """Hoeveel van de uitsnede links en rechts over de binnenrand valt."""
+
+    left_width = 0
+    right_width = 0
+    if left_inner is not None and box.left < left_inner:
+        left_width = min(box.right, left_inner) - box.left
+    if right_inner is not None and box.right > right_inner:
+        right_width = box.right - max(box.left, right_inner)
+    if left_width < 2:
+        left_width = 0
+    if right_width < 2:
+        right_width = 0
+    if left_width + right_width > box.width - 2:
+        return 0, 0
+    return left_width, right_width
+
+
 def contain_in_perforations(
     box: CropBox, perf: Perforation, opposite: Sequence[Perforation]
 ) -> CropBox:
@@ -369,10 +402,6 @@ def resolve_crop(
     top = perf.anchor_y + locked.top
     right = perf.anchor_x + locked.right
     bottom = perf.anchor_y + locked.bottom
-    fitted = contain_in_perforations(
-        CropBox(left, top, right, bottom), perf, opposite or ()
-    )
-    left, top, right, bottom = fitted.left, fitted.top, fitted.right, fitted.bottom
     raw_w = right - left
     raw_h = bottom - top
     if raw_w < 8 or raw_h < 8:

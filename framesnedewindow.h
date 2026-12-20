@@ -215,6 +215,7 @@ private:
 	QHash<QString, QString> kept;
 	QJsonObject lastSuggestion;
 	QRect perfRect;
+	QRect rawOpposite;
 	QRect rawPerf;
 	QRect rawManual;
 	QRect manualRect;
@@ -377,6 +378,8 @@ private:
 	int offBottom = 0;
 	int anchorX = 0;
 	int anchorY = 0;
+	int leftInner = -1;
+	int rightInner = -1;
 	int fullW = 0;
 	int fullH = 0;
 	int refW = 0;

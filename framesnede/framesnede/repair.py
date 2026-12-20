@@ -62,7 +62,7 @@ def clean_repair(raw) -> dict | None:
             if source is not None:
                 patch.update(source)
             patches.append(patch)
-        if not patches:
+        if not patches and feather <= 0:
             return None
         return {"feather": feather, "patches": patches}
     rect = _clean_rect(raw)
@@ -191,6 +191,31 @@ def _soften_edges(
     mixed = np.rint(new * weight + old * (1.0 - weight))
     out = filled.copy()
     out[top:bottom, left:right] = np.clip(mixed, 0, 255).astype(filled.dtype)
+    return out
+
+
+def cover_side_strips(
+    image: np.ndarray,
+    left_width: int,
+    right_width: int,
+    feather: int = 0,
+) -> np.ndarray:
+    """Vul de strook over de perforatie met het beeld er vlak naast."""
+
+    if image.size == 0:
+        return image
+    height, width = image.shape[:2]
+    out = image
+    if left_width >= 2 and left_width <= width - 2:
+        out = fill_from_neighbor(
+            out, (0, 0, int(left_width), height), (width / 2.0, height / 2.0), feather=feather
+        )
+    if right_width >= 2 and right_width <= width - 2:
+        start = width - int(right_width)
+        if start >= 2:
+            out = fill_from_neighbor(
+                out, (start, 0, width, height), (width / 2.0, height / 2.0), feather=feather
+            )
     return out
 
 

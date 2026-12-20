@@ -746,6 +746,13 @@ public:
 		update();
 	}
 
+	void setSideInners(int leftEdge, int rightEdge)
+	{
+		leftInner = leftEdge;
+		rightInner = rightEdge;
+		update();
+	}
+
 	void setFilters(const QJsonArray &next, bool preview)
 	{
 		filters = next;
@@ -1197,16 +1204,69 @@ private:
 		}
 	}
 
+	void fillSideStrip(QImage &copy, const QImage &original, int x0, int x1, int y0, int y1, bool fromRight) const
+	{
+		if(x1 - x0 < 2 || y1 - y0 < 2)
+			return;
+		const int span = x1 - x0;
+		for(int offset = 0; offset < span; ++offset)
+		{
+			const int dest = fromRight ? x1 - 1 - offset : x0 + offset;
+			const int source = fromRight
+					? qMin(original.width() - 1, x1 + offset)
+					: qMax(0, x0 - 1 - offset);
+			for(int y = y0; y < y1; ++y)
+				copy.setPixel(dest, y, original.pixel(source, y));
+		}
+	}
+
 	QImage repairedImage() const
 	{
-		if(image.isNull() || repairs.isEmpty())
-			return image;
-		if(fullW < 1 || fullH < 1 || !haveCrop)
+		if(image.isNull() || fullW < 1 || fullH < 1 || !haveCrop)
 			return image;
 		const double sx = image.width() / double(fullW);
 		const double sy = image.height() / double(fullH);
+		const int cropX0 = qBound(0, qRound((anchorX + left) * sx), image.width());
+		const int cropX1 = qBound(0, qRound((anchorX + right) * sx), image.width());
+		const int cropY0 = qBound(0, qRound((anchorY + top) * sy), image.height());
+		const int cropY1 = qBound(0, qRound((anchorY + bottom) * sy), image.height());
+		int leftWidth = 0;
+		int rightWidth = 0;
+		if(leftInner >= 0)
+		{
+			const int edge = qRound(leftInner * sx);
+			if(edge > cropX0)
+				leftWidth = qMin(cropX1, edge) - cropX0;
+		}
+		if(rightInner >= 0)
+		{
+			const int edge = qRound(rightInner * sx);
+			if(edge < cropX1)
+				rightWidth = cropX1 - qMax(cropX0, edge);
+		}
+		if(leftWidth < 2)
+			leftWidth = 0;
+		if(rightWidth < 2)
+			rightWidth = 0;
+		if(leftWidth + rightWidth > cropX1 - cropX0 - 2)
+		{
+			leftWidth = 0;
+			rightWidth = 0;
+		}
+		if(repairs.isEmpty() && leftWidth < 2 && rightWidth < 2)
+			return image;
 		QImage copy = image.convertToFormat(QImage::Format_ARGB32);
 		const QImage original = copy;
+		if(leftWidth >= 2)
+		{
+			fillSideStrip(copy, original, cropX0, cropX0 + leftWidth, cropY0, cropY1, true);
+			featherPatch(copy, original, cropX0, cropY0, cropX0 + leftWidth, cropY1, sx);
+		}
+		if(rightWidth >= 2)
+		{
+			fillSideStrip(copy, original, cropX1 - rightWidth, cropX1, cropY0, cropY1, false);
+			featherPatch(copy, original, cropX1 - rightWidth, cropY0, cropX1, cropY1, sx);
+		}
 		for(int i = 0; i < repairs.size(); ++i)
 		{
 			const RepairPatch &patch = repairs.at(i);
@@ -1414,6 +1474,8 @@ private:
 	int pendingX1 = 0;
 	int pendingY1 = 0;
 	int repairFeather = 0;
+	int leftInner = -1;
+	int rightInner = -1;
 	bool showFilters = false;
 	QJsonArray filters;
 	int dragX0 = 0;
@@ -1663,7 +1725,7 @@ void FrameSnedeWindow::buildUi()
 	repairFeatherSpin->setRange(0, 80);
 	repairFeatherSpin->setValue(0);
 	repairFeatherSpin->setSuffix(tr(" px"));
-	repairHint = i18n(new QLabel(this), "Teken herstelvak zet eerst de grootte in een hoek van het kader. Daarna sleep je de uitsnede die die hoek vult. Dat kan in de vier hoeken, tegelijk. Zachte rand vervaagt de overgang. 0 houdt een harde lijn.");
+	repairHint = i18n(new QLabel(this), "Teken herstelvak zet eerst de grootte in een hoek van het kader. Daarna sleep je de uitsnede die die hoek vult. Dat kan in de vier hoeken, tegelijk. Zachte rand vervaagt de overgang. 0 houdt een harde lijn. Neemt het kader een deel van de perforatie mee, dan vult dezelfde zachte rand die strook met het beeld ernaast.");
 	repairHint->setWordWrap(true);
 	imprintList = new QListWidget(this);
 	imprintList->setMaximumHeight(88);
@@ -2910,7 +2972,7 @@ void FrameSnedeWindow::paintButtons()
 	}
 	else
 	{
-		lineHint->setText(tr("Teken frame zet het kader met een rechthoek. Het groene vlak dekt de perforatie tot de rand. Sleep een zijde om die rand bij te stellen. Het kader volgt die hoek."));
+		lineHint->setText(tr("Teken frame zet het kader met een rechthoek. Het groene vlak dekt de perforatie tot de rand. Sleep een zijde om die rand bij te stellen. Het kader volgt die hoek. De lijnen mogen een deel van de perforatie meenemen, links en rechts. Dat stuk wordt gevuld met het beeld ernaast."));
 	}
 }
 
@@ -2935,6 +2997,7 @@ void FrameSnedeWindow::syncView()
 	view->setCrop(haveOffsets, ax, ay, offLeft, offRight, offTop, offBottom, canResize, canMove);
 	view->setRepairMode(repairMode && !jobActive);
 	view->setRepairFeather(repairFeather);
+	view->setSideInners(leftInner, rightInner);
 	view->setFilters(frameFilters, filterPreviewBox && filterPreviewBox->isChecked());
 	showRepairs();
 	{
@@ -2996,6 +3059,13 @@ void FrameSnedeWindow::applyInfo(const QJsonObject &info)
 
 	realPerf = info.value("perforation").isObject();
 	haveManual = info.value("manual_perforation").isObject();
+	rawOpposite = QRect();
+	if(info.value("opposite").isObject())
+	{
+		const QJsonObject other = info.value("opposite").toObject();
+		rawOpposite = QRect(other.value("x").toInt(), other.value("y").toInt(),
+				other.value("width").toInt(), other.value("height").toInt());
+	}
 	manualRect = QRect();
 	rawManual = QRect();
 	if(realPerf)
@@ -3407,10 +3477,7 @@ QJsonObject FrameSnedeWindow::jobBody(bool subset) const
 		texts.append(item);
 	}
 	body.insert("imprints", texts);
-	if(haveRepair)
-		body.insert("repair", repairObject());
-	else
-		body.insert("repair", QJsonValue());
+	body.insert("repair", repairObject());
 	body.insert("filters", frameFilters);
 	if(pairOn && cropLocked)
 		body.insert("pair", pairObject());
@@ -3845,6 +3912,10 @@ QJsonObject FrameSnedeWindow::visibleReference() const
 	QJsonObject fixed;
 	fixed.insert("crop", crop);
 	fixed.insert("perforation", perf);
+	if(leftInner >= 0)
+		fixed.insert("left_inner", leftInner);
+	if(rightInner >= 0)
+		fixed.insert("right_inner", rightInner);
 	return fixed;
 }
 
@@ -4849,6 +4920,8 @@ void FrameSnedeWindow::applyHolePad()
 		anchorX = 0;
 		anchorY = 0;
 		perfRect = QRect();
+		leftInner = -1;
+		rightInner = -1;
 		return;
 	}
 	const QRect raw = measured ? rawPerf : rawManual;
@@ -4922,6 +4995,21 @@ void FrameSnedeWindow::applyHolePad()
 	{
 		anchorX = x1;
 		anchorY = y1;
+	}
+	leftInner = -1;
+	rightInner = -1;
+	if(side == QLatin1String("left"))
+		leftInner = anchorX;
+	else if(side == QLatin1String("right"))
+		rightInner = anchorX;
+	if(!rawOpposite.isNull() && (side == QLatin1String("left") || side == QLatin1String("right")))
+	{
+		const int otherX1 = rawOpposite.x() - padLeft;
+		const int otherX2 = rawOpposite.x() + rawOpposite.width() + padRight;
+		if(side == QLatin1String("left"))
+			rightInner = otherX1;
+		else
+			leftInner = otherX2;
 	}
 }
 

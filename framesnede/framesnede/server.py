@@ -19,6 +19,7 @@ from .crop import (
     CropBox,
     CropOffsets,
     attach_picture_to_soundtrack,
+    _aligned_opposite,
     clamp_box,
     nominal_picture_box,
     separate_picture_from_soundtrack,
@@ -558,6 +559,7 @@ def _inspect(
     attached_suggestion = None
     manual = None
     manual_suggestion = None
+    other = None
     if perforation is None:
         message = (
             "Geen perforatie in de doorzichtige rand gevonden."
@@ -578,8 +580,9 @@ def _inspect(
             perforation.side
         ]
         opposite = find_perforations(
-            rgb, side=opposite_side, band_fraction=band, sensitivity=sensitivity
+            rgb, side=opposite_side, band_fraction=band, sensitivity=sensitivity, edge=edge
         )
+        other = _aligned_opposite(perforation, opposite)
         picture = nominal_picture_box(perforation, holes, opposite)
         soundtrack_box = suggest_soundtrack_box(rgb, perforation)
         if perforation.side in ("left", "right"):
@@ -629,6 +632,7 @@ def _inspect(
             else message
         ),
         "perforations": [hole.to_dict() for hole in holes],
+        "opposite": None if perforation is None or other is None else other.to_dict(),
         "partner": None if partner is None else partner.to_dict(),
         "pair_role": role,
         "preview_bytes": preview_bytes,
@@ -715,7 +719,15 @@ def _fixed_reference(payload: dict) -> dict | None:
         raise ValueError("Het zichtbare beeld heeft nog geen lijnen en perforatie.")
     if box["right"] - box["left"] < 8 or box["bottom"] - box["top"] < 8:
         raise ValueError("De uitsnede is te klein.")
-    return {"crop": box, "perforation": perf}
+    fixed = {"crop": box, "perforation": perf}
+    for key in ("left_inner", "right_inner"):
+        if raw.get(key) is None:
+            continue
+        try:
+            fixed[key] = int(raw[key])
+        except (TypeError, ValueError):
+            raise ValueError("Het zichtbare beeld heeft nog geen lijnen en perforatie.")
+    return fixed
 
 
 def _range_names(payload: dict) -> set[str] | None:

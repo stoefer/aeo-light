@@ -9,7 +9,16 @@ from typing import Callable
 
 import numpy as np
 
-from .crop import ANCHOR_TEXT, SIDE_NL, CropBox, CropOffsets, resolve_crop, resolve_soundtrack
+from .crop import (
+    ANCHOR_TEXT,
+    SIDE_NL,
+    CropBox,
+    CropOffsets,
+    resolve_crop,
+    resolve_soundtrack,
+    side_inners,
+    strip_widths,
+)
 
 _OPPOSITE_SIDE = {"left": "right", "right": "left", "top": "bottom", "bottom": "top"}
 from .detect import (
@@ -24,7 +33,7 @@ from .pair import choose_reference
 from .images import list_frames, load_frame, save_frame, to_rgb8
 from .imprint import apply_imprints, clean_imprints
 from .filters import apply_filters, clean_filters
-from .repair import clean_repair, repair_crop
+from .repair import clean_repair, cover_side_strips, repair_crop
 
 ProgressFn = Callable[[int, int, str], None]
 ResultFn = Callable[["FrameResult", int, int], None]
@@ -384,6 +393,52 @@ def scan_folder(
     )
 
 
+def _finish_crop(
+    cropped,
+    box: CropBox,
+    repair: dict | None,
+    anchor_x: int,
+    anchor_y: int,
+    left_inner,
+    right_inner,
+    perf,
+    opposite,
+):
+    """Dek de meegenomen perforatie af en pas daarna het herstelvak toe."""
+
+    from PIL import Image
+
+    if left_inner is None and right_inner is None and perf is not None:
+        left_inner, right_inner = side_inners(perf, opposite)
+    try:
+        left_edge = None if left_inner is None else int(left_inner)
+        right_edge = None if right_inner is None else int(right_inner)
+    except (TypeError, ValueError):
+        left_edge, right_edge = side_inners(perf, opposite) if perf is not None else (None, None)
+    left_width, right_width = strip_widths(box, left_edge, right_edge)
+    feather = 0
+    if isinstance(repair, dict):
+        try:
+            feather = max(0, int(repair.get("feather", 0) or 0))
+        except (TypeError, ValueError):
+            feather = 0
+    if left_width < 2 and right_width < 2 and not repair:
+        return cropped
+    pixels = np.array(cropped.convert("RGB"))
+    if left_width >= 2 or right_width >= 2:
+        pixels = cover_side_strips(pixels, left_width, right_width, feather)
+    if repair and (repair.get("patches") or "left" in repair):
+        pixels = repair_crop(
+            pixels,
+            repair,
+            anchor_x=anchor_x,
+            anchor_y=anchor_y,
+            origin_x=box.left,
+            origin_y=box.top,
+        )
+    return Image.fromarray(pixels, mode="RGB")
+
+
 def _apply_fixed_reference(
     source: Path,
     dest: Path,
@@ -452,19 +507,17 @@ def _apply_fixed_reference(
             soundtrack=None if sound_box is None else sound_box.to_dict(),
         )
     cropped = image.crop((box.left, box.top, box.right, box.bottom))
-    if repair:
-        from PIL import Image
-
-        pixels = np.array(cropped.convert("RGB"))
-        pixels = repair_crop(
-            pixels,
-            repair,
-            anchor_x=perf.anchor_x,
-            anchor_y=perf.anchor_y,
-            origin_x=box.left,
-            origin_y=box.top,
-        )
-        cropped = Image.fromarray(pixels, mode="RGB")
+    cropped = _finish_crop(
+        cropped,
+        box,
+        repair,
+        perf.anchor_x,
+        perf.anchor_y,
+        fixed.get("left_inner") if isinstance(fixed, dict) else None,
+        fixed.get("right_inner") if isinstance(fixed, dict) else None,
+        perf,
+        (),
+    )
     if imprints:
         cropped = apply_imprints(cropped, imprints, frame_number)
     if filters:
@@ -558,6 +611,7 @@ def _process_one(
             side=_OPPOSITE_SIDE[side],
             band_fraction=band_fraction,
             sensitivity=sensitivity,
+            edge=edge,
         )
     except Exception as error:
         return FrameResult(source.name, False, f"Detectie mislukt: {error}")
@@ -576,6 +630,7 @@ def _process_one(
             )
         holes = [manual_perforation(width, height, side)]
     holes = [adjust_perforation(hole, perf_pad, width, height) for hole in holes]
+    opposite = [adjust_perforation(hole, perf_pad, width, height) for hole in opposite]
 
     # Het best scorende gat staat vooraan. Een afgesneden gat aan de rand
     # mag het kader niet buiten beeld duwen als een volgend gat wel past.
@@ -617,19 +672,17 @@ def _process_one(
             soundtrack=None if sound_box is None else sound_box.to_dict(),
         )
     cropped = image.crop((box.left, box.top, box.right, box.bottom))
-    if repair:
-        from PIL import Image
-
-        pixels = np.array(cropped.convert("RGB"))
-        pixels = repair_crop(
-            pixels,
-            repair,
-            anchor_x=perforation.anchor_x,
-            anchor_y=perforation.anchor_y,
-            origin_x=box.left,
-            origin_y=box.top,
-        )
-        cropped = Image.fromarray(pixels, mode="RGB")
+    cropped = _finish_crop(
+        cropped,
+        box,
+        repair,
+        perforation.anchor_x,
+        perforation.anchor_y,
+        None,
+        None,
+        perforation,
+        opposite,
+    )
     if imprints:
         cropped = apply_imprints(cropped, imprints, frame_number)
     if filters:

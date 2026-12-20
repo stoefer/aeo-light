@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from framesnede.repair import clean_repair, fill_from_neighbor, fill_from_source, repair_crop
+from framesnede.repair import clean_repair, cover_side_strips, fill_from_neighbor, fill_from_source, repair_crop
 
 
 def test_a_left_strip_is_mirrored_from_the_picture_on_its_right():
@@ -130,3 +130,14 @@ def test_repair_crop_fills_a_corner_from_its_source():
     )
     assert filled[0, 0].tolist() == [4, 5, 6]
     assert filled[8, 8].tolist() == [4, 5, 6]
+
+
+def test_side_strips_are_filled_from_the_picture_beside_them():
+    image = np.zeros((10, 20, 3), dtype=np.uint8)
+    image[:, 4:16] = (12, 40, 70)
+    image[:, :4] = (250, 250, 250)
+    image[:, 16:] = (250, 250, 250)
+    filled = cover_side_strips(image, 4, 4)
+    assert filled[3, 0].tolist() == [12, 40, 70]
+    assert filled[3, 19].tolist() == [12, 40, 70]
+    assert filled[3, 8].tolist() == [12, 40, 70]

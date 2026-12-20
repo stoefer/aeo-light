@@ -90,8 +90,8 @@ def test_perforations_on_both_sides_keep_the_black_edge_out_of_the_frame():
         left[0], offsets, image.shape[1], image.shape[0], right
     )
     assert problem is None
-    assert resolved.right <= far
-    assert resolved.left >= 0
+    assert resolved.right == overlapping.right
+    assert resolved.left == overlapping.left
 
 
 def test_a_hole_joined_to_the_bright_picture_is_still_found():
