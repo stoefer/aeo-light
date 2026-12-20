@@ -711,3 +711,58 @@ def test_remove_can_move_named_frames_into_foute_frames(tmp_path: Path):
         server.shutdown()
         server.server_close()
         reset_state()
+
+
+def test_second_perforation_area_is_returned_and_saved(tmp_path: Path):
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    source = tmp_path / "scans"
+    source.mkdir()
+    image = np.full((768, 1024, 3), 12, dtype=np.uint8)
+    image[170:540, 170:800] = (90, 120, 70)
+    image[70:152, 40:160] = 246
+    image[548:630, 40:160] = 246
+    image[72:154, 830:950] = 246
+    image[550:632, 830:950] = 246
+    Image.fromarray(image, mode="RGB").save(source / "frame_0001.png")
+    output = tmp_path / "uitsnede"
+    try:
+        _request(base, "/api/open", {"path": str(source)})
+        plain = _request(base, "/api/frame?index=0&side=left&band=0.36&sensitivity=50")
+        assert plain["second"] is None
+        shown = _request(base, "/api/frame?index=0&side=left&band=0.36&sensitivity=50&second=right")
+        assert shown["second"]["side"] == "right"
+        assert shown["second"]["x"] > 800
+        perf = shown["perforation"]
+        box = shown["suggestion"]
+        _request(
+            base,
+            "/api/project",
+            {
+                "name": "tweede",
+                "input_dir": str(source),
+                "output_dir": str(output),
+                "side": "left",
+                "band": 0.36,
+                "sensitivity": 50,
+                "offsets": {
+                    "left": box["left"] - perf["anchor_x"],
+                    "right": box["right"] - perf["anchor_x"],
+                    "top": box["top"] - perf["anchor_y"],
+                    "bottom": box["bottom"] - perf["anchor_y"],
+                },
+                "second_side": "right",
+                "second_pad": {"left": 2, "top": 0, "right": 1, "bottom": 0},
+            },
+        )
+        loaded = _request(base, "/api/project?name=tweede")
+        assert loaded["second_side"] == "right"
+        assert loaded["second_pad"]["left"] == 2
+        assert loaded["second_pad"]["right"] == 1
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()

@@ -130,6 +130,7 @@ private:
 	void toggleDrawFrame();
 	void setFrameRect(int x0, int y0, int x1, int y1);
 	void placeHole(int x, int y, int w, int h);
+	void placeSecondHole(int x, int y, int w, int h);
 	void applyHolePad();
 	void tieCropToHole();
 	void setPairEnabled(bool on);
@@ -137,6 +138,7 @@ private:
 	void clearPair(bool reload);
 	QRect partnerRect() const;
 	QString pairQuery() const;
+	QString secondQuery() const;
 	QJsonObject pairObject() const;
 	void clearRepair();
 	void setRepairRect(int x0, int y0, int x1, int y1);
@@ -216,6 +218,8 @@ private:
 	QJsonObject lastSuggestion;
 	QRect perfRect;
 	QRect rawOpposite;
+	QRect rawSecond;
+	QRect secondRect;
 	QRect rawPerf;
 	QRect rawManual;
 	QRect manualRect;
@@ -272,6 +276,8 @@ private:
 	QSlider *pairSlider = 0;
 	QLabel *pairLabel = 0;
 	QCheckBox *pairBox = 0;
+	QCheckBox *secondBox = 0;
+	QComboBox *secondSideBox = 0;
 	QSlider *bandSlider = 0;
 	QSpinBox *spinLeft = 0;
 	QSpinBox *spinRight = 0;
@@ -400,6 +406,10 @@ private:
 	int padTop = 0;
 	int padRight = 0;
 	int padBottom = 0;
+	int secondPadLeft = 0;
+	int secondPadTop = 0;
+	int secondPadRight = 0;
+	int secondPadBottom = 0;
 	qint64 jobStartedMs = 0;
 	bool haveOffsets = false;
 	bool fallback = true;
@@ -408,6 +418,7 @@ private:
 	bool haveManual = false;
 	bool cropLocked = false;
 	bool pairOn = false;
+	bool secondOn = false;
 	bool haveDetect = false;
 	bool havePartner = false;
 	int pairSens = 40;
@@ -425,6 +436,7 @@ private:
 	double pairPy = 0;
 	QString pairSide;
 	QString detectSide;
+	QString secondFoundSide;
 	bool skippedOnly = false;
 	bool jobActive = false;
 	bool pausing = false;

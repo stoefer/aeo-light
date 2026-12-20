@@ -13,6 +13,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .detect import Perforation, band_background, dark_limits, find_perforations
+from .pair import pitch_partner
 
 # Benadering van standaard 16mm, alleen om het eerste kader neer te zetten.
 # De gebruiker zet de lijnen daarna zelf; die afstanden worden gezekerd.
@@ -236,6 +237,41 @@ def opposite_holes(
         if other is not None and other.w >= perf.w * 0.45 and other.h >= perf.h * 0.45:
             return holes
     return []
+
+
+def second_hole(
+    rgb,
+    perf: Perforation,
+    side: str,
+    *,
+    band_fraction: float,
+    sensitivity: float,
+    edge: str = "dark",
+) -> Perforation | None:
+    """Het gat voor het tweede perforatievlak, op de gekozen kant."""
+
+    if side not in ("left", "right", "top", "bottom"):
+        return None
+    if side == perf.side:
+        holes = find_perforations(
+            rgb, side=side, band_fraction=band_fraction, sensitivity=sensitivity, edge=edge
+        )
+        return pitch_partner(perf, holes)
+    if side == _OPPOSITE[perf.side]:
+        holes = opposite_holes(
+            rgb, perf, band_fraction=band_fraction, sensitivity=sensitivity, edge=edge
+        )
+        return _aligned_opposite(perf, holes)
+    holes = find_perforations(
+        rgb, side=side, band_fraction=band_fraction, sensitivity=sensitivity, edge=edge
+    )
+    if not holes:
+        return None
+    if perf.side in ("left", "right"):
+        center = perf.x + perf.w / 2.0
+        return min(holes, key=lambda hole: abs((hole.x + hole.w / 2.0) - center))
+    center = perf.y + perf.h / 2.0
+    return min(holes, key=lambda hole: abs((hole.y + hole.h / 2.0) - center))
 
 
 def side_inners(

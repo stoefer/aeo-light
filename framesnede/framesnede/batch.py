@@ -17,6 +17,7 @@ from .crop import (
     resolve_crop,
     resolve_soundtrack,
     opposite_holes,
+    second_hole,
     side_inners,
     strip_widths,
 )
@@ -128,6 +129,8 @@ def process_folder(
     skip_names: set[str] | None = None,
     only_names: set[str] | None = None,
     perf_pad: tuple[int, int, int, int] | dict | None = None,
+    second_side: str = "",
+    second_pad: tuple[int, int, int, int] | dict | None = None,
     manual_window: bool = False,
     imprints: list | None = None,
     repair: dict | None = None,
@@ -197,6 +200,8 @@ def process_folder(
             reference_size=reference_size,
             geluid_dir=geluid_dir,
             perf_pad=perf_pad,
+            second_side=second_side,
+            second_pad=second_pad,
             manual_window=manual_window,
             imprints=texts,
             repair=clean_repair(repair),
@@ -320,6 +325,8 @@ def scan_folder(
     on_result: ResultFn | None = None,
     should_cancel: CancelFn | None = None,
     perf_pad: tuple[int, int, int, int] | dict | None = None,
+    second_side: str = "",
+    second_pad: tuple[int, int, int, int] | dict | None = None,
     only_names: set[str] | None = None,
     skip_names: set[str] | None = None,
     pair: dict | None = None,
@@ -371,6 +378,8 @@ def scan_folder(
             geluid_dir=geluid_dir,
             save=False,
             perf_pad=perf_pad,
+            second_side=second_side,
+            second_pad=second_pad,
             pair=pair,
             fixed=fixed,
         )
@@ -558,6 +567,8 @@ def _process_one(
     geluid_dir: Path | None = None,
     save: bool = True,
     perf_pad: tuple[int, int, int, int] | dict | None = None,
+    second_side: str = "",
+    second_pad: tuple[int, int, int, int] | dict | None = None,
     manual_window: bool = False,
     imprints: list | None = None,
     repair: dict | None = None,
@@ -636,6 +647,18 @@ def _process_one(
         edge=edge,
     )
     opposite = [adjust_perforation(hole, perf_pad, width, height) for hole in opposite]
+    second = None
+    if second_side in ("left", "right", "top", "bottom"):
+        second = second_hole(
+            rgb,
+            perforation,
+            second_side,
+            band_fraction=band_fraction,
+            sensitivity=sensitivity,
+            edge=edge,
+        )
+        if second is not None:
+            second = adjust_perforation(second, second_pad, width, height)
     box, problem = resolve_crop(perforation, offsets, width, height, opposite)
     sound_box = None
     for hole in holes:
@@ -654,6 +677,32 @@ def _process_one(
             problem = candidate_problem or sound_problem
             box = candidate
             sound_box = candidate_sound
+    if perforation is not holes[0]:
+        opposite = opposite_holes(
+            rgb,
+            perforation,
+            band_fraction=band_fraction,
+            sensitivity=sensitivity,
+            edge=edge,
+        )
+        opposite = [adjust_perforation(hole, perf_pad, width, height) for hole in opposite]
+        second = None
+        if second_side in ("left", "right", "top", "bottom"):
+            second = second_hole(
+                rgb,
+                perforation,
+                second_side,
+                band_fraction=band_fraction,
+                sensitivity=sensitivity,
+                edge=edge,
+            )
+            if second is not None:
+                second = adjust_perforation(second, second_pad, width, height)
+    left_inner, right_inner = side_inners(perforation, opposite)
+    if second is not None and second.side == "left":
+        left_inner = second.anchor_x
+    elif second is not None and second.side == "right":
+        right_inner = second.anchor_x
     if problem:
         return FrameResult(
             source.name,
@@ -679,8 +728,8 @@ def _process_one(
         repair,
         perforation.anchor_x,
         perforation.anchor_y,
-        None,
-        None,
+        left_inner,
+        right_inner,
         perforation,
         opposite,
     )

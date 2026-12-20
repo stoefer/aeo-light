@@ -610,5 +610,11 @@ static const Phrase kPhrases[] = {
 	{ "TV naar PC", "TV to PC", "" },
 	{ "Teken frame zet het kader met een rechthoek. Het groene vlak dekt de perforatie tot de rand. Sleep een zijde om die rand bij te stellen. Het kader volgt die hoek. De lijnen mogen een deel van de perforatie meenemen, links en rechts. Dat stuk wordt gevuld met het beeld ernaast.", "Draw frame sets the frame with a rectangle. The green area covers the perforation to its edge. Drag a side to adjust that edge. The frame follows that corner. The lines may take in part of the perforation, on the left and on the right. That strip is filled with the picture next to it.", "" },
 	{ "Teken herstelvak zet eerst de grootte in een hoek van het kader. Daarna sleep je de uitsnede die die hoek vult. Dat kan in de vier hoeken, tegelijk. Zachte rand vervaagt de overgang. 0 houdt een harde lijn. Neemt het kader een deel van de perforatie mee, dan vult dezelfde zachte rand die strook met het beeld ernaast.", "Draw repair area first sets the size in a corner of the frame. Then you drag the crop that fills that corner. This works in the four corners, at the same time. Soft edge fades the join. 0 keeps a hard line. If the frame takes in part of the perforation, the same soft edge fills that strip with the picture next to it.", "" },
+	{ "Tweede perforatievlak", "Second perforation area", "" },
+	{ "Kant tweede vlak", "Side of the second area", "" },
+	{ "Aanvinken tekent een tweede groen vlak op de gekozen kant. Sleep een zijde om die rand te zetten. Links en rechts volgt de vulling van de perforatiestrook die rand.", "Checking this draws a second green area on the chosen side. Drag a side to set that edge. On the left and on the right, the fill of the perforation strip follows that edge.", "" },
+	{ "Het tweede perforatievlak staat aan.", "The second perforation area is on.", "" },
+	{ "Het tweede perforatievlak staat uit.", "The second perforation area is off.", "" },
+	{ "Geen tweede perforatie op de gekozen kant.", "No second perforation on the chosen side.", "" },
 };
-static const int kPhraseCount = 611;
+static const int kPhraseCount = 617;

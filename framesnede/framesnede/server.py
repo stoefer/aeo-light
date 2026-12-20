@@ -23,6 +23,7 @@ from .crop import (
     clamp_box,
     nominal_picture_box,
     opposite_holes,
+    second_hole,
     separate_picture_from_soundtrack,
     suggest_soundtrack_box,
 )
@@ -149,7 +150,11 @@ class Handler(BaseHTTPRequestHandler):
                 band = float(query.get("band", [str(DEFAULT_BAND)])[0])
                 sensitivity = float(query.get("sensitivity", [str(DEFAULT_SENSITIVITY)])[0])
                 edge = _edge_name(query.get("edge", ["dark"])[0])
-                self._send_json(200, _frame(index, side, band, sensitivity, edge, _pair_from_query(query)))
+                second = query.get("second", [""])[0]
+                self._send_json(
+                    200,
+                    _frame(index, side, band, sensitivity, edge, _pair_from_query(query), second),
+                )
             elif path.startswith("/api/preview/"):
                 index = int(path.removeprefix("/api/preview/").removesuffix(".jpg"))
                 side = query.get("side", ["auto"])[0]
@@ -490,8 +495,9 @@ def _frame(
     sensitivity: float,
     edge: str = "dark",
     pair: dict | None = None,
+    second: str = "",
 ) -> dict:
-    record = _record(index, side, band, sensitivity, edge, pair)
+    record = _record(index, side, band, sensitivity, edge, pair, second)
     return {key: value for key, value in record.items() if key != "preview_bytes"}
 
 
@@ -500,7 +506,13 @@ def _preview(index: int, side: str, band: float, sensitivity: float, edge: str =
 
 
 def _record(
-    index: int, side: str, band: float, sensitivity: float, edge: str = "dark", pair: dict | None = None
+    index: int,
+    side: str,
+    band: float,
+    sensitivity: float,
+    edge: str = "dark",
+    pair: dict | None = None,
+    second: str = "",
 ) -> dict:
     if side not in ("auto",) + SIDES:
         raise ValueError("Onbekende kant.")
@@ -520,11 +532,23 @@ def _record(
             pair["side"],
             round(pair["sensitivity"]),
         )
-    key = (token, index, side, edge, round(band, 3), round(sensitivity), path.stat().st_mtime_ns, pair_key)
+    if second not in SIDES:
+        second = ""
+    key = (
+        token,
+        index,
+        side,
+        edge,
+        round(band, 3),
+        round(sensitivity),
+        path.stat().st_mtime_ns,
+        pair_key,
+        second,
+    )
     with STATE.lock:
         cached = STATE.cache.get(key)
     if cached is None:
-        cached = _inspect(path, side, band, sensitivity, edge, token, index, pair)
+        cached = _inspect(path, side, band, sensitivity, edge, token, index, pair, second)
         with STATE.lock:
             if len(STATE.cache) > 32:
                 STATE.cache.clear()
@@ -541,6 +565,7 @@ def _inspect(
     token: int,
     index: int,
     pair: dict | None = None,
+    second_side: str = "",
 ) -> dict:
     image = load_frame(path)
     width, height = image.size
@@ -561,6 +586,7 @@ def _inspect(
     manual = None
     manual_suggestion = None
     other = None
+    second = None
     if perforation is None:
         message = (
             "Geen perforatie in de doorzichtige rand gevonden."
@@ -582,6 +608,16 @@ def _inspect(
         )
         other = _aligned_opposite(perforation, opposite)
         picture = nominal_picture_box(perforation, holes, opposite)
+        second = None
+        if second_side in SIDES:
+            second = second_hole(
+                rgb,
+                perforation,
+                second_side,
+                band_fraction=band,
+                sensitivity=sensitivity,
+                edge=edge,
+            )
         soundtrack_box = suggest_soundtrack_box(rgb, perforation)
         if perforation.side in ("left", "right"):
             soundtrack_box = CropBox(
@@ -631,6 +667,7 @@ def _inspect(
         ),
         "perforations": [hole.to_dict() for hole in holes],
         "opposite": None if perforation is None or other is None else other.to_dict(),
+        "second": None if perforation is None or second is None else second.to_dict(),
         "partner": None if partner is None else partner.to_dict(),
         "pair_role": role,
         "preview_bytes": preview_bytes,
@@ -670,7 +707,7 @@ def _pause_job(payload: dict) -> dict:
         if STATE.job.get("output_dir"):
             request["output_dir"] = STATE.job["output_dir"]
         original = STATE.request or {}
-        for key in ("fixed_reference", "range_names"):
+        for key in ("fixed_reference", "range_names", "second_side", "second_pad"):
             if key not in request and original.get(key) is not None:
                 request[key] = original[key]
         STATE.pause_request = request
@@ -886,6 +923,13 @@ def _save_project(payload: dict) -> dict:
             "right": pad_values(payload.get("perf_pad"))[2],
             "bottom": pad_values(payload.get("perf_pad"))[3],
         },
+        "second_side": str(payload.get("second_side") or ""),
+        "second_pad": {
+            "left": pad_values(payload.get("second_pad"))[0],
+            "top": pad_values(payload.get("second_pad"))[1],
+            "right": pad_values(payload.get("second_pad"))[2],
+            "bottom": pad_values(payload.get("second_pad"))[3],
+        },
         "reference_size": reference,
         "completed": completed,
         "skipped": skipped,
@@ -1075,6 +1119,13 @@ def _start_job(payload: dict) -> dict:
             "right": pad_values(payload.get("perf_pad"))[2],
             "bottom": pad_values(payload.get("perf_pad"))[3],
         },
+        "second_side": str(payload.get("second_side") or ""),
+        "second_pad": {
+            "left": pad_values(payload.get("second_pad"))[0],
+            "top": pad_values(payload.get("second_pad"))[1],
+            "right": pad_values(payload.get("second_pad"))[2],
+            "bottom": pad_values(payload.get("second_pad"))[3],
+        },
         "reference_size": (
             {"width": reference[0], "height": reference[1]} if reference else None
         ),
@@ -1135,6 +1186,8 @@ def _start_job(payload: dict) -> dict:
                 skip_names=skip,
                 only_names=only_names,
                 perf_pad=perf_pad,
+                second_side=str(payload.get("second_side") or ""),
+                second_pad=pad_values(payload.get("second_pad")),
                 manual_window=manual_window,
                 imprints=clean_imprints(payload.get("imprints")),
                 repair=clean_repair(payload.get("repair")),
@@ -1254,6 +1307,8 @@ def _start_scan(payload: dict) -> dict:
     if size:
         reference = (int(size["width"]), int(size["height"]))
     perf_pad = pad_values(payload.get("perf_pad"))
+    second_side = str(payload.get("second_side") or "")
+    second_pad = pad_values(payload.get("second_pad"))
     only_names = _scan_only(payload.get("only"), input_dir)
     skip_names = _skip_names(payload.get("skip"))
     fixed = _fixed_reference(payload)
@@ -1300,6 +1355,8 @@ def _start_scan(payload: dict) -> dict:
                 on_result=on_result,
                 should_cancel=STATE.cancel.is_set,
                 perf_pad=perf_pad,
+                second_side=second_side,
+                second_pad=second_pad,
                 only_names=only_names,
                 skip_names=skip_names or None,
                 pair=clean_pair(payload.get("pair")),

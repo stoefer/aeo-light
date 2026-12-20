@@ -18,6 +18,7 @@ from framesnede.crop import (
     offsets_from_box,
     opposite_holes,
     resolve_crop,
+    second_hole,
     separate_picture_from_soundtrack,
     side_inners,
     suggest_soundtrack_box,
@@ -113,6 +114,32 @@ def test_a_lighter_opposite_edge_still_gives_the_left_inner_edge():
     assert left_inner is not None
     assert right_inner == right[0].anchor_x
     assert left_inner < 200
+
+
+def test_second_outline_follows_the_chosen_side():
+    image = np.full((768, 1024, 3), 12, dtype=np.uint8)
+    image[170:540, 170:800] = (90, 120, 70)
+    image[70:152, 40:160] = 246
+    image[548:630, 40:160] = 246
+    image[72:154, 830:950] = 246
+    image[550:632, 830:950] = 246
+    image[18:168, 460:564] = 246
+    left = find_perforations(image, side="left")
+    assert left
+    opposite = second_hole(image, left[0], "right", band_fraction=0.36, sensitivity=50)
+    assert opposite is not None
+    assert opposite.side == "right"
+    assert opposite.x > 800
+    same = second_hole(image, left[0], "left", band_fraction=0.36, sensitivity=50)
+    assert same is not None
+    assert same.side == "left"
+    assert abs(same.y - left[0].y) > 200
+    top = second_hole(image, left[0], "top", band_fraction=0.36, sensitivity=50)
+    assert top is not None
+    assert top.side == "top"
+    assert top.y < 140
+    padded = adjust_perforation(opposite, (2, 1, 3, 4), image.shape[1], image.shape[0])
+    assert padded.anchor_x == opposite.anchor_x - 2
 
 
 def test_a_hole_joined_to_the_bright_picture_is_still_found():

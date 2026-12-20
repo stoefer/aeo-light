@@ -618,6 +618,7 @@ public:
 	std::function<void(int, int, int, int)> onRepair;
 	std::function<void(int, int, int, int)> onFrame;
 	std::function<void(int, int, int, int)> onHole;
+	std::function<void(int, int, int, int)> onSecond;
 
 	explicit FrameSnedeView(QWidget *parent = 0)
 		: QWidget(parent)
@@ -655,6 +656,13 @@ public:
 	{
 		showPartner = present;
 		partner = rect;
+		update();
+	}
+
+	void setSecond(bool present, const QRect &rect)
+	{
+		showSecond = present;
+		second = rect;
 		update();
 	}
 
@@ -797,6 +805,13 @@ protected:
 			painter.drawRect(fullToWidget(
 					partner.x(), partner.y(), partner.x() + partner.width(), partner.y() + partner.height()));
 		}
+		if(showSecond && !second.isNull())
+		{
+			painter.setPen(QPen(QColor("#b7f0c8"), 2.5));
+			painter.setBrush(QColor(183, 240, 200, 36));
+			painter.drawRect(fullToWidget(
+					second.x(), second.y(), second.x() + second.width(), second.y() + second.height()));
+		}
 		if(showHole && !hole.isNull())
 		{
 			painter.setPen(QPen(QColor("#6fce8c"), 2.5));
@@ -873,18 +888,30 @@ protected:
 		if(holeHit != DragNone)
 		{
 			drag = holeHit;
+			dragSecond = false;
 			origin = widgetToFull(event->pos());
 			baseHole = hole;
+			return;
+		}
+		const DragKind secondHit = hitSecond(event->pos());
+		if(secondHit != DragNone)
+		{
+			drag = secondHit;
+			dragSecond = true;
+			origin = widgetToFull(event->pos());
+			baseHole = second;
 			return;
 		}
 		if(hitPartner(event->pos()))
 		{
 			drag = DragPerfMove;
+			dragSecond = false;
 			origin = widgetToFull(event->pos());
 			baseHole = hole;
 			return;
 		}
 		drag = hit(event->pos());
+		dragSecond = false;
 		if(drag == DragNone)
 			return;
 		origin = widgetToFull(event->pos());
@@ -977,6 +1004,7 @@ protected:
 			return;
 		}
 		drag = DragNone;
+		dragSecond = false;
 		updateCursor(event->pos());
 	}
 
@@ -1052,6 +1080,12 @@ private:
 		}
 		else if(drag == DragPerfBottom)
 			h = qMax(8, (bottom + (fy - oy)) - y);
+		if(dragSecond)
+		{
+			if(onSecond)
+				onSecond(x, y, w, h);
+			return;
+		}
 		if(onHole)
 			onHole(x, y, w, h);
 	}
@@ -1061,6 +1095,56 @@ private:
 		if(!holeDraggable || !showHole || hole.isNull())
 			return DragNone;
 		const QRectF box = fullToWidget(hole.x(), hole.y(), hole.x() + hole.width(), hole.y() + hole.height());
+		if(box.isNull())
+			return DragNone;
+		const double thresh = 14.0;
+		const bool yNear = pos.y() >= box.top() - thresh && pos.y() <= box.bottom() + thresh;
+		const bool xNear = pos.x() >= box.left() - thresh && pos.x() <= box.right() + thresh;
+		DragKind edge = DragNone;
+		double best = thresh + 1.0;
+		if(yNear)
+		{
+			const double dl = qAbs(pos.x() - box.left());
+			const double dr = qAbs(pos.x() - box.right());
+			if(dl < best)
+			{
+				best = dl;
+				edge = DragPerfLeft;
+			}
+			if(dr < best)
+			{
+				best = dr;
+				edge = DragPerfRight;
+			}
+		}
+		if(xNear)
+		{
+			const double dt = qAbs(pos.y() - box.top());
+			const double db = qAbs(pos.y() - box.bottom());
+			if(dt < best)
+			{
+				best = dt;
+				edge = DragPerfTop;
+			}
+			if(db < best)
+			{
+				best = db;
+				edge = DragPerfBottom;
+			}
+		}
+		if(edge != DragNone && best <= thresh)
+			return edge;
+		if(box.contains(pos))
+			return DragPerfMove;
+		return DragNone;
+	}
+
+	DragKind hitSecond(const QPoint &pos) const
+	{
+		if(!holeDraggable || !showSecond || second.isNull())
+			return DragNone;
+		const QRectF box = fullToWidget(
+				second.x(), second.y(), second.x() + second.width(), second.y() + second.height());
 		if(box.isNull())
 			return DragNone;
 		const double thresh = 14.0;
@@ -1417,7 +1501,9 @@ private:
 			return;
 		}
 		const DragKind holeKind = hitHole(pos);
-		const DragKind kind = holeKind != DragNone ? holeKind : (hitPartner(pos) ? DragPerfMove : hit(pos));
+		const DragKind secondKind = holeKind != DragNone ? DragNone : hitSecond(pos);
+		const DragKind kind = holeKind != DragNone ? holeKind
+				: (secondKind != DragNone ? secondKind : (hitPartner(pos) ? DragPerfMove : hit(pos)));
 		if(kind == DragPerfLeft || kind == DragPerfRight)
 			setCursor(Qt::SizeHorCursor);
 		else if(kind == DragPerfTop || kind == DragPerfBottom)
@@ -1453,7 +1539,10 @@ private:
 	int baseAy = 0;
 	bool showHole = false;
 	bool showPartner = false;
+	bool showSecond = false;
+	bool dragSecond = false;
 	QRect partner;
+	QRect second;
 	bool haveCrop = false;
 	bool resizeEdges = false;
 	bool moveCrop = false;
@@ -1582,6 +1671,9 @@ void FrameSnedeWindow::buildUi()
 	};
 	view->onHole = [this](int x, int y, int w, int h) {
 		placeHole(x, y, w, h);
+	};
+	view->onSecond = [this](int x, int y, int w, int h) {
+		placeSecondHole(x, y, w, h);
 	};
 
 	sourceEdit = new QLineEdit(this);
@@ -1777,6 +1869,15 @@ void FrameSnedeWindow::buildUi()
 	pairBox = i18n(new QCheckBox(this), "Tweede referentie");
 	pairBox->setStyleSheet(
 			"QCheckBox { color: #d7ffe4; font-size: 14px; font-weight: 600; padding: 6px 4px; spacing: 8px; }");
+	secondBox = i18n(new QCheckBox(this), "Tweede perforatievlak");
+	secondBox->setStyleSheet(
+			"QCheckBox { color: #d7ffe4; font-size: 14px; font-weight: 600; padding: 6px 4px; spacing: 8px; }");
+	secondSideBox = new QComboBox(this);
+	addI18nItem(secondSideBox, "Links", QString("left"));
+	addI18nItem(secondSideBox, "Rechts", QString("right"));
+	addI18nItem(secondSideBox, "Boven", QString("top"));
+	addI18nItem(secondSideBox, "Onder", QString("bottom"));
+	secondSideBox->setCurrentIndex(1);
 	pairSlider = new QSlider(Qt::Horizontal, this);
 	pairSlider->setRange(0, 100);
 	pairSlider->setValue(pairSens);
@@ -1932,6 +2033,11 @@ void FrameSnedeWindow::buildUi()
 	sensRow->addWidget(sensitivityLabel);
 	addI18nRow(perfForm, "Gevoeligheid", sensRow);
 	perfForm->addRow(pairBox);
+	perfForm->addRow(secondBox);
+	addI18nRow(perfForm, "Kant tweede vlak", secondSideBox);
+	QLabel *secondHint = i18n(new QLabel(this), "Aanvinken tekent een tweede groen vlak op de gekozen kant. Sleep een zijde om die rand te zetten. Links en rechts volgt de vulling van de perforatiestrook die rand.");
+	secondHint->setWordWrap(true);
+	perfForm->addRow(secondHint);
 	QHBoxLayout *pairRow = new QHBoxLayout();
 	pairRow->addWidget(pairSlider, 1);
 	pairRow->addWidget(pairLabel);
@@ -2381,6 +2487,43 @@ void FrameSnedeWindow::buildUi()
 	connect(pairBox, &QCheckBox::toggled, this, [this](bool checked) {
 		if(!applying)
 			setPairEnabled(checked);
+	});
+	connect(secondBox, &QCheckBox::toggled, this, [this](bool checked) {
+		if(applying)
+			return;
+		secondOn = checked;
+		if(checked)
+		{
+			secondPadLeft = secondPadTop = secondPadRight = secondPadBottom = 0;
+			const QString side = jobSide();
+			QString want = QString("right");
+			if(side == QLatin1String("right"))
+				want = QString("left");
+			else if(side == QLatin1String("top"))
+				want = QString("bottom");
+			else if(side == QLatin1String("bottom"))
+				want = QString("top");
+			const int found = secondSideBox->findData(want);
+			if(found >= 0)
+			{
+				QSignalBlocker block(secondSideBox);
+				secondSideBox->setCurrentIndex(found);
+			}
+		}
+		paintButtons();
+		if(!frames.isEmpty())
+			loadFrame(index);
+		setStatus(checked
+				? tr("Het tweede perforatievlak staat aan.")
+				: tr("Het tweede perforatievlak staat uit."), false);
+	});
+	connect(secondSideBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
+			this, [this](int) {
+		if(applying || !secondOn)
+			return;
+		secondPadLeft = secondPadTop = secondPadRight = secondPadBottom = 0;
+		if(!frames.isEmpty())
+			loadFrame(index);
 	});
 	connect(pairSlider, static_cast<void (QSlider::*)(int)>(&QSlider::valueChanged),
 			this, [this](int value) {
@@ -2834,6 +2977,10 @@ void FrameSnedeWindow::paintButtons()
 	sensitivitySlider->setEnabled(!frames.isEmpty() && !jobActive);
 	pairBox->setEnabled(!frames.isEmpty() && !jobActive);
 	pairSlider->setEnabled(pairOn && !jobActive);
+	if(secondBox)
+		secondBox->setEnabled(!frames.isEmpty() && !jobActive);
+	if(secondSideBox)
+		secondSideBox->setEnabled(secondOn && !frames.isEmpty() && !jobActive);
 	bandSlider->setEnabled(!frames.isEmpty() && !jobActive);
 	const bool hold = skippedOnly && !cropLocked;
 	const bool lines = haveOffsets && !hold && !jobActive;
@@ -2989,6 +3136,7 @@ void FrameSnedeWindow::syncView()
 		const QRect partner = partnerRect();
 		view->setPartner(pairOn && !partner.isNull(), partner);
 	}
+	view->setSecond(secondOn && !secondRect.isNull(), secondRect);
 	view->setDrawFrame(drawFrameMode && !jobActive);
 	view->setHoleDraggable(!jobActive && !drawFrameMode && !repairMode && (realPerf || haveManual));
 	const bool tied = anchorModeHole && (realPerf || haveManual);
@@ -3066,6 +3214,15 @@ void FrameSnedeWindow::applyInfo(const QJsonObject &info)
 		rawOpposite = QRect(other.value("x").toInt(), other.value("y").toInt(),
 				other.value("width").toInt(), other.value("height").toInt());
 	}
+	rawSecond = QRect();
+	secondFoundSide.clear();
+	if(secondOn && info.value("second").isObject())
+	{
+		const QJsonObject other = info.value("second").toObject();
+		rawSecond = QRect(other.value("x").toInt(), other.value("y").toInt(),
+				other.value("width").toInt(), other.value("height").toInt());
+		secondFoundSide = other.value("side").toString();
+	}
 	manualRect = QRect();
 	rawManual = QRect();
 	if(realPerf)
@@ -3115,6 +3272,8 @@ void FrameSnedeWindow::applyInfo(const QJsonObject &info)
 		}
 	}
 	applyHolePad();
+	if(secondOn && rawSecond.isNull())
+		setStatus(tr("Geen tweede perforatie op de gekozen kant."), true);
 
 	const QJsonObject suggestion = info.value("suggestion").toObject();
 	if(realPerf && boxOk(suggestion) && (fallback || !haveOffsets))
@@ -3188,7 +3347,7 @@ void FrameSnedeWindow::loadFrame(int nextIndex)
 			.arg(QString::number(band, 'f', 3))
 			.arg(sensitivity)
 			.arg(edgeName())
-			+ pairQuery();
+			+ pairQuery() + secondQuery();
 	send("GET", path, QByteArray(),
 			[this, token](const QJsonObject &info) {
 		if(token != loadGeneration)
@@ -3449,6 +3608,18 @@ QJsonObject FrameSnedeWindow::jobBody(bool subset) const
 	pad.insert("right", padRight);
 	pad.insert("bottom", padBottom);
 	body.insert("perf_pad", pad);
+	if(secondOn && secondSideBox)
+	{
+		body.insert("second_side", secondSideBox->currentData().toString());
+		QJsonObject secondPad;
+		secondPad.insert("left", secondPadLeft);
+		secondPad.insert("top", secondPadTop);
+		secondPad.insert("right", secondPadRight);
+		secondPad.insert("bottom", secondPadBottom);
+		body.insert("second_pad", secondPad);
+	}
+	else
+		body.insert("second_side", QString());
 	body.insert("manual_window", manualWindow || haveOffsets);
 	body.insert("offsets", offsets);
 	if(refW > 0 && refH > 0)
@@ -3807,6 +3978,21 @@ void FrameSnedeWindow::resetInputs()
 	if(bandLabel)
 		bandLabel->setText(QLatin1String("36%"));
 	padLeft = padTop = padRight = padBottom = 0;
+	secondOn = false;
+	secondPadLeft = secondPadTop = secondPadRight = secondPadBottom = 0;
+	rawSecond = QRect();
+	secondRect = QRect();
+	secondFoundSide.clear();
+	if(secondBox)
+	{
+		QSignalBlocker block(secondBox);
+		secondBox->setChecked(false);
+	}
+	if(secondSideBox)
+	{
+		QSignalBlocker block(secondSideBox);
+		secondSideBox->setCurrentIndex(1);
+	}
 	for(QSpinBox *spin : {padLeftSpin, padRightSpin, padTopSpin, padBottomSpin})
 	{
 		if(spin)
@@ -4670,6 +4856,13 @@ void FrameSnedeWindow::saveFormat()
 	stored.insert("pad_top", padTop);
 	stored.insert("pad_right", padRight);
 	stored.insert("pad_bottom", padBottom);
+	stored.insert("second_on", secondOn);
+	if(secondSideBox)
+		stored.insert("second_side", secondSideBox->currentData().toString());
+	stored.insert("second_pad_left", secondPadLeft);
+	stored.insert("second_pad_top", secondPadTop);
+	stored.insert("second_pad_right", secondPadRight);
+	stored.insert("second_pad_bottom", secondPadBottom);
 	if(pairOn && cropLocked)
 	{
 		stored.insert("pair", true);
@@ -4782,6 +4975,25 @@ void FrameSnedeWindow::useFormat()
 		pairSlider->setValue(pairSens);
 	}
 	pairLabel->setText(QString::number(pairSens));
+	secondOn = stored.value("second_on").toBool();
+	secondPadLeft = stored.value("second_pad_left").toInt();
+	secondPadTop = stored.value("second_pad_top").toInt();
+	secondPadRight = stored.value("second_pad_right").toInt();
+	secondPadBottom = stored.value("second_pad_bottom").toInt();
+	if(secondSideBox)
+	{
+		const int secondIndex = secondSideBox->findData(stored.value("second_side").toString("right"));
+		if(secondIndex >= 0)
+		{
+			QSignalBlocker block(secondSideBox);
+			secondSideBox->setCurrentIndex(secondIndex);
+		}
+	}
+	if(secondBox)
+	{
+		QSignalBlocker block(secondBox);
+		secondBox->setChecked(secondOn);
+	}
 	applyOffsets(left, right, top, bottom, true);
 	formatNameEdit->setText(name);
 	setStatus(tr("Formaat %1 staat aan. De maat blijft gelijk.").arg(name), false);
@@ -4920,6 +5132,7 @@ void FrameSnedeWindow::applyHolePad()
 		anchorX = 0;
 		anchorY = 0;
 		perfRect = QRect();
+		secondRect = QRect();
 		leftInner = -1;
 		rightInner = -1;
 		return;
@@ -5011,6 +5224,41 @@ void FrameSnedeWindow::applyHolePad()
 		else
 			leftInner = otherX2;
 	}
+	secondRect = QRect();
+	if(secondOn && !rawSecond.isNull() && rawSecond.width() >= 4 && rawSecond.height() >= 4)
+	{
+		int x1 = rawSecond.x() - secondPadLeft;
+		int y1 = rawSecond.y() - secondPadTop;
+		int x2 = rawSecond.x() + rawSecond.width() + secondPadRight;
+		int y2 = rawSecond.y() + rawSecond.height() + secondPadBottom;
+		if(fullW > 0 && fullH > 0)
+		{
+			x1 = qBound(0, x1, qMax(0, fullW - 2));
+			y1 = qBound(0, y1, qMax(0, fullH - 2));
+			x2 = qBound(x1 + 1, x2, qMax(1, fullW));
+			y2 = qBound(y1 + 1, y2, qMax(1, fullH));
+		}
+		if(x2 - x1 >= 4 && y2 - y1 >= 4)
+		{
+			secondRect = QRect(x1, y1, x2 - x1, y2 - y1);
+			if(secondFoundSide == QLatin1String("left"))
+				leftInner = x2;
+			else if(secondFoundSide == QLatin1String("right"))
+				rightInner = x1;
+		}
+	}
+}
+
+void FrameSnedeWindow::placeSecondHole(int x, int y, int w, int h)
+{
+	if(!secondOn || rawSecond.isNull() || w < 8 || h < 8)
+		return;
+	secondPadLeft = rawSecond.x() - x;
+	secondPadRight = (x + w) - (rawSecond.x() + rawSecond.width());
+	secondPadTop = rawSecond.y() - y;
+	secondPadBottom = (y + h) - (rawSecond.y() + rawSecond.height());
+	applyHolePad();
+	syncView();
 }
 
 void FrameSnedeWindow::placeHole(int x, int y, int w, int h)
@@ -5137,6 +5385,16 @@ QRect FrameSnedeWindow::partnerRect() const
 	else if(side == QLatin1String("top"))
 		y -= hole.height();
 	return QRect(x, y, hole.width(), hole.height());
+}
+
+QString FrameSnedeWindow::secondQuery() const
+{
+	if(!secondOn || !secondSideBox)
+		return QString();
+	const QString side = secondSideBox->currentData().toString();
+	if(side.isEmpty())
+		return QString();
+	return QString("&second=") + side;
 }
 
 QString FrameSnedeWindow::pairQuery() const
@@ -5972,6 +6230,30 @@ void FrameSnedeWindow::applyRestore(const QJsonObject &project)
 		}
 		if(pairLabel)
 			pairLabel->setText(QString::number(pairSens));
+	}
+	{
+		const QString savedSide = project.value("second_side").toString();
+		secondOn = savedSide == QLatin1String("left") || savedSide == QLatin1String("right")
+				|| savedSide == QLatin1String("top") || savedSide == QLatin1String("bottom");
+		const QJsonObject secondPad = project.value("second_pad").toObject();
+		secondPadLeft = secondPad.value("left").toInt();
+		secondPadTop = secondPad.value("top").toInt();
+		secondPadRight = secondPad.value("right").toInt();
+		secondPadBottom = secondPad.value("bottom").toInt();
+		if(secondSideBox && secondOn)
+		{
+			const int secondIndex = secondSideBox->findData(savedSide);
+			if(secondIndex >= 0)
+			{
+				QSignalBlocker block(secondSideBox);
+				secondSideBox->setCurrentIndex(secondIndex);
+			}
+		}
+		if(secondBox)
+		{
+			QSignalBlocker block(secondBox);
+			secondBox->setChecked(secondOn);
+		}
 	}
 	const QJsonObject repair = project.value("repair").toObject();
 	repairPatches = QJsonArray();
