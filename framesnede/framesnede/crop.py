@@ -287,6 +287,15 @@ def side_inners(
     return None if other is None else other.anchor_x, perf.anchor_x
 
 
+def _wider_strip(width: int, room: int) -> int:
+    """Maak de vulstrook een beetje breder, het beeld in."""
+
+    if width < 2 or room < 2:
+        return 0
+    extra = max(4, (width + 7) // 8)
+    return min(width + extra, room)
+
+
 def strip_widths(
     box: CropBox, left_inner: int | None, right_inner: int | None
 ) -> tuple[int, int]:
@@ -302,6 +311,9 @@ def strip_widths(
         left_width = 0
     if right_width < 2:
         right_width = 0
+    room = box.width - 2
+    left_width = _wider_strip(left_width, room - right_width)
+    right_width = _wider_strip(right_width, room - left_width)
     if left_width + right_width > box.width - 2:
         return 0, 0
     return left_width, right_width

@@ -160,23 +160,16 @@ void keepTabTextWhole(QTabWidget *tabs)
 	font.setBold(false);
 	font.setWeight(QFont::Normal);
 	tabs->tabBar()->setFont(font);
-	QFont measure = font;
-	measure.setBold(true);
-	const QFontMetrics metrics(measure);
-	int widest = 0;
-	for(int i = 0; i < tabs->count(); ++i)
-		widest = qMax(widest, metrics.boundingRect(tabs->tabText(i)).width());
 	tabs->tabBar()->setExpanding(false);
 	tabs->tabBar()->setElideMode(Qt::ElideNone);
 	tabs->tabBar()->setUsesScrollButtons(true);
-	tabs->tabBar()->setStyleSheet(QString(
-			"QTabBar::tab { background: #363636; color: #e8e8e8; padding: 8px 18px;"
-			" margin-right: 2px; border: 1px solid #555555; border-bottom: none;"
-			" font-weight: 500; min-width: %1px; }"
+	tabs->tabBar()->setStyleSheet(
+			"QTabBar::tab { background: #363636; color: #e8e8e8; padding: 6px 8px;"
+			" margin-right: 1px; border: 1px solid #555555; border-bottom: none;"
+			" font-weight: 500; }"
 			"QTabBar::tab:selected { background: #4f8cc9; color: #ffffff;"
 			" border-color: #74a6d8; font-weight: 500; }"
-			"QTabBar::tab:hover:!selected { background: #454545; }")
-			.arg(widest + 48));
+			"QTabBar::tab:hover:!selected { background: #454545; }");
 }
 
 void paintCount(QLabel *label, bool large, const QString &fill, const QString &ink, const QString &border)
@@ -1343,6 +1336,18 @@ private:
 			leftWidth = 0;
 		if(rightWidth < 2)
 			rightWidth = 0;
+		const int room = cropX1 - cropX0 - 2;
+		const int least = qMax(1, qRound(4 * sx));
+		if(leftWidth >= 2)
+		{
+			const int extra = qMax(least, (leftWidth + 7) / 8);
+			leftWidth = qMin(leftWidth + extra, qMax(0, room - rightWidth));
+		}
+		if(rightWidth >= 2)
+		{
+			const int extra = qMax(least, (rightWidth + 7) / 8);
+			rightWidth = qMin(rightWidth + extra, qMax(0, room - leftWidth));
+		}
 		if(leftWidth + rightWidth > cropX1 - cropX0 - 2)
 		{
 			leftWidth = 0;

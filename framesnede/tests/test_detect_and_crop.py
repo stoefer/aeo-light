@@ -21,6 +21,7 @@ from framesnede.crop import (
     second_hole,
     separate_picture_from_soundtrack,
     side_inners,
+    strip_widths,
     suggest_soundtrack_box,
 )
 from framesnede.detect import (
@@ -95,6 +96,14 @@ def test_perforations_on_both_sides_keep_the_black_edge_out_of_the_frame():
     assert problem is None
     assert resolved.right == overlapping.right
     assert resolved.left == overlapping.left
+
+
+def test_side_strips_reach_a_little_past_the_inner_edge():
+    box = CropBox(10, 0, 110, 40)
+    left_width, right_width = strip_widths(box, 30, 90)
+    assert left_width == 24
+    assert right_width == 24
+    assert strip_widths(box, 10, 110) == (0, 0)
 
 
 def test_a_lighter_opposite_edge_still_gives_the_left_inner_edge():
