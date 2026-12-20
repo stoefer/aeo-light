@@ -228,6 +228,7 @@ private:
 	QString perfSide;
 	QString manualSide;
 	QStringList frames;
+	QString shownFrame;
 	QStringList duplicateNames;
 	QStringList duplicateMessages;
 	QJsonArray imprints;

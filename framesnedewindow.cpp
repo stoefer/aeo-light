@@ -3519,6 +3519,19 @@ bool FrameSnedeWindow::applyOffsets(int left, int right, int top, int bottom, bo
 
 void FrameSnedeWindow::applyInfo(const QJsonObject &info)
 {
+	const QString frameName = info.value("name").toString();
+	const bool sameFrame = !shownFrame.isEmpty() && shownFrame == frameName;
+	const bool hadHole = (realPerf && !rawPerf.isNull())
+			|| (haveManual && !rawManual.isNull() && haveOffsets);
+	if(!info.value("perforation").isObject() && sameFrame && hadHole)
+	{
+		fullW = info.value("width").toInt();
+		fullH = info.value("height").toInt();
+		setStatus(tr("De perforatie van dit frame is niet opnieuw gemeten. De lijnen en het perforatievlak blijven staan."), true);
+		syncView();
+		paintButtons();
+		return;
+	}
 	fullW = info.value("width").toInt();
 	fullH = info.value("height").toInt();
 	const QString message = info.value("message").toString();
@@ -3645,6 +3658,8 @@ void FrameSnedeWindow::applyInfo(const QJsonObject &info)
 	}
 	else
 		syncView();
+	if(!frameName.isEmpty())
+		shownFrame = frameName;
 	paintButtons();
 }
 
@@ -6577,6 +6592,7 @@ void FrameSnedeWindow::openSource(const QString &path)
 		skippedOnly = false;
 		realPerf = false;
 		haveManual = false;
+		shownFrame.clear();
 		refW = 0;
 		refH = 0;
 		index = 0;
@@ -7122,6 +7138,7 @@ void FrameSnedeWindow::closeLinkedProject()
 		skippedOnly = false;
 		realPerf = false;
 		haveManual = false;
+		shownFrame.clear();
 		refW = 0;
 		refH = 0;
 		index = 0;

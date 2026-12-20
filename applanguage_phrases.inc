@@ -732,5 +732,6 @@ static const Phrase kPhrases[] = {
 	{ "MP4 maken is gestopt.", "MP4 export stopped.", "" },
 	{ " De overgeslagen frames staan in de map overgeslagen in de bronmap.", " The skipped frames are in the overgeslagen folder inside the source folder.", "" },
 	{ "%1 overgeslagen frames staan in de map overgeslagen.", "%1 skipped frames are in the overgeslagen folder.", "" },
+	{ "De perforatie van dit frame is niet opnieuw gemeten. De lijnen en het perforatievlak blijven staan.", "The perforation of this frame was not measured again. The lines and the perforation window stay where they were.", "" },
 };
-static const int kPhraseCount = 733;
+static const int kPhraseCount = 734;

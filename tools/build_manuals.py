@@ -139,7 +139,7 @@ EN = {
         (
             "Faults, duplicates and export",
             [
-                "Find faulty frames measures the folder. The count sits to the left of that button. Rescan faulty frames, Rescan the whole folder and Rescan this range measure again. The orange range button uses From and To. Pause and Continue stop and resume a long job. Stop ends it.",
+                "Find faulty frames measures the folder. The count sits to the left of that button. Rescan faulty frames, Rescan the whole folder and Rescan this range measure again. The orange range button uses From and To. Pause and Continue stop and resume a long job. Stop ends it. The lines and the perforation box on the frame you are looking at stay where they were.",
                 "Find identical frames looks for frames that look alike. Move to the duplicate folder puts those frames aside.",
                 "Crop writes the frames to the output folder. Reset inputs puts the values back, and keeps the source folder and the output folder.",
                 "Frames that the crop skips move to the overgeslagen folder inside the source folder. You can look at them there, correct them, and put them back to crop them again.",
@@ -220,7 +220,7 @@ NL = {
         (
             "Fouten, dubbele frames en uitvoer",
             [
-                "Zoek foute frames meet de map. De teller staat links naast die knop. Her-scan foute frames, Her-scan de hele map en Her-scan dit bereik meten opnieuw. De oranje bereikknop gebruikt Van en Tot. Pauze en Ga verder stoppen en hervatten een lange taak. Stop beëindigt die taak.",
+                "Zoek foute frames meet de map. De teller staat links naast die knop. Her-scan foute frames, Her-scan de hele map en Her-scan dit bereik meten opnieuw. De oranje bereikknop gebruikt Van en Tot. Pauze en Ga verder stoppen en hervatten een lange taak. Stop beëindigt die taak. De lijnen en het perforatievlak van het frame dat je bekijkt blijven staan.",
                 "Zoek identieke frames zoekt frames die op elkaar lijken. Verplaats naar dubbel zet die frames apart.",
                 "Uitsnijden schrijft de frames naar de doelmap. Zet invoer terug zet de waarden terug en laat de bronmap en de doelmap staan.",
                 "Frames die het uitsnijden overslaat, gaan naar de map overgeslagen in de bronmap. Daar kun je ze bekijken, bijwerken en terugzetten om ze opnieuw uit te snijden.",

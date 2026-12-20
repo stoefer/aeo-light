@@ -403,6 +403,18 @@ async function loadFrame(index) {
       `/api/frame?index=${index}&side=${encodeURIComponent(requestSide())}&band=${state.band}&sensitivity=${state.sensitivity}&edge=${state.edge}${pairQuery()}`
     );
     if (request !== state.token) return;
+    const previous = state.info;
+    const sameFrame = previous && previous.name && previous.name === info.name;
+    const hadHole = previous && previous.perforation && state.offsets;
+    if (!info.perforation && sameFrame && hadHole) {
+      state.index = index;
+      setStatus(
+        "De perforatie van dit frame is niet opnieuw gemeten. De lijnen en het perforatievlak blijven staan.",
+        true
+      );
+      await showImage(info.preview_url, request);
+      return;
+    }
     state.index = index;
     state.info = info;
     info.manual = false;
