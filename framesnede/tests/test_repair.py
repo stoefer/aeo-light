@@ -132,6 +132,32 @@ def test_repair_crop_fills_a_corner_from_its_source():
     assert filled[8, 8].tolist() == [4, 5, 6]
 
 
+def test_a_free_fill_covers_the_marked_spot_only_inside_the_range():
+    image = np.zeros((16, 20, 3), dtype=np.uint8)
+    image[:, :] = (12, 40, 70)
+    image[6:10, 8:12] = (250, 250, 250)
+    repair = {
+        "feather": 0,
+        "patches": [],
+        "spots": [{"left": 8, "right": 12, "top": 6, "bottom": 10}],
+        "spot_feather": 0,
+        "spot_from": 3,
+        "spot_to": 5,
+    }
+    cleaned = clean_repair(repair)
+    assert cleaned is not None
+    assert cleaned["spots"][0]["left"] == 8
+    inside = repair_crop(
+        image, cleaned, anchor_x=0, anchor_y=0, origin_x=0, origin_y=0, frame_number=4
+    )
+    outside = repair_crop(
+        image, cleaned, anchor_x=0, anchor_y=0, origin_x=0, origin_y=0, frame_number=2
+    )
+    assert inside[7, 9].tolist() == [12, 40, 70]
+    assert outside[7, 9].tolist() == [250, 250, 250]
+    assert inside[1, 1].tolist() == [12, 40, 70]
+
+
 def test_side_strips_are_filled_from_the_picture_beside_them():
     image = np.zeros((10, 20, 3), dtype=np.uint8)
     image[:, 4:16] = (12, 40, 70)

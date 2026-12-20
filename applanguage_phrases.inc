@@ -616,5 +616,17 @@ static const Phrase kPhrases[] = {
 	{ "Het tweede perforatievlak staat aan.", "The second perforation area is on.", "" },
 	{ "Het tweede perforatievlak staat uit.", "The second perforation area is off.", "" },
 	{ "Geen tweede perforatie op de gekozen kant.", "No second perforation on the chosen side.", "" },
+	{ "Teken vulvlak", "Draw fill area", "" },
+	{ "Wis vulvlak", "Clear fill area", "" },
+	{ "Sleep het vulvlak", "Drag the fill area", "" },
+	{ "Vulbereik", "Fill range", "" },
+	{ "Zachte rand vulvlak", "Soft edge of the fill area", "" },
+	{ "Teken vulvlak zet een rechthoek op een vrije plaats in het kader. Dat vlak wordt gevuld met het beeld ernaast, alleen op de frames van het vulbereik. Zachte rand vulvlak vervaagt de overgang. 0 houdt een harde lijn.", "Draw fill area places a rectangle anywhere in the frame. That area is filled with the picture next to it, only on the frames in the fill range. Soft edge of the fill area fades the join. 0 keeps a hard line.", "" },
+	{ "Sleep een rechthoek op de plaats die gevuld moet worden.", "Drag a rectangle on the place that should be filled.", "" },
+	{ "Het vulvlak blijft staan.", "The fill area stays.", "" },
+	{ "Het vulvlak is gewist.", "The fill area is cleared.", "" },
+	{ "Zet eerst het kader. Het vulvlak komt in dat kader.", "Set the frame first. The fill area goes inside that frame.", "" },
+	{ "Er staan al acht vulvlakken. Wis het vulvlak om opnieuw te beginnen.", "There are already eight fill areas. Clear the fill area to start again.", "" },
+	{ "Het vulvlak wordt gevuld met het beeld ernaast, binnen het vulbereik.", "The fill area is filled with the picture next to it, within the fill range.", "" },
 };
-static const int kPhraseCount = 617;
+static const int kPhraseCount = 629;

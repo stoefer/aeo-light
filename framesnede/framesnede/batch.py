@@ -412,6 +412,7 @@ def _finish_crop(
     right_inner,
     perf,
     opposite,
+    frame_number: int = 1,
 ):
     """Dek de meegenomen perforatie af en pas daarna het herstelvak toe."""
 
@@ -436,7 +437,7 @@ def _finish_crop(
     pixels = np.array(cropped.convert("RGB"))
     if left_width >= 2 or right_width >= 2:
         pixels = cover_side_strips(pixels, left_width, right_width, feather)
-    if repair and (repair.get("patches") or "left" in repair):
+    if repair and (repair.get("patches") or repair.get("spots") or "left" in repair):
         pixels = repair_crop(
             pixels,
             repair,
@@ -444,6 +445,7 @@ def _finish_crop(
             anchor_y=anchor_y,
             origin_x=box.left,
             origin_y=box.top,
+            frame_number=frame_number,
         )
     return Image.fromarray(pixels, mode="RGB")
 
@@ -526,6 +528,7 @@ def _apply_fixed_reference(
         fixed.get("right_inner") if isinstance(fixed, dict) else None,
         perf,
         (),
+        frame_number,
     )
     if imprints:
         cropped = apply_imprints(cropped, imprints, frame_number)
@@ -732,6 +735,7 @@ def _process_one(
         right_inner,
         perforation,
         opposite,
+        frame_number,
     )
     if imprints:
         cropped = apply_imprints(cropped, imprints, frame_number)

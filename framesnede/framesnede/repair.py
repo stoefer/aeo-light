@@ -34,6 +34,32 @@ def _clean_rect(raw, prefix: str = "") -> dict | None:
     }
 
 
+def _spot_range(raw) -> tuple[int, int]:
+    try:
+        start = int(raw.get("spot_from", 1) or 1)
+        end = int(raw.get("spot_to", start) or start)
+    except (TypeError, ValueError, AttributeError):
+        start, end = 1, 1
+    start = max(1, start)
+    end = max(1, end)
+    if end < start:
+        start, end = end, start
+    return start, end
+
+
+def _clean_spots(raw) -> list[dict]:
+    if not isinstance(raw, list):
+        return []
+    spots = []
+    for item in raw:
+        if len(spots) >= 8:
+            break
+        rect = _clean_rect(item)
+        if rect is not None:
+            spots.append(rect)
+    return spots
+
+
 def _feather(raw) -> int:
     try:
         feather = int(raw.get("feather", 0) or 0)
@@ -62,13 +88,32 @@ def clean_repair(raw) -> dict | None:
             if source is not None:
                 patch.update(source)
             patches.append(patch)
-        if not patches and feather <= 0:
+        spots = _clean_spots(raw.get("spots"))
+        spot_feather = _feather({"feather": raw.get("spot_feather", 0)})
+        spot_from, spot_to = _spot_range(raw)
+        if not patches and not spots and feather <= 0:
             return None
-        return {"feather": feather, "patches": patches}
+        cleaned = {"feather": feather, "patches": patches}
+        if spots:
+            cleaned["spots"] = spots
+            cleaned["spot_feather"] = spot_feather
+            cleaned["spot_from"] = spot_from
+            cleaned["spot_to"] = spot_to
+        return cleaned
     rect = _clean_rect(raw)
-    if rect is None:
+    spots = _clean_spots(raw.get("spots"))
+    if rect is None and not spots:
         return None
-    rect["feather"] = feather
+    if rect is None:
+        rect = {"feather": feather, "patches": []}
+    else:
+        rect["feather"] = feather
+    if spots:
+        spot_from, spot_to = _spot_range(raw)
+        rect["spots"] = spots
+        rect["spot_feather"] = _feather({"feather": raw.get("spot_feather", 0)})
+        rect["spot_from"] = spot_from
+        rect["spot_to"] = spot_to
     return rect
 
 
@@ -227,6 +272,7 @@ def repair_crop(
     anchor_y: int,
     origin_x: int,
     origin_y: int,
+    frame_number: int = 1,
 ) -> np.ndarray:
     """Pas het herstelvak toe op een uitsnede.
 
@@ -269,12 +315,67 @@ def repair_crop(
             x1 = max(0, min(width, right))
             if y1 > y0 and x1 > x0:
                 out[y0:y1, x0:x1] = filled[y0:y1, x0:x1]
-        return out
+        return _fill_spots(
+            out,
+            repair,
+            anchor_x=anchor_x,
+            anchor_y=anchor_y,
+            origin_x=origin_x,
+            origin_y=origin_y,
+            frame_number=frame_number,
+        )
     left = anchor_x + int(repair["left"]) - origin_x
     right = anchor_x + int(repair["right"]) - origin_x
     top = anchor_y + int(repair["top"]) - origin_y
     bottom = anchor_y + int(repair["bottom"]) - origin_y
     center = (width / 2.0, height / 2.0)
-    return fill_from_neighbor(
+    filled = fill_from_neighbor(
         image, (left, top, right, bottom), center, feather=feather
     )
+    return _fill_spots(
+        filled,
+        repair,
+        anchor_x=anchor_x,
+        anchor_y=anchor_y,
+        origin_x=origin_x,
+        origin_y=origin_y,
+        frame_number=frame_number,
+    )
+
+
+def _fill_spots(
+    image: np.ndarray,
+    repair: dict,
+    *,
+    anchor_x: int,
+    anchor_y: int,
+    origin_x: int,
+    origin_y: int,
+    frame_number: int,
+) -> np.ndarray:
+    """Vul de vrij getekende vlakken, alleen binnen het gekozen framebereik."""
+
+    spots = repair.get("spots")
+    if not isinstance(spots, list) or not spots:
+        return image
+    start, end = _spot_range(repair)
+    if frame_number < start or frame_number > end:
+        return image
+    try:
+        feather = int(repair.get("spot_feather", 0) or 0)
+    except (TypeError, ValueError):
+        feather = 0
+    feather = max(0, feather)
+    height, width = image.shape[:2]
+    out = image
+    for spot in spots[:8]:
+        if not isinstance(spot, dict):
+            continue
+        left = anchor_x + int(spot["left"]) - origin_x
+        right = anchor_x + int(spot["right"]) - origin_x
+        top = anchor_y + int(spot["top"]) - origin_y
+        bottom = anchor_y + int(spot["bottom"]) - origin_y
+        out = fill_from_neighbor(
+            out, (left, top, right, bottom), (width / 2.0, height / 2.0), feather=feather
+        )
+    return out

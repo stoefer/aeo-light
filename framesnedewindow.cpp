@@ -715,6 +715,7 @@ public:
 		QRect dest;
 		QRect source;
 		bool neighbor = false;
+		bool spot = false;
 	};
 
 	void setRepair(bool present, int x0, int y0, int x1, int y1)
@@ -735,6 +736,14 @@ public:
 	{
 		repairs = next;
 		haveRepair = !repairs.isEmpty();
+		update();
+	}
+
+	void setSpotFill(int fromFrame, int toFrame, int feather)
+	{
+		spotFrom = qMax(1, fromFrame);
+		spotTo = qMax(spotFrom, toFrame);
+		spotFeather = qMax(0, feather);
 		update();
 	}
 
@@ -838,7 +847,7 @@ protected:
 		for(int i = 0; i < repairs.size(); ++i)
 		{
 			const RepairPatch &patch = repairs.at(i);
-			painter.setPen(QPen(QColor("#7fd4ff"), 2));
+			painter.setPen(QPen(QColor(patch.spot ? "#f2b36d" : "#7fd4ff"), 2));
 			painter.setBrush(Qt::NoBrush);
 			painter.drawRect(fullToWidget(patch.dest.left(), patch.dest.top(), patch.dest.right() + 1, patch.dest.bottom() + 1));
 			if(!patch.neighbor && patch.source.width() > 1 && patch.source.height() > 1)
@@ -1255,10 +1264,11 @@ private:
 		return DragNone;
 	}
 
-	void featherPatch(QImage &copy, const QImage &original, int x0, int y0, int x1, int y1, double sx) const
+	void featherPatch(QImage &copy, const QImage &original, int x0, int y0, int x1, int y1, double sx, int feather = -1) const
 	{
-		int featherPx = qRound(repairFeather * sx);
-		if(repairFeather > 0 && featherPx < 1)
+		const int featherPxSource = feather < 0 ? repairFeather : feather;
+		int featherPx = qRound(featherPxSource * sx);
+		if(featherPxSource > 0 && featherPx < 1)
 			featherPx = 1;
 		if(featherPx <= 0)
 			return;
@@ -1360,6 +1370,8 @@ private:
 			int y1 = qBound(0, qRound((patch.dest.bottom() + 1) * sy), copy.height());
 			if(x1 - x0 < 2 || y1 - y0 < 2)
 				continue;
+			if(patch.spot && (stampFrame < spotFrom || stampFrame > spotTo))
+				continue;
 			if(!patch.neighbor)
 			{
 				int sx0 = qBound(0, qRound(patch.source.left() * sx), original.width());
@@ -1444,7 +1456,7 @@ private:
 					}
 				}
 			}
-			featherPatch(copy, original, x0, y0, x1, y1, sx);
+			featherPatch(copy, original, x0, y0, x1, y1, sx, patch.spot ? spotFeather : repairFeather);
 		}
 		return copy;
 	}
@@ -1563,6 +1575,9 @@ private:
 	int pendingX1 = 0;
 	int pendingY1 = 0;
 	int repairFeather = 0;
+	int spotFeather = 0;
+	int spotFrom = 1;
+	int spotTo = 1;
 	int leftInner = -1;
 	int rightInner = -1;
 	bool showFilters = false;
@@ -1660,7 +1675,10 @@ void FrameSnedeWindow::buildUi()
 		applyOffsets(l, r, t, b, true);
 	};
 	view->onRepair = [this](int x0, int y0, int x1, int y1) {
-		setRepairRect(x0, y0, x1, y1);
+		if(spotMode)
+			setSpotRect(x0, y0, x1, y1);
+		else
+			setRepairRect(x0, y0, x1, y1);
 	};
 	frameSlider = new QSlider(Qt::Horizontal, this);
 	frameSlider->setRange(1, 1);
@@ -1811,12 +1829,25 @@ void FrameSnedeWindow::buildUi()
 	paintGold(tweenButton);
 	repairButton = i18n(new QPushButton(this), "Teken herstelvak");
 	clearRepairButton = i18n(new QPushButton(this), "Wis herstelvak");
+	spotButton = i18n(new QPushButton(this), "Teken vulvlak");
+	clearSpotButton = i18n(new QPushButton(this), "Wis vulvlak");
 	paintOrange(repairButton);
+	paintOrange(spotButton);
 	paintDanger(clearRepairButton);
 	repairFeatherSpin = new QSpinBox(this);
 	repairFeatherSpin->setRange(0, 80);
 	repairFeatherSpin->setValue(0);
 	repairFeatherSpin->setSuffix(tr(" px"));
+	spotFeatherSpin = new QSpinBox(this);
+	spotFeatherSpin->setRange(0, 80);
+	spotFeatherSpin->setValue(0);
+	spotFeatherSpin->setSuffix(tr(" px"));
+	spotFromSpin = new QSpinBox(this);
+	spotToSpin = new QSpinBox(this);
+	spotFromSpin->setRange(1, 1);
+	spotToSpin->setRange(1, 1);
+	paintRangeDisplay(spotFromSpin, tr("Van: "));
+	paintRangeDisplay(spotToSpin, tr("Tot: "));
 	repairHint = i18n(new QLabel(this), "Teken herstelvak zet eerst de grootte in een hoek van het kader. Daarna sleep je de uitsnede die die hoek vult. Dat kan in de vier hoeken, tegelijk. Zachte rand vervaagt de overgang. 0 houdt een harde lijn. Neemt het kader een deel van de perforatie mee, dan vult dezelfde zachte rand die strook met het beeld ernaast.");
 	repairHint->setWordWrap(true);
 	imprintList = new QListWidget(this);
@@ -2262,6 +2293,23 @@ void FrameSnedeWindow::buildUi()
 	featherRow->addStretch(1);
 	transportCol->addLayout(featherRow);
 	transportCol->addWidget(repairHint);
+	QHBoxLayout *spotRow = new QHBoxLayout();
+	spotRow->addWidget(spotButton);
+	spotRow->addWidget(clearSpotButton);
+	transportCol->addLayout(spotRow);
+	QHBoxLayout *spotRangeRow = new QHBoxLayout();
+	spotRangeRow->addWidget(i18n(new QLabel(this), "Vulbereik"));
+	spotRangeRow->addWidget(spotFromSpin, 1);
+	spotRangeRow->addWidget(spotToSpin, 1);
+	transportCol->addLayout(spotRangeRow);
+	QHBoxLayout *spotFeatherRow = new QHBoxLayout();
+	spotFeatherRow->addWidget(i18n(new QLabel(this), "Zachte rand vulvlak"));
+	spotFeatherRow->addWidget(spotFeatherSpin);
+	spotFeatherRow->addStretch(1);
+	transportCol->addLayout(spotFeatherRow);
+	spotHint = i18n(new QLabel(this), "Teken vulvlak zet een rechthoek op een vrije plaats in het kader. Dat vlak wordt gevuld met het beeld ernaast, alleen op de frames van het vulbereik. Zachte rand vulvlak vervaagt de overgang. 0 houdt een harde lijn.");
+	spotHint->setWordWrap(true);
+	transportCol->addWidget(spotHint);
 
 	QWidget *left = new QWidget(this);
 	QVBoxLayout *leftLayout = new QVBoxLayout(left);
@@ -2406,6 +2454,17 @@ void FrameSnedeWindow::buildUi()
 		syncView();
 	});
 	connect(clearRepairButton, &QPushButton::clicked, this, [this]() { clearRepair(); });
+	connect(spotButton, &QPushButton::clicked, this, [this]() { toggleSpot(); });
+	connect(clearSpotButton, &QPushButton::clicked, this, [this]() { clearSpots(); });
+	connect(spotFeatherSpin, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
+			this, [this](int value) {
+		spotFeather = qMax(0, value);
+		syncView();
+	});
+	connect(spotFromSpin, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
+			this, [this](int) { syncView(); });
+	connect(spotToSpin, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
+			this, [this](int) { syncView(); });
 	connect(addImprintButton, &QPushButton::clicked, this, [this]() {
 		if(imprints.size() >= 9)
 			return;
@@ -3071,6 +3130,19 @@ void FrameSnedeWindow::paintButtons()
 	repairButton->setEnabled(!jobActive && !frames.isEmpty());
 	clearRepairButton->setEnabled(!jobActive && haveRepair);
 	repairFeatherSpin->setEnabled(!jobActive);
+	if(spotButton)
+	{
+		spotButton->setEnabled(!jobActive && !frames.isEmpty());
+		spotButton->setText(spotMode ? tr("Sleep het vulvlak") : tr("Teken vulvlak"));
+	}
+	if(clearSpotButton)
+		clearSpotButton->setEnabled(!jobActive && !spotPatches.isEmpty());
+	if(spotFeatherSpin)
+		spotFeatherSpin->setEnabled(!jobActive);
+	if(spotFromSpin)
+		spotFromSpin->setEnabled(!jobActive && !frames.isEmpty());
+	if(spotToSpin)
+		spotToSpin->setEnabled(!jobActive && !frames.isEmpty());
 	repairButton->setText(!repairMode ? tr("Teken herstelvak")
 			: (repairStep == 2 ? tr("Sleep de uitsnede") : tr("Sleep de grootte")));
 	drawFrameButton->setEnabled(!jobActive && !frames.isEmpty());
@@ -3143,8 +3215,12 @@ void FrameSnedeWindow::syncView()
 	const int ax = tied ? anchorX : 0;
 	const int ay = tied ? anchorY : 0;
 	view->setCrop(haveOffsets, ax, ay, offLeft, offRight, offTop, offBottom, canResize, canMove);
-	view->setRepairMode(repairMode && !jobActive);
+	view->setRepairMode((repairMode || spotMode) && !jobActive);
 	view->setRepairFeather(repairFeather);
+	view->setSpotFill(
+			spotFromSpin ? spotFromSpin->value() : 1,
+			spotToSpin ? spotToSpin->value() : 1,
+			spotFeather);
 	view->setSideInners(leftInner, rightInner);
 	view->setFilters(frameFilters, filterPreviewBox && filterPreviewBox->isChecked());
 	showRepairs();
@@ -3431,12 +3507,19 @@ void FrameSnedeWindow::updateTransport()
 		gotoSpin->setValue(frames.isEmpty() ? 1 : index + 1);
 	}
 	const int last = qMax(1, frames.size());
-	for(QSpinBox *spin : {rangeFromSpin, rangeToSpin, sourceRangeFrom, sourceRangeTo, referenceFrom, referenceTo})
+	for(QSpinBox *spin : {rangeFromSpin, rangeToSpin, sourceRangeFrom, sourceRangeTo, referenceFrom, referenceTo, spotFromSpin, spotToSpin})
 	{
+		if(!spin)
+			continue;
 		QSignalBlocker block(spin);
 		spin->setRange(1, last);
 		if(spin->value() > last)
 			spin->setValue(last);
+	}
+	if(spotToSpin && spotToSpin->value() <= 1 && last > 1 && spotPatches.isEmpty())
+	{
+		QSignalBlocker block(spotToSpin);
+		spotToSpin->setValue(last);
 	}
 	pushStamps();
 }
@@ -4009,6 +4092,11 @@ void FrameSnedeWindow::resetInputs()
 	repairMode = false;
 	repairStep = 0;
 	repairPatches = QJsonArray();
+	spotMode = false;
+	spotPatches = QJsonArray();
+	spotFeather = 0;
+	if(spotFeatherSpin)
+		spotFeatherSpin->setValue(0);
 	drawFrameMode = false;
 	manualWindow = false;
 	haveOffsets = false;
@@ -5436,7 +5524,10 @@ void FrameSnedeWindow::toggleDrawFrame()
 	}
 	drawFrameMode = !drawFrameMode;
 	if(drawFrameMode)
+	{
 		repairMode = false;
+		spotMode = false;
+	}
 	setStatus(drawFrameMode
 			? tr("Sleep een rechthoek om het beeld. Die rechthoek wordt het kader.")
 			: tr("Het kader blijft staan."), false);
@@ -5477,6 +5568,75 @@ void FrameSnedeWindow::setFrameRect(int x0, int y0, int x1, int y1)
 	paintButtons();
 }
 
+void FrameSnedeWindow::toggleSpot()
+{
+	if(jobActive || frames.isEmpty())
+	{
+		setStatus(tr("Open eerst een bronmap."), true);
+		return;
+	}
+	spotMode = !spotMode;
+	if(spotMode)
+	{
+		repairMode = false;
+		repairStep = 0;
+		drawFrameMode = false;
+	}
+	setStatus(spotMode
+			? tr("Sleep een rechthoek op de plaats die gevuld moet worden.")
+			: tr("Het vulvlak blijft staan."), false);
+	syncView();
+	paintButtons();
+}
+
+void FrameSnedeWindow::clearSpots()
+{
+	spotMode = false;
+	spotPatches = QJsonArray();
+	syncView();
+	paintButtons();
+	setStatus(tr("Het vulvlak is gewist."), false);
+}
+
+void FrameSnedeWindow::setSpotRect(int x0, int y0, int x1, int y1)
+{
+	if(!haveOffsets)
+	{
+		setStatus(tr("Zet eerst het kader. Het vulvlak komt in dat kader."), true);
+		return;
+	}
+	const bool tied = anchorModeHole && (realPerf || haveManual);
+	const int ax = tied ? anchorX : 0;
+	const int ay = tied ? anchorY : 0;
+	const int cropLeft = ax + offLeft;
+	const int cropTop = ay + offTop;
+	const int cropRight = ax + offRight;
+	const int cropBottom = ay + offBottom;
+	int left = qBound(cropLeft, qMin(x0, x1), cropRight);
+	int right = qBound(cropLeft, qMax(x0, x1), cropRight);
+	int top = qBound(cropTop, qMin(y0, y1), cropBottom);
+	int bottom = qBound(cropTop, qMax(y0, y1), cropBottom);
+	if(right - left < 4 || bottom - top < 4)
+	{
+		setStatus(tr("Teken een grotere rechthoek over het stuk dat weg moet."), true);
+		return;
+	}
+	if(spotPatches.size() >= 8)
+	{
+		setStatus(tr("Er staan al acht vulvlakken. Wis het vulvlak om opnieuw te beginnen."), true);
+		return;
+	}
+	QJsonObject spot;
+	spot.insert("left", left - ax);
+	spot.insert("right", right - ax);
+	spot.insert("top", top - ay);
+	spot.insert("bottom", bottom - ay);
+	spotPatches.append(spot);
+	syncView();
+	paintButtons();
+	setStatus(tr("Het vulvlak wordt gevuld met het beeld ernaast, binnen het vulbereik."), false);
+}
+
 void FrameSnedeWindow::toggleRepair()
 {
 	if(jobActive || frames.isEmpty())
@@ -5487,7 +5647,10 @@ void FrameSnedeWindow::toggleRepair()
 	repairMode = !repairMode;
 	repairStep = repairMode ? 1 : 0;
 	if(repairMode)
+	{
 		drawFrameMode = false;
+		spotMode = false;
+	}
 	setStatus(repairMode
 			? tr("Sleep de grootte van het herstelvak in een hoek van het kader.")
 			: tr("Het herstelvak blijft staan."), false);
@@ -5511,6 +5674,10 @@ QJsonObject FrameSnedeWindow::repairObject() const
 	QJsonObject repair;
 	repair.insert("feather", repairFeather);
 	repair.insert("patches", repairPatches);
+	repair.insert("spots", spotPatches);
+	repair.insert("spot_feather", spotFeather);
+	repair.insert("spot_from", spotFromSpin ? spotFromSpin->value() : 1);
+	repair.insert("spot_to", spotToSpin ? spotToSpin->value() : 1);
 	return repair;
 }
 
@@ -5534,6 +5701,17 @@ void FrameSnedeWindow::showRepairs()
 					QPoint(ax + item.value("source_left").toInt(), ay + item.value("source_top").toInt()),
 					QPoint(ax + item.value("source_right").toInt() - 1, ay + item.value("source_bottom").toInt() - 1));
 		}
+		shown.append(patch);
+	}
+	for(int i = 0; i < spotPatches.size(); ++i)
+	{
+		const QJsonObject item = spotPatches.at(i).toObject();
+		FrameSnedeView::RepairPatch patch;
+		patch.dest = QRect(
+				QPoint(ax + item.value("left").toInt(), ay + item.value("top").toInt()),
+				QPoint(ax + item.value("right").toInt() - 1, ay + item.value("bottom").toInt() - 1));
+		patch.neighbor = true;
+		patch.spot = true;
 		shown.append(patch);
 	}
 	view->setRepairs(shown);
@@ -5997,6 +6175,8 @@ void FrameSnedeWindow::openSource(const QString &path)
 		repairMode = false;
 		repairStep = 0;
 		repairPatches = QJsonArray();
+		spotMode = false;
+		spotPatches = QJsonArray();
 		drawFrameMode = false;
 		if(!restoring)
 		{
@@ -6298,6 +6478,35 @@ void FrameSnedeWindow::applyRestore(const QJsonObject &project)
 	}
 	repairMode = false;
 	repairStep = 0;
+	spotMode = false;
+	spotPatches = QJsonArray();
+	const QJsonArray savedSpots = repair.value("spots").toArray();
+	for(int i = 0; i < savedSpots.size() && spotPatches.size() < 8; ++i)
+	{
+		const QJsonObject item = savedSpots.at(i).toObject();
+		if(item.value("right").toInt() - item.value("left").toInt() >= 2
+				&& item.value("bottom").toInt() - item.value("top").toInt() >= 2)
+			spotPatches.append(item);
+	}
+	spotFeather = qBound(0, repair.value("spot_feather").toInt(), 80);
+	if(spotFeatherSpin)
+	{
+		QSignalBlocker block(spotFeatherSpin);
+		spotFeatherSpin->setValue(spotFeather);
+	}
+	const int spotLast = qMax(1, frames.size());
+	if(spotFromSpin)
+	{
+		QSignalBlocker block(spotFromSpin);
+		spotFromSpin->setRange(1, spotLast);
+		spotFromSpin->setValue(qBound(1, repair.value("spot_from").toInt(1), spotLast));
+	}
+	if(spotToSpin)
+	{
+		QSignalBlocker block(spotToSpin);
+		spotToSpin->setRange(1, spotLast);
+		spotToSpin->setValue(qBound(1, repair.value("spot_to").toInt(spotLast), spotLast));
+	}
 	const QJsonObject ref = project.value("reference_size").toObject();
 	refW = ref.value("width").toInt();
 	refH = ref.value("height").toInt();
@@ -6511,10 +6720,18 @@ void FrameSnedeWindow::closeLinkedProject()
 		repairStep = 0;
 		repairPatches = QJsonArray();
 		repairFeather = 0;
+		spotMode = false;
+		spotPatches = QJsonArray();
+		spotFeather = 0;
 		if(repairFeatherSpin)
 		{
 			QSignalBlocker block(repairFeatherSpin);
 			repairFeatherSpin->setValue(0);
+		}
+		if(spotFeatherSpin)
+		{
+			QSignalBlocker block(spotFeatherSpin);
+			spotFeatherSpin->setValue(0);
 		}
 		drawFrameMode = false;
 		clearPair(false);

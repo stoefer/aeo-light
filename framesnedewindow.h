@@ -127,6 +127,9 @@ private:
 	void writeImprintRow();
 	void pushStamps();
 	void toggleRepair();
+	void toggleSpot();
+	void clearSpots();
+	void setSpotRect(int x0, int y0, int x1, int y1);
 	void toggleDrawFrame();
 	void setFrameRect(int x0, int y0, int x1, int y1);
 	void placeHole(int x, int y, int w, int h);
@@ -338,6 +341,8 @@ private:
 	QPushButton *addImprintButton = 0;
 	QPushButton *removeImprintButton = 0;
 	QPushButton *repairButton = 0;
+	QPushButton *spotButton = 0;
+	QPushButton *clearSpotButton = 0;
 	QPushButton *drawFrameButton = 0;
 	QSpinBox *padLeftSpin = 0;
 	QSpinBox *padRightSpin = 0;
@@ -345,6 +350,9 @@ private:
 	QSpinBox *padBottomSpin = 0;
 	QPushButton *clearRepairButton = 0;
 	QSpinBox *repairFeatherSpin = 0;
+	QSpinBox *spotFeatherSpin = 0;
+	QSpinBox *spotFromSpin = 0;
+	QSpinBox *spotToSpin = 0;
 	QSlider *frameSlider = 0;
 	QListWidget *filterAvailable = 0;
 	QListWidget *filterActive = 0;
@@ -373,6 +381,7 @@ private:
 	QComboBox *filterLevelsBox = 0;
 	QFormLayout *filterForm = 0;
 	QLabel *repairHint = 0;
+	QLabel *spotHint = 0;
 
 	double band = 0.36;
 	int sensitivity = 50;
@@ -402,6 +411,7 @@ private:
 	int repairTop = 0;
 	int repairBottom = 0;
 	int repairFeather = 0;
+	int spotFeather = 0;
 	int padLeft = 0;
 	int padTop = 0;
 	int padRight = 0;
@@ -449,6 +459,7 @@ private:
 	bool imprintGuard = false;
 	bool repairMode = false;
 	bool haveRepair = false;
+	bool spotMode = false;
 	int repairStep = 0;
 	int pendingCorner = 0;
 	int pendingLeft = 0;
@@ -456,6 +467,7 @@ private:
 	int pendingTop = 0;
 	int pendingBottom = 0;
 	QJsonArray repairPatches;
+	QJsonArray spotPatches;
 	QJsonArray frameFilters;
 	bool drawFrameMode = false;
 	bool manualWindow = false;
