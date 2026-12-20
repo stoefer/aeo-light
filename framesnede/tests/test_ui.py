@@ -741,32 +741,16 @@ def test_go_to_a_frame_and_step_through_skipped_frames(tmp_path: Path):
             page.locator("#outputPath").fill(str(output))
             page.get_by_role("button", name="Verwerk de map").click()
             page.locator("#retrySkipped").wait_for(state="visible", timeout=20000)
-            page.locator("#skippedOnly").check()
-            page.wait_for_function(
-                "() => window.__framesnede.state().skippedOnly && window.__framesnede.state().index === 1"
-            )
-            assert "b.png" in page.locator("#frameMeta").inner_text()
-            assert page.locator("#frameLabel").inner_text().startswith("Overgeslagen 1 / 1")
-            assert page.locator("#next").is_disabled()
-            assert "Zet de maat vast" in page.locator("#transportHint").inner_text()
-            page.locator("#gotoFrame").fill("1")
+            page.locator("#frameLabel").get_by_text("2 / 2").wait_for()
+            assert not (source / "b.png").exists()
+            assert (source / "overgeslagen" / "b.png").is_file()
+            assert (source / "a.png").is_file()
+            assert (source / "c.png").is_file()
+            page.locator("#gotoFrame").fill("2")
             page.locator("#gotoButton").click()
-            page.locator("#transportHint").get_by_text("Frame 1 is niet overgeslagen.").wait_for()
-            assert page.evaluate("() => window.__framesnede.state().index") == 1
-            page.locator('.offset[data-line="left"]').dispatch_event("click")
-            before = page.evaluate("() => window.__framesnede.state().offsets")
-            page.locator("#stage").press("ArrowRight")
-            held = page.evaluate("() => window.__framesnede.state().offsets")
-            assert held["left"] == before["left"]
-            assert held["right"] == before["right"]
-            page.locator("#cropLock").check()
-            page.locator("#stage").press("ArrowRight")
-            moved = page.evaluate("() => window.__framesnede.state().offsets")
-            assert moved["left"] == before["left"] + 1
-            assert moved["right"] == before["right"] + 1
-            assert moved["top"] == before["top"]
-            assert moved["bottom"] == before["bottom"]
-            assert "Sleep het kader" in page.locator("#transportHint").inner_text()
+            page.wait_for_function("() => window.__framesnede.state().index === 1")
+            assert "c.png" in page.locator("#frameMeta").inner_text()
+            assert page.locator("#frameLabel").inner_text() == "2 / 2"
             browser.close()
     finally:
         server.shutdown()

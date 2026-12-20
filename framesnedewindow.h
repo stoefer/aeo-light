@@ -183,6 +183,7 @@ private:
 	void armExtract();
 	void paintCounts();
 	void refreshOutputCount();
+	void collectSkipped();
 	void resetEta();
 	void rebuildDuplicates();
 	QString remainingTime(int current, int total) const;

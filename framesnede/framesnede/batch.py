@@ -216,7 +216,7 @@ def process_folder(
 
     succeeded = sum(1 for item in results if item.ok)
     report_path = output_dir / "framesnede-rapport.json"
-    merged = _merged_report_frames(report_path, frames, results)
+    merged = _merged_report_frames(report_path, frames, results, input_dir / SKIPPED_FOLDER)
     report = {
         "model": "zwarte-rand-lichte-perforatie",
         "side": side,
@@ -261,6 +261,62 @@ def process_folder(
     )
 
 
+SKIPPED_FOLDER = "overgeslagen"
+
+
+def park_skipped(input_dir: Path, names: list[str]) -> list[str]:
+    """Verplaats overgeslagen bronbeelden naar de map overgeslagen."""
+
+    input_dir = input_dir.resolve()
+    destination = input_dir / SKIPPED_FOLDER
+    moved: list[str] = []
+    for name in names:
+        if not name or Path(name).name != name:
+            continue
+        source = input_dir / name
+        if not source.is_file():
+            continue
+        destination.mkdir(exist_ok=True)
+        target = destination / name
+        if target.exists():
+            stem = Path(name).stem
+            suffix = Path(name).suffix
+            number = 2
+            while target.exists():
+                target = destination / f"{stem}-{number}{suffix}"
+                number += 1
+        source.rename(target)
+        moved.append(name)
+    return moved
+
+
+def restore_skipped(input_dir: Path, names: list[str]) -> list[str]:
+    """Zet overgeslagen beelden terug in de bronmap, zodat ze opnieuw verwerkt kunnen worden."""
+
+    input_dir = input_dir.resolve()
+    folder = input_dir / SKIPPED_FOLDER
+    restored: list[str] = []
+    for name in names:
+        if not name or Path(name).name != name:
+            continue
+        target = input_dir / name
+        if target.is_file():
+            restored.append(name)
+            continue
+        source = folder / name
+        if not source.is_file():
+            continue
+        source.rename(target)
+        restored.append(name)
+    return restored
+
+
+def collect_skipped(input_dir: Path, output_dir: Path) -> list[str]:
+    """Verplaats de overgeslagen frames uit het rapport naar de map overgeslagen."""
+
+    return park_skipped(input_dir, report_skipped(output_dir))
+
+
 def report_skipped(output_dir: Path) -> list[str]:
     """Namen uit het rapport die geen uitgesneden beeld in de doelmap hebben."""
 
@@ -294,6 +350,7 @@ def _merged_report_frames(
     report_path: Path,
     frames: list[Path],
     results: list[FrameResult],
+    parked_dir: Path | None = None,
 ) -> list[dict]:
     """Houd eerdere frames in het rapport en vervang wat deze run deed."""
 
@@ -309,7 +366,13 @@ def _merged_report_frames(
                     previous[str(item["name"])] = item
     for item in results:
         previous[item.name] = item.to_dict()
-    return [previous[path.name] for path in frames if path.name in previous]
+    merged = [previous[path.name] for path in frames if path.name in previous]
+    if parked_dir is not None and parked_dir.is_dir():
+        present = {str(item.get("name")) for item in merged}
+        for name, item in previous.items():
+            if name not in present and (parked_dir / name).is_file():
+                merged.append(item)
+    return merged
 
 
 def scan_folder(

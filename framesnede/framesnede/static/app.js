@@ -386,7 +386,10 @@ function applyOpened(opened) {
   closeModal();
   setStatus("");
   const start = state.skippedOnly ? (skippedIndices()[0] ?? 0) : 0;
-  loadFrame(start);
+  const shown = loadFrame(start);
+  if (restore && el("outputPath").value.trim()) {
+    Promise.resolve(shown).then(() => refreshParkedFrames());
+  }
 }
 
 async function loadFrame(index) {
@@ -811,6 +814,23 @@ async function makeTween() {
     setStatus(error.message, true);
     setTransportHint(error.message, true);
     paintChrome();
+  }
+}
+
+async function refreshParkedFrames() {
+  const outputDir = el("outputPath").value.trim();
+  if (!state.inputDir || !outputDir || state.jobRunning) return;
+  try {
+    const collected = await post("/api/collect-skipped", { output_dir: outputDir });
+    const current = state.frames[state.index];
+    state.frames = collected.frames || [];
+    const kept = state.frames.indexOf(current);
+    state.index = kept >= 0 ? kept : Math.max(0, Math.min(state.index, Math.max(0, state.frames.length - 1)));
+    paintCounts();
+    paintChrome();
+    if (state.frames.length) await loadFrame(state.index);
+  } catch (error) {
+    setStatus(error.message, true);
   }
 }
 
@@ -3238,7 +3258,10 @@ async function pollJob() {
       }
       endJob();
       if (job.project_name) refreshProjectList(job.project_name);
-      if (job.kind === "process") refreshOutputCount();
+      if (job.kind === "process") {
+        refreshOutputCount();
+        if (!job.paused && !job.cancelled && !job.error) refreshParkedFrames();
+      }
       if (job.kind === "scan") {
         finishScan(job);
         return;
@@ -3583,6 +3606,7 @@ function useDirectory() {
   el("outputPath").value = path;
   closeModal();
   refreshOutputCount();
+  refreshParkedFrames();
 }
 
 const confirmTimers = new WeakMap();

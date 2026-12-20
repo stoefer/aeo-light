@@ -730,5 +730,7 @@ static const Phrase kPhrases[] = {
 	{ "MP4 is klaar: %1", "MP4 is ready: %1", "" },
 	{ "MP4 maken is mislukt.", "MP4 export failed.", "" },
 	{ "MP4 maken is gestopt.", "MP4 export stopped.", "" },
+	{ " De overgeslagen frames staan in de map overgeslagen in de bronmap.", " The skipped frames are in the overgeslagen folder inside the source folder.", "" },
+	{ "%1 overgeslagen frames staan in de map overgeslagen.", "%1 skipped frames are in the overgeslagen folder.", "" },
 };
-static const int kPhraseCount = 731;
+static const int kPhraseCount = 733;

@@ -4970,9 +4970,13 @@ void FrameSnedeWindow::finishProcess(const QJsonObject &job)
 	const QString report = job.value("report_path").toString();
 	if(!report.isEmpty())
 		summary += tr(" Rapport: %1").arg(report);
+	if(!paused && !job.value("cancelled").toBool() && job.value("failed").toInt() > 0)
+		summary += tr(" De overgeslagen frames staan in de map overgeslagen in de bronmap.");
 	processSummary->setText(summary);
 	setStatus(summary, false);
 	refreshOutputCount();
+	if(!paused && !job.value("cancelled").toBool())
+		collectSkipped();
 }
 
 QString FrameSnedeWindow::remainingTime(int current, int total) const
@@ -5023,6 +5027,35 @@ void FrameSnedeWindow::paintCounts()
 			: tr("Dubbele frames: %1").arg(duplicateNames.size()));
 	faultCountDisplay->updateGeometry();
 	dupCountDisplay->updateGeometry();
+}
+
+void FrameSnedeWindow::collectSkipped()
+{
+	if(!engineReady || inputDir.trimmed().isEmpty() || outputDir.trimmed().isEmpty() || jobActive)
+		return;
+	QJsonObject body;
+	body.insert("output_dir", outputDir);
+	send("POST", "/api/collect-skipped", QJsonDocument(body).toJson(QJsonDocument::Compact),
+			[this](const QJsonObject &result) {
+		const QString current = frames.value(index);
+		frames.clear();
+		const QJsonArray arr = result.value("frames").toArray();
+		for(int i = 0; i < arr.size(); ++i)
+			frames.append(arr.at(i).toString());
+		const int kept = frames.indexOf(current);
+		index = kept >= 0 ? kept : qBound(0, index, qMax(0, frames.size() - 1));
+		countLabel->setText(frames.size() == 1
+				? tr("1 beeld")
+				: tr("%1 beelden").arg(frames.size()));
+		const int moved = result.value("moved").toArray().size();
+		if(moved > 0)
+			setStatus(tr("%1 overgeslagen frames staan in de map overgeslagen.").arg(moved), false);
+		paintButtons();
+		updateTransport();
+		if(!frames.isEmpty())
+			loadFrame(index);
+	},
+			[this](const QString &) {});
 }
 
 void FrameSnedeWindow::refreshOutputCount()
@@ -6514,6 +6547,7 @@ void FrameSnedeWindow::chooseOutput()
 	outputEdit->setText(outputDir);
 	paintButtons();
 	refreshOutputCount();
+	collectSkipped();
 }
 
 void FrameSnedeWindow::openSource(const QString &path)
@@ -6932,6 +6966,8 @@ void FrameSnedeWindow::applyRestore(const QJsonObject &project)
 	refreshImprintList();
 	if(!imprints.isEmpty())
 		loadImprintRow(0);
+	if(!outputDir.trimmed().isEmpty())
+		collectSkipped();
 }
 
 void FrameSnedeWindow::refreshProjects()

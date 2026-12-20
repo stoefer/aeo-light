@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import __version__
 from . import project as project_store
-from .batch import process_folder, report_skipped, scan_folder
+from .batch import collect_skipped, process_folder, report_skipped, restore_skipped, scan_folder
 from .crop import (
     ANCHOR_TEXT,
     SIDE_NL,
@@ -188,6 +188,8 @@ class Handler(BaseHTTPRequestHandler):
                 folder = Path.home() / ".cache" / "framesnede" / "voorbeeld"
                 write_demo(folder)
                 self._send_json(200, _open_folder(str(folder)))
+            elif parsed.path == "/api/collect-skipped":
+                self._send_json(200, _collect_skipped(payload))
             elif parsed.path == "/api/process":
                 self._send_json(200, _start_job(payload))
             elif parsed.path == "/api/scan":
@@ -1084,6 +1086,7 @@ def _start_job(payload: dict) -> dict:
                     names = []
         if not names:
             raise ValueError("Er zijn geen overgeslagen frames om toe te voegen.")
+        restore_skipped(input_dir, names)
         only_names = set(names)
     elif payload.get("resume"):
         project_name = str(payload.get("project") or "").strip()
@@ -1203,6 +1206,9 @@ def _start_job(payload: dict) -> dict:
             if output_dir.is_dir():
                 present = set(project_store.image_names(output_dir))
                 skipped = [name for name in skipped if name not in present]
+            if input_dir is not None and not outcome.cancelled:
+                collect_skipped(input_dir, output_dir)
+                _replace_open_frames(input_dir)
             saved = None
             save_error = None
             settings_name = str((pause_payload or resume_settings).get("name") or "").strip()
@@ -1513,6 +1519,22 @@ def _replace_open_frames(folder: Path) -> list[Path]:
             STATE.frames = frames
             STATE.cache.clear()
     return frames
+
+
+def _collect_skipped(payload: dict) -> dict:
+    with STATE.lock:
+        if STATE.job["running"]:
+            raise ValueError("Wacht tot het uitsnijden klaar is.")
+        input_dir = STATE.input_dir
+    if input_dir is None:
+        raise ValueError("Open eerst een bronmap.")
+    output_raw = str(payload.get("output_dir") or "").strip()
+    if not output_raw:
+        raise ValueError("Kies een doelmap.")
+    output_dir = Path(output_raw).expanduser()
+    moved = collect_skipped(input_dir, output_dir) if output_dir.is_dir() else []
+    frames = _replace_open_frames(input_dir)
+    return {"moved": moved, "frames": [path.name for path in frames], "folder": "overgeslagen"}
 
 
 def _remove_frame(payload: dict) -> dict:

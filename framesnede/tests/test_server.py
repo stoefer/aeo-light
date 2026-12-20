@@ -389,6 +389,8 @@ def test_retry_skipped_uses_the_new_sensitivity(tmp_path: Path, monkeypatch):
         assert job["skipped"] == ["b.png"]
         assert (output / "a.png").is_file()
         assert not (output / "b.png").exists()
+        assert not (source / "b.png").exists()
+        assert (source / "overgeslagen" / "b.png").is_file()
         kept = (output / "a.png").read_bytes()
         _request(
             base,
@@ -402,9 +404,45 @@ def test_retry_skipped_uses_the_new_sensitivity(tmp_path: Path, monkeypatch):
         assert job["skipped"] == []
         assert (output / "a.png").read_bytes() == kept
         assert (output / "b.png").is_file()
+        assert (source / "b.png").is_file()
+        assert not (source / "overgeslagen" / "b.png").exists()
         stored = _request(base, "/api/project?name=scans")
         assert stored["skipped"] == []
         assert stored["sensitivity"] == 100
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()
+
+
+def test_collect_skipped_moves_an_earlier_report(tmp_path: Path):
+    source = tmp_path / "scans"
+    source.mkdir()
+    (source / "a.png").write_bytes(b"a")
+    (source / "b.png").write_bytes(b"b")
+    output = tmp_path / "uit"
+    output.mkdir()
+    (output / "a.png").write_bytes(b"crop")
+    (output / "framesnede-rapport.json").write_text(
+        json.dumps({"skipped": ["b.png"], "frames": [{"name": "a.png", "ok": True}, {"name": "b.png", "ok": False}]}),
+        encoding="utf-8",
+    )
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        opened = _request(base, "/api/open", {"path": str(source)})
+        assert opened["frames"] == ["a.png", "b.png"]
+        collected = _request(base, "/api/collect-skipped", {"output_dir": str(output)})
+        assert collected["moved"] == ["b.png"]
+        assert collected["frames"] == ["a.png"]
+        assert collected["folder"] == "overgeslagen"
+        assert not (source / "b.png").exists()
+        assert (source / "overgeslagen" / "b.png").is_file()
+        again = _request(base, "/api/open", {"path": str(source)})
+        assert again["frames"] == ["a.png"]
     finally:
         server.shutdown()
         server.server_close()
