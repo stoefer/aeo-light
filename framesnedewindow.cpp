@@ -59,6 +59,8 @@
 #include <QPaintEvent>
 #include <QPen>
 #include <QProcess>
+#include <QTextStream>
+#include <algorithm>
 #include <QProcessEnvironment>
 #include <QPushButton>
 #include <QScrollArea>
@@ -2066,6 +2068,17 @@ void FrameSnedeWindow::buildUi()
 	sourceLayout->addLayout(processHold);
 	sourceLayout->addWidget(processEta);
 	sourceLayout->addWidget(processSummary);
+	QHBoxLayout *mp4Row = new QHBoxLayout();
+	mp4Row->addWidget(i18n(new QLabel(this), "Framesnelheid"));
+	mp4FpsSpin = new QSpinBox(this);
+	mp4FpsSpin->setRange(1, 60);
+	mp4FpsSpin->setValue(24);
+	mp4FpsSpin->setSuffix(tr(" fps"));
+	mp4Row->addWidget(mp4FpsSpin);
+	mp4Button = i18n(new QPushButton(this), "Maak MP4");
+	paintGold(mp4Button);
+	mp4Row->addWidget(mp4Button, 1);
+	sourceLayout->addLayout(mp4Row);
 	QLabel *faultSearchTitle = i18n(new QLabel(this), "Zoek foute frames");
 	faultSearchTitle->setStyleSheet("QLabel { color: #f2d48a; font-size: 15px; font-weight: 600; }");
 	sourceLayout->addWidget(faultSearchTitle);
@@ -2422,6 +2435,7 @@ void FrameSnedeWindow::buildUi()
 	connect(chooseSourceButton, &QPushButton::clicked, this, [this]() { chooseSource(); });
 	connect(chooseOutputButton, &QPushButton::clicked, this, [this]() { chooseOutput(); });
 	connect(processButton, &QPushButton::clicked, this, [this]() { startProcess(); });
+	connect(mp4Button, &QPushButton::clicked, this, [this]() { exportMp4(); });
 	connect(processPauseButton, &QPushButton::clicked, this, [this]() { pauseRunningJob(); });
 	connect(processResumeButton, &QPushButton::clicked, this, [this]() { continuePaused(QString("process")); });
 	connect(sourceScanButton, &QPushButton::clicked, this, [this]() { arm(ConfirmScan); });
@@ -3239,9 +3253,13 @@ void FrameSnedeWindow::paintButtons()
 	restoreButton->setVisible(previous);
 	restoreButton->setEnabled(!jobActive && previous);
 	processButton->setEnabled(canRun && !outputDir.trimmed().isEmpty());
-	stopButton->setEnabled(jobActive);
+	if(mp4Button)
+		mp4Button->setEnabled(!jobActive && !mp4Process && !outputDir.trimmed().isEmpty());
+	if(mp4FpsSpin)
+		mp4FpsSpin->setEnabled(!mp4Process);
+	stopButton->setEnabled(jobActive || mp4Process);
 	if(sectionStopButton)
-		sectionStopButton->setEnabled(jobActive);
+		sectionStopButton->setEnabled(jobActive || mp4Process);
 	if(resetInputsButton)
 		resetInputsButton->setEnabled(!jobActive);
 	if(referenceBox)
@@ -4252,8 +4270,146 @@ void FrameSnedeWindow::continuePaused(const QString &task)
 	});
 }
 
+void FrameSnedeWindow::exportMp4()
+{
+	if(mp4Process || jobActive)
+		return;
+	if(outputDir.trimmed().isEmpty() || !QDir(outputDir).exists())
+	{
+		setStatus(tr("Kies een doelmap."), true);
+		return;
+	}
+	QDir folder(outputDir);
+	QStringList names = folder.entryList(
+			QStringList() << "*.jpg" << "*.jpeg" << "*.png" << "*.tif" << "*.tiff" << "*.bmp" << "*.webp"
+			<< "*.JPG" << "*.JPEG" << "*.PNG" << "*.TIF" << "*.TIFF" << "*.BMP" << "*.WEBP",
+			QDir::Files, QDir::Name);
+	if(names.isEmpty())
+	{
+		setStatus(tr("Er staan geen uitgesneden frames in de doelmap."), true);
+		return;
+	}
+	std::sort(names.begin(), names.end(), [](const QString &left, const QString &right) {
+		int i = 0;
+		int j = 0;
+		while(i < left.size() && j < right.size())
+		{
+			if(left.at(i).isDigit() && right.at(j).isDigit())
+			{
+				int a = i;
+				int b = j;
+				while(a < left.size() && left.at(a).isDigit())
+					++a;
+				while(b < right.size() && right.at(b).isDigit())
+					++b;
+				const qulonglong leftNumber = left.mid(i, a - i).toULongLong();
+				const qulonglong rightNumber = right.mid(j, b - j).toULongLong();
+				if(leftNumber != rightNumber)
+					return leftNumber < rightNumber;
+				i = a;
+				j = b;
+				continue;
+			}
+			const QChar leftChar = left.at(i).toLower();
+			const QChar rightChar = right.at(j).toLower();
+			if(leftChar != rightChar)
+				return leftChar < rightChar;
+			++i;
+			++j;
+		}
+		return left.size() < right.size();
+	});
+	const QImage first(folder.filePath(names.first()));
+	if(first.isNull())
+	{
+		setStatus(tr("Er staan geen uitgesneden frames in de doelmap."), true);
+		return;
+	}
+	const int width = qMax(2, first.width() & ~1);
+	const int height = qMax(2, first.height() & ~1);
+	QString ffmpeg = QDir(QCoreApplication::applicationDirPath()).filePath(QString("ffmpeg.exe"));
+	if(!QFileInfo(ffmpeg).isFile())
+		ffmpeg = QDir(QCoreApplication::applicationDirPath()).filePath(QString("ffmpeg"));
+	if(!QFileInfo(ffmpeg).isFile())
+		ffmpeg = QStandardPaths::findExecutable(QString("ffmpeg"));
+	if(ffmpeg.isEmpty())
+	{
+		setStatus(tr("FFmpeg is niet gevonden."), true);
+		return;
+	}
+	const QString suggested = QDir(outputDir).filePath(QDir(outputDir).dirName() + QString(".mp4"));
+	const QString chosen = QFileDialog::getSaveFileName(this, tr("Kies waar het MP4-bestand komt"),
+			suggested, tr("MP4-bestand (*.mp4)"));
+	if(chosen.isEmpty())
+		return;
+	mp4OutputPath = chosen;
+	if(!mp4OutputPath.endsWith(QLatin1String(".mp4"), Qt::CaseInsensitive))
+		mp4OutputPath += QString(".mp4");
+	mp4ListPath = QDir(QDir::tempPath()).filePath(QString("frame-crop-mp4-%1.txt").arg(QCoreApplication::applicationPid()));
+	QFile list(mp4ListPath);
+	if(!list.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text))
+	{
+		setStatus(tr("MP4 maken is mislukt."), true);
+		return;
+	}
+	QTextStream out(&list);
+	out.setCodec("UTF-8");
+	for(int i = 0; i < names.size(); ++i)
+	{
+		QString path = QDir::fromNativeSeparators(folder.filePath(names.at(i)));
+		path.replace(QLatin1Char('\''), QLatin1String("'\\''"));
+		out << "file '" << path << "'\n";
+	}
+	list.close();
+	mp4Process = new QProcess(this);
+	hideConsole(mp4Process);
+	connect(mp4Process, static_cast<void (QProcess::*)(int, QProcess::ExitStatus)>(&QProcess::finished),
+			this, [this](int code, QProcess::ExitStatus) {
+		const QString detail = lastLine(mp4Process->readAllStandardError());
+		mp4Process->deleteLater();
+		mp4Process = 0;
+		QFile::remove(mp4ListPath);
+		paintButtons();
+		if(mp4Canceled)
+		{
+			mp4Canceled = false;
+			setStatus(tr("MP4 maken is gestopt."), false);
+		}
+		else if(code == 0 && QFileInfo(mp4OutputPath).isFile())
+			setStatus(tr("MP4 is klaar: %1").arg(QDir::toNativeSeparators(mp4OutputPath)), false);
+		else
+			setStatus(detail.isEmpty() ? tr("MP4 maken is mislukt.") : detail, true);
+	});
+	connect(mp4Process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+		if(error != QProcess::FailedToStart || !mp4Process)
+			return;
+		mp4Process->deleteLater();
+		mp4Process = 0;
+		QFile::remove(mp4ListPath);
+		paintButtons();
+		setStatus(tr("FFmpeg is niet gevonden."), true);
+	});
+	const int fps = mp4FpsSpin ? mp4FpsSpin->value() : 24;
+	QStringList args;
+	args << "-y" << "-r" << QString::number(fps)
+			<< "-f" << "concat" << "-safe" << "0" << "-i" << mp4ListPath
+			<< "-vf" << QString("scale=%1:%2").arg(width).arg(height)
+			<< "-c:v" << "libx264" << "-pix_fmt" << "yuv420p" << "-movflags" << "+faststart"
+			<< mp4OutputPath;
+	setStatus(tr("MP4 maken..."), false);
+	paintButtons();
+	mp4Process->start(ffmpeg, args);
+}
+
 void FrameSnedeWindow::cancelJob()
 {
+	if(mp4Process)
+	{
+		mp4Canceled = true;
+		mp4Process->kill();
+		setStatus(tr("MP4 maken is gestopt."), false);
+		return;
+	}
 	if(!jobActive)
 		return;
 	setStatus(tr("Stoppen..."), false);

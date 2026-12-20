@@ -409,6 +409,7 @@ private:
 	Ui::MainWindow *ui;
 	QPointer<Frame_Window> frame_window;
 	QPointer<QDockWidget> previewDockWidget;
+	bool previewHiddenForCrop = false;
 	QPointer<QWidget> previewContainerWidget;
 	QPointer<QLabel> previewBetaBadgeLabel;
 	QPointer<QLabel> layoutProfileStatusLabel;

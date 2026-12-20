@@ -12120,8 +12120,30 @@ void MainWindow::InstallAppTabs()
 	setCentralWidget(appTabs);
 	installLanguageChoice();
 	connect(appTabs, &QTabWidget::currentChanged, this, [this](int index) {
-		if(appTabs && appTabs->widget(index) == framesnedePage)
+		const bool crop = appTabs && appTabs->widget(index) == framesnedePage;
+		if(crop)
 			EnsureFrameSnede();
+		if(crop)
+		{
+			if(previewDockWidget && previewDockWidget->isVisible())
+			{
+				previewHiddenForCrop = true;
+				previewDockWidget->hide();
+			}
+			else if(!previewDockWidget && frame_window && frame_window->isVisible())
+			{
+				previewHiddenForCrop = true;
+				frame_window->hide();
+			}
+		}
+		else if(previewHiddenForCrop)
+		{
+			previewHiddenForCrop = false;
+			if(previewDockWidget)
+				previewDockWidget->show();
+			else if(frame_window)
+				frame_window->show();
+		}
 	});
 }
 

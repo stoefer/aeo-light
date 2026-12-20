@@ -93,6 +93,7 @@ private:
 	void showEvent(QShowEvent *event) override;
 	void fitSidePanel();
 	void setHintsOpen(bool open);
+	void exportMp4();
 	void startEngine();
 	void checkPython();
 	void checkLibraries();
@@ -399,6 +400,12 @@ private:
 	QLabel *repairHint = 0;
 	QLabel *spotHint = 0;
 	QPushButton *hintToggle = 0;
+	QSpinBox *mp4FpsSpin = 0;
+	QPushButton *mp4Button = 0;
+	QProcess *mp4Process = 0;
+	QString mp4ListPath;
+	QString mp4OutputPath;
+	bool mp4Canceled = false;
 
 	double band = 0.36;
 	int sensitivity = 50;

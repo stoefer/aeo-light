@@ -719,5 +719,16 @@ static const Phrase kPhrases[] = {
 	{ "Laad dit geluidsvoorbeeld.", "Load this sound sample.", "" },
 	{ "Speel dit geluidsvoorbeeld.", "Play this sound sample.", "" },
 	{ "Zet deze waarde terug.", "Reset this value.", "" },
+	{ "Framesnelheid", "Frame rate", "" },
+	{ "Maak MP4", "Make MP4", "" },
+	{ "Maak een MP4 van de uitgesneden frames in de doelmap.", "Make an MP4 from the cropped frames in the output folder.", "" },
+	{ "Kies waar het MP4-bestand komt", "Choose where the MP4 file goes", "" },
+	{ "MP4-bestand (*.mp4)", "MP4 file (*.mp4)", "" },
+	{ "Er staan geen uitgesneden frames in de doelmap.", "There are no cropped frames in the output folder.", "" },
+	{ "FFmpeg is niet gevonden.", "FFmpeg was not found.", "" },
+	{ "MP4 maken...", "Making MP4...", "" },
+	{ "MP4 is klaar: %1", "MP4 is ready: %1", "" },
+	{ "MP4 maken is mislukt.", "MP4 export failed.", "" },
+	{ "MP4 maken is gestopt.", "MP4 export stopped.", "" },
 };
-static const int kPhraseCount = 720;
+static const int kPhraseCount = 731;
