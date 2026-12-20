@@ -32,6 +32,7 @@
 #include <QColorDialog>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QFileInfo>
 #include <QDoubleSpinBox>
 #include <QtMath>
 #include <QDateTime>
@@ -2939,23 +2940,65 @@ void FrameSnedeWindow::hideConsole(QProcess *process) const
 #endif
 }
 
+void FrameSnedeWindow::collectPythonChoices()
+{
+	pythonPrograms.clear();
+	pythonPrefixes.clear();
+	pythonChoice = 0;
+	auto addChoice = [this](const QString &program, const QStringList &prefix) {
+		if(program.isEmpty())
+			return;
+		for(int i = 0; i < pythonPrograms.size(); ++i)
+		{
+			if(pythonPrograms.at(i) == program && pythonPrefixes.at(i) == prefix)
+				return;
+		}
+		pythonPrograms << program;
+		pythonPrefixes << prefix;
+	};
+#ifdef Q_OS_WIN
+	const QString bundled = QDir(QCoreApplication::applicationDirPath()).filePath(QString("python/python.exe"));
+	if(QFileInfo(bundled).isFile())
+		addChoice(bundled, QStringList());
+	const QString py = QStandardPaths::findExecutable(QString("py"));
+	addChoice(py, QStringList() << QString("-3.12"));
+	addChoice(py, QStringList() << QString("-3.11"));
+	addChoice(py, QStringList() << QString("-3.10"));
+	addChoice(py, QStringList() << QString("-3"));
+	const QString pathPython = QStandardPaths::findExecutable(QString("python"));
+	if(!pathPython.contains(QString("WindowsApps"), Qt::CaseInsensitive))
+		addChoice(pathPython, QStringList());
+	const QString local = QString::fromLocal8Bit(qgetenv("LOCALAPPDATA"));
+	QDir localRoot(QDir(local).filePath(QString("Programs/Python")));
+	const QStringList localDirs = localRoot.entryList(QStringList() << QString("Python3*"), QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::Reversed);
+	for(int i = 0; i < localDirs.size(); ++i)
+		addChoice(localRoot.filePath(localDirs.at(i) + QString("/python.exe")), QStringList());
+	const QString programFiles = QString::fromLocal8Bit(qgetenv("ProgramFiles"));
+	QDir machineRoot(programFiles);
+	const QStringList machineDirs = machineRoot.entryList(QStringList() << QString("Python3*"), QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::Reversed);
+	for(int i = 0; i < machineDirs.size(); ++i)
+		addChoice(machineRoot.filePath(machineDirs.at(i) + QString("/python.exe")), QStringList());
+#else
+	addChoice(QStandardPaths::findExecutable(QString("python3")), QStringList());
+	addChoice(QStandardPaths::findExecutable(QString("python")), QStringList());
+#endif
+}
+
+bool FrameSnedeWindow::usePythonChoice(int choice)
+{
+	if(choice < 0 || choice >= pythonPrograms.size())
+		return false;
+	pythonChoice = choice;
+	pythonProgram = pythonPrograms.at(choice);
+	pythonPrefix = pythonPrefixes.at(choice);
+	pipTried = false;
+	return true;
+}
+
 void FrameSnedeWindow::startEngine()
 {
-#ifdef Q_OS_WIN
-	const QString py = QStandardPaths::findExecutable("py");
-	if(!py.isEmpty())
-	{
-		pythonProgram = py;
-		pythonPrefix << "-3";
-	}
-	else
-		pythonProgram = QStandardPaths::findExecutable("python");
-#else
-	pythonProgram = QStandardPaths::findExecutable("python3");
-	if(pythonProgram.isEmpty())
-		pythonProgram = QStandardPaths::findExecutable("python");
-#endif
-	if(pythonProgram.isEmpty() || appFolder.isEmpty())
+	collectPythonChoices();
+	if(!usePythonChoice(0) || appFolder.isEmpty())
 	{
 		setStatus(tr("FrameSnede kon niet starten. Python 3.10 of nieuwer is nodig."), true);
 		return;
@@ -2976,12 +3019,48 @@ void FrameSnedeWindow::checkPython()
 		check->deleteLater();
 		if(code == 0)
 		{
-			startServer();
+			checkLibraries();
 			return;
 		}
-		if(code == 3)
+		if(usePythonChoice(pythonChoice + 1))
 		{
-			setStatus(tr("FrameSnede kon niet starten. Python 3.10 of nieuwer is nodig."), true);
+			checkPython();
+			return;
+		}
+		setStatus(detail.isEmpty()
+				? tr("FrameSnede kon niet starten. Python 3.10 of nieuwer is nodig.")
+				: detail, true);
+	});
+	connect(check, &QProcess::errorOccurred, this, [this, check](QProcess::ProcessError error) {
+		if(error != QProcess::FailedToStart)
+			return;
+		check->deleteLater();
+		if(usePythonChoice(pythonChoice + 1))
+		{
+			checkPython();
+			return;
+		}
+		setStatus(tr("FrameSnede kon niet starten. Python 3.10 of nieuwer is nodig."), true);
+	});
+	check->start(pythonProgram, pythonCommand(QStringList()
+			<< "-c"
+			<< "import sys\n"
+			   "raise SystemExit(0 if sys.version_info >= (3, 10) else 3)\n"));
+}
+
+void FrameSnedeWindow::checkLibraries()
+{
+	QProcess *check = new QProcess(this);
+	check->setWorkingDirectory(appFolder);
+	check->setProcessEnvironment(pythonEnvironment());
+	hideConsole(check);
+	connect(check, static_cast<void (QProcess::*)(int, QProcess::ExitStatus)>(&QProcess::finished),
+			this, [this, check](int code, QProcess::ExitStatus) {
+		const QString detail = lastLine(check->readAllStandardError());
+		check->deleteLater();
+		if(code == 0)
+		{
+			startServer();
 			return;
 		}
 		if(!pipTried)
@@ -2998,14 +3077,11 @@ void FrameSnedeWindow::checkPython()
 		if(error != QProcess::FailedToStart)
 			return;
 		check->deleteLater();
-		setStatus(tr("FrameSnede kon niet starten. Python 3.10 of nieuwer is nodig."), true);
+		setStatus(tr("De bibliotheken van FrameSnede ontbreken."), true);
 	});
 	check->start(pythonProgram, pythonCommand(QStringList()
 			<< "-c"
-			<< "import sys\n"
-			   "if sys.version_info < (3, 10):\n"
-			   "    raise SystemExit(3)\n"
-			   "import cv2, PIL, numpy\n"));
+			<< "import cv2, PIL, numpy\n"));
 }
 
 void FrameSnedeWindow::installRequirements()
@@ -3026,7 +3102,7 @@ void FrameSnedeWindow::installRequirements()
 		const QString detail = lastLine(pip->readAllStandardError());
 		pip->deleteLater();
 		if(code == 0)
-			checkPython();
+			checkLibraries();
 		else
 			setStatus(detail.isEmpty()
 					? tr("De bibliotheken konden niet geinstalleerd worden.")

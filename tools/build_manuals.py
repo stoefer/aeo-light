@@ -85,8 +85,8 @@ EN = {
         (
             "Install and start",
             [
-                "Download AEO-Light-Windows-x64.zip from the release, unpack it to a folder such as C:\\AEO-Light\\, and start AEO-Light.exe. Do not start the program from inside the zip file.",
-                "Frame crop needs Python 3.10 or newer. The framesnede folder must stay next to AEO-Light.exe. The two PDF manuals sit in that same folder.",
+                "Download Film-restauratie-Setup.exe from the release and run it. The setup installs the program for this user and adds a Start menu shortcut. AEO-Light-Windows-x64.zip remains available: unpack it to a folder such as C:\\AEO-Light\\ and start AEO-Light.exe. Do not start the program from inside the zip file.",
+                "Frame crop needs Python 3.10 or newer. If that Python is missing, the setup installs Python 3.12 and the required libraries. The framesnede folder must stay next to AEO-Light.exe. The two PDF manuals sit in that same folder.",
             ],
             [],
         ),
@@ -164,8 +164,8 @@ NL = {
         (
             "Installeren en starten",
             [
-                "Download AEO-Light-Windows-x64.zip van de release, pak het uit naar een map zoals C:\\AEO-Light\\, en start AEO-Light.exe. Start het programma niet vanuit het zip-bestand.",
-                "Frame crop heeft Python 3.10 of nieuwer nodig. De map framesnede moet naast AEO-Light.exe blijven staan. De twee PDF-handleidingen staan in diezelfde map.",
+                "Download Film-restauratie-Setup.exe van de release en start het. De installatie zet het programma voor deze gebruiker neer en maakt een snelkoppeling in het startmenu. AEO-Light-Windows-x64.zip blijft beschikbaar: pak het uit naar een map zoals C:\\AEO-Light\\ en start AEO-Light.exe. Start het programma niet vanuit het zip-bestand.",
+                "Frame crop heeft Python 3.10 of nieuwer nodig. Ontbreekt die Python, dan installeert de setup Python 3.12 en de nodige bibliotheken. De map framesnede moet naast AEO-Light.exe blijven staan. De twee PDF-handleidingen staan in diezelfde map.",
             ],
             [],
         ),

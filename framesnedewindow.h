@@ -30,6 +30,7 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QList>
 #include <QRect>
 #include <QString>
 #include <QStringList>
@@ -94,6 +95,7 @@ private:
 	void setHintsOpen(bool open);
 	void startEngine();
 	void checkPython();
+	void checkLibraries();
 	void installRequirements();
 	void startServer();
 	void readEngineOutput();
@@ -202,6 +204,8 @@ private:
 			const std::function<void(const QString &)> &fail);
 	QStringList pythonCommand(const QStringList &tail) const;
 	void hideConsole(QProcess *process) const;
+	void collectPythonChoices();
+	bool usePythonChoice(int choice);
 
 	QString appFolder;
 	QString projectName;
@@ -213,6 +217,9 @@ private:
 	QJsonObject pendingRestore;
 	QString pythonProgram;
 	QStringList pythonPrefix;
+	QStringList pythonPrograms;
+	QList<QStringList> pythonPrefixes;
+	int pythonChoice = 0;
 	QString baseUrl;
 	QString inputDir;
 	QString outputDir;
