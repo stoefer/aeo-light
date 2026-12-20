@@ -48,6 +48,7 @@ class QSlider;
 class QSpinBox;
 class QSplitter;
 class QTabWidget;
+class QScrollArea;
 class QShowEvent;
 class QTimer;
 class FrameSnedeView;
@@ -90,6 +91,7 @@ private:
 	void changeEvent(QEvent *event) override;
 	void showEvent(QShowEvent *event) override;
 	void fitSidePanel();
+	void setHintsOpen(bool open);
 	void startEngine();
 	void checkPython();
 	void installRequirements();
@@ -240,6 +242,7 @@ private:
 	QTabWidget *tabs = 0;
 	QWidget *sidePanel = 0;
 	QSplitter *split = 0;
+	QScrollArea *toolScroll = 0;
 
 	QLineEdit *sourceEdit = 0;
 	QLineEdit *outputEdit = 0;
@@ -388,6 +391,7 @@ private:
 	QFormLayout *filterForm = 0;
 	QLabel *repairHint = 0;
 	QLabel *spotHint = 0;
+	QPushButton *hintToggle = 0;
 
 	double band = 0.36;
 	int sensitivity = 50;

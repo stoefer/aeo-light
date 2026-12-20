@@ -83,6 +83,7 @@ const HelpRow kHelp[] = {
 	{ "Wis herstelvak", "Wis de herstelvakken in de hoeken." },
 	{ "Teken vulvlak", "Sleep een rechthoek op een vrije plaats. Dat vlak wordt gevuld met het beeld ernaast." },
 	{ "Wis vulvlak", "Wis de vrije vulvlakken." },
+	{ "Uitleg", "Toon of verberg de uitleg bij het herstelvak en het vulvlak." },
 	{ "Tekst toevoegen", "Voeg een tekstregel toe op het uitgesneden frame." },
 	{ "Weg", "Haal de gekozen tekstregel weg." },
 	{ "Toevoegen", "Zet het gekozen filter in de keten." },

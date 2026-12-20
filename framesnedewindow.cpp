@@ -1902,6 +1902,12 @@ void FrameSnedeWindow::buildUi()
 	paintRangeDisplay(spotToSpin, tr("Tot: "));
 	repairHint = i18n(new QLabel(this), "Teken herstelvak zet eerst de grootte in een hoek van het kader. Daarna sleep je de uitsnede die die hoek vult. Dat kan in de vier hoeken, tegelijk. Zachte rand vervaagt de overgang. 0 houdt een harde lijn. Neemt het kader een deel van de perforatie mee, dan vult dezelfde zachte rand die strook met het beeld ernaast.");
 	repairHint->setWordWrap(true);
+	repairHint->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+	repairHint->setMargin(0);
+	hintToggle = i18n(new QPushButton(this), "Uitleg");
+	hintToggle->setCheckable(true);
+	hintToggle->setChecked(QSettings().value(QString("ui/frameHints"), true).toBool());
+	connect(hintToggle, &QPushButton::toggled, this, [this](bool open) { setHintsOpen(open); });
 	imprintList = new QListWidget(this);
 	imprintList->setMaximumHeight(88);
 	imprintText = new QLineEdit(this);
@@ -2330,6 +2336,7 @@ void FrameSnedeWindow::buildUi()
 	transport->addWidget(frameLabel, 1);
 	QVBoxLayout *transportCol = new QVBoxLayout();
 	transportCol->setContentsMargins(0, 0, 0, 0);
+	transportCol->setSpacing(3);
 	transportCol->addWidget(skippedBox);
 	QHBoxLayout *tweenRow = new QHBoxLayout();
 	tweenRow->addWidget(i18n(new QLabel(this), "Bereik"));
@@ -2346,6 +2353,7 @@ void FrameSnedeWindow::buildUi()
 	featherRow->addWidget(i18n(new QLabel(this), "Zachte rand"));
 	featherRow->addWidget(repairFeatherSpin);
 	featherRow->addStretch(1);
+	featherRow->addWidget(hintToggle);
 	transportCol->addLayout(featherRow);
 	transportCol->addWidget(repairHint);
 	QHBoxLayout *spotRow = new QHBoxLayout();
@@ -2364,7 +2372,10 @@ void FrameSnedeWindow::buildUi()
 	transportCol->addLayout(spotFeatherRow);
 	spotHint = i18n(new QLabel(this), "Teken vulvlak zet een rechthoek op een vrije plaats in het kader. Dat vlak wordt gevuld met het beeld ernaast, alleen op de frames van het vulbereik. Zachte rand vulvlak vervaagt de overgang. 0 houdt een harde lijn.");
 	spotHint->setWordWrap(true);
+	spotHint->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+	spotHint->setMargin(0);
 	transportCol->addWidget(spotHint);
+	setHintsOpen(hintToggle->isChecked());
 
 	QWidget *left = new QWidget(this);
 	QVBoxLayout *leftLayout = new QVBoxLayout(left);
@@ -2381,19 +2392,20 @@ void FrameSnedeWindow::buildUi()
 
 	QWidget *toolPage = new QWidget(this);
 	toolPage->setLayout(transportCol);
-	QScrollArea *toolScroll = new QScrollArea(this);
+	toolScroll = new QScrollArea(this);
 	toolScroll->setWidget(toolPage);
 	toolScroll->setWidgetResizable(true);
 	toolScroll->setFrameShape(QFrame::NoFrame);
 	toolScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 	toolScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+	toolScroll->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
 
 	sidePanel = new QWidget(this);
 	QVBoxLayout *sideLayout = new QVBoxLayout(sidePanel);
 	sideLayout->setContentsMargins(0, 0, 0, 0);
 	sideLayout->setSpacing(6);
 	sideLayout->addWidget(tabs, 1);
-	sideLayout->addWidget(toolScroll, 1);
+	sideLayout->addWidget(toolScroll, 0);
 
 	split = new QSplitter(Qt::Horizontal, this);
 	split->addWidget(left);
@@ -2878,6 +2890,28 @@ void FrameSnedeWindow::fitSidePanel()
 		panel = qMax(panel, needed + 16);
 	}
 	sidePanel->setFixedWidth(panel);
+	if(repairHint)
+		repairHint->updateGeometry();
+	if(spotHint)
+		spotHint->updateGeometry();
+	if(toolScroll)
+		toolScroll->updateGeometry();
+}
+
+void FrameSnedeWindow::setHintsOpen(bool open)
+{
+	if(repairHint)
+		repairHint->setVisible(open);
+	if(spotHint)
+		spotHint->setVisible(open);
+	if(hintToggle && hintToggle->isChecked() != open)
+		hintToggle->setChecked(open);
+	QSettings settings;
+	settings.setValue(QString("ui/frameHints"), open);
+	if(toolScroll && toolScroll->widget())
+		toolScroll->widget()->updateGeometry();
+	if(toolScroll)
+		toolScroll->updateGeometry();
 }
 
 void FrameSnedeWindow::showEvent(QShowEvent *event)

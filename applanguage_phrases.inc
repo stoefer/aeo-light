@@ -384,6 +384,8 @@ static const Phrase kPhrases[] = {
 	{ "Project", "Project", "" },
 	{ "Bronmap", "Source folder", "" },
 	{ "Exporteren", "Export", "" },
+	{ "Uitleg", "Explanation", "" },
+	{ "Toon of verberg de uitleg bij het herstelvak en het vulvlak.", "Show or hide the explanation for the repair area and the fill area.", "" },
 	{ "Perforatie", "Perforation", "" },
 	{ "Lijnen", "Lines", "" },
 	{ "Tot negen teksten op de uitsnede. Omhoog is een negatieve verschuiving, omlaag een positieve. Van en tot zijn framenummers. Transparantie 0 is dekkend, 100 is onzichtbaar.", "Up to nine texts on the crop. Up is a negative shift, down is a positive one. From and to are frame numbers. Transparency 0 is opaque, 100 is invisible.", "" },
@@ -718,4 +720,4 @@ static const Phrase kPhrases[] = {
 	{ "Speel dit geluidsvoorbeeld.", "Play this sound sample.", "" },
 	{ "Zet deze waarde terug.", "Reset this value.", "" },
 };
-static const int kPhraseCount = 718;
+static const int kPhraseCount = 720;
