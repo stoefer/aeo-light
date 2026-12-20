@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .detect import Perforation
+from .detect import Perforation, band_background, dark_limits, find_perforations
 
 # Benadering van standaard 16mm, alleen om het eerste kader neer te zetten.
 # De gebruiker zet de lijnen daarna zelf; die afstanden worden gezekerd.
@@ -201,6 +201,41 @@ def _fit_interval(start: int, end: int, low: int, high: int) -> tuple[int, int]:
     if end > high:
         end = high
     return start, end
+
+
+def opposite_holes(
+    rgb,
+    perf: Perforation,
+    *,
+    band_fraction: float,
+    sensitivity: float,
+    edge: str = "dark",
+) -> list[Perforation]:
+    """Zoek de perforatie aan de overkant, ook als die rand iets lichter is.
+
+    De gewone gevoeligheid blijft eerst gelden. Levert die geen gat op
+    dezelfde beeldlijn, dan zoekt de overkant verder met een hogere
+    gevoeligheid. Het anker zelf blijft op de gekozen gevoeligheid.
+    """
+
+    side = _OPPOSITE[perf.side]
+    holes = find_perforations(
+        rgb, side=side, band_fraction=band_fraction, sensitivity=sensitivity, edge=edge
+    )
+    if _aligned_opposite(perf, holes) is not None or edge != "dark":
+        return holes
+    band_limit, _border = dark_limits(sensitivity)
+    if band_background(rgb, side, band_fraction) <= band_limit:
+        return holes
+    start = int(round(float(sensitivity)))
+    for raised in range(start + 5, 101, 5):
+        holes = find_perforations(
+            rgb, side=side, band_fraction=band_fraction, sensitivity=raised, edge=edge
+        )
+        other = _aligned_opposite(perf, holes)
+        if other is not None and other.w >= perf.w * 0.45 and other.h >= perf.h * 0.45:
+            return holes
+    return []
 
 
 def side_inners(

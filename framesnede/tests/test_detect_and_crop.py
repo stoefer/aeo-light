@@ -16,8 +16,10 @@ from framesnede.crop import (
     contain_in_perforations,
     nominal_picture_box,
     offsets_from_box,
+    opposite_holes,
     resolve_crop,
     separate_picture_from_soundtrack,
+    side_inners,
     suggest_soundtrack_box,
 )
 from framesnede.detect import (
@@ -92,6 +94,25 @@ def test_perforations_on_both_sides_keep_the_black_edge_out_of_the_frame():
     assert problem is None
     assert resolved.right == overlapping.right
     assert resolved.left == overlapping.left
+
+
+def test_a_lighter_opposite_edge_still_gives_the_left_inner_edge():
+    image = np.full((768, 1024, 3), 12, dtype=np.uint8)
+    image[:, :360] = 62
+    image[170:540, 170:800] = (90, 120, 70)
+    image[70:152, 40:160] = 246
+    image[548:630, 40:160] = 246
+    image[72:154, 830:950] = 246
+    image[550:632, 830:950] = 246
+    assert find_perforations(image, side="left") == []
+    right = find_perforations(image, side="right")
+    assert right
+    found = opposite_holes(image, right[0], band_fraction=0.36, sensitivity=50)
+    assert found
+    left_inner, right_inner = side_inners(right[0], found)
+    assert left_inner is not None
+    assert right_inner == right[0].anchor_x
+    assert left_inner < 200
 
 
 def test_a_hole_joined_to_the_bright_picture_is_still_found():

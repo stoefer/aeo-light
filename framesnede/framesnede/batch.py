@@ -16,11 +16,11 @@ from .crop import (
     CropOffsets,
     resolve_crop,
     resolve_soundtrack,
+    opposite_holes,
     side_inners,
     strip_widths,
 )
 
-_OPPOSITE_SIDE = {"left": "right", "right": "left", "top": "bottom", "bottom": "top"}
 from .detect import (
     DEFAULT_SENSITIVITY,
     _perforation,
@@ -606,13 +606,7 @@ def _process_one(
             )
             if hole.side == side
         ]
-        opposite = find_perforations(
-            rgb,
-            side=_OPPOSITE_SIDE[side],
-            band_fraction=band_fraction,
-            sensitivity=sensitivity,
-            edge=edge,
-        )
+        opposite = []
     except Exception as error:
         return FrameResult(source.name, False, f"Detectie mislukt: {error}")
     pair_role = "off"
@@ -630,11 +624,18 @@ def _process_one(
             )
         holes = [manual_perforation(width, height, side)]
     holes = [adjust_perforation(hole, perf_pad, width, height) for hole in holes]
-    opposite = [adjust_perforation(hole, perf_pad, width, height) for hole in opposite]
 
     # Het best scorende gat staat vooraan. Een afgesneden gat aan de rand
     # mag het kader niet buiten beeld duwen als een volgend gat wel past.
     perforation = holes[0]
+    opposite = opposite_holes(
+        rgb,
+        perforation,
+        band_fraction=band_fraction,
+        sensitivity=sensitivity,
+        edge=edge,
+    )
+    opposite = [adjust_perforation(hole, perf_pad, width, height) for hole in opposite]
     box, problem = resolve_crop(perforation, offsets, width, height, opposite)
     sound_box = None
     for hole in holes:

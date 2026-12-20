@@ -22,6 +22,7 @@ from .crop import (
     _aligned_opposite,
     clamp_box,
     nominal_picture_box,
+    opposite_holes,
     separate_picture_from_soundtrack,
     suggest_soundtrack_box,
 )
@@ -576,11 +577,8 @@ def _inspect(
         manual = manual_hole.to_dict()
         manual_suggestion = clamp_box(nominal_picture_box(manual_hole), width, height).to_dict()
     else:
-        opposite_side = {"left": "right", "right": "left", "top": "bottom", "bottom": "top"}[
-            perforation.side
-        ]
-        opposite = find_perforations(
-            rgb, side=opposite_side, band_fraction=band, sensitivity=sensitivity, edge=edge
+        opposite = opposite_holes(
+            rgb, perforation, band_fraction=band, sensitivity=sensitivity, edge=edge
         )
         other = _aligned_opposite(perforation, opposite)
         picture = nominal_picture_box(perforation, holes, opposite)

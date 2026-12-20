@@ -68,6 +68,20 @@ def dark_limits(sensitivity: float) -> tuple[float, float]:
     return 58.0 + shift * 0.8, 78.0 + shift * 0.8
 
 
+def band_background(rgb: np.ndarray, side: str, band_fraction: float = DEFAULT_BAND) -> float:
+    """Helderheid van de zoekstrook, dezelfde maat als de donkere-randgrens."""
+
+    image = _as_rgb8(rgb)
+    gray = _luminance(image)
+    height, width = gray.shape[:2]
+    fraction = float(np.clip(band_fraction, 0.08, 0.5))
+    bx, by, bw, bh = _band_rect(width, height, side, fraction)
+    band = gray[by : by + bh, bx : bx + bw]
+    if band.size == 0:
+        return 255.0
+    return float(np.percentile(band, 20))
+
+
 def find_perforation(
     rgb: np.ndarray,
     side: str = "auto",
