@@ -60,6 +60,8 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QShowEvent>
 #include <QSettings>
 #include <QSet>
 #include <QSignalBlocker>
@@ -185,6 +187,17 @@ public:
 		setTabBar(new WholeTabBar(this));
 	}
 };
+
+QScrollArea *scrollPage(QWidget *page)
+{
+	QScrollArea *scroll = new QScrollArea;
+	scroll->setWidget(page);
+	scroll->setWidgetResizable(true);
+	scroll->setFrameShape(QFrame::NoFrame);
+	scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+	return scroll;
+}
 
 void keepTabTextWhole(QTabWidget *tabs)
 {
@@ -1988,6 +2001,7 @@ void FrameSnedeWindow::buildUi()
 	scanSummary = new QLabel(this);
 	scanSummary->setWordWrap(true);
 	faultList = new QListWidget(this);
+	faultList->setMinimumHeight(120);
 	faultList->setSelectionMode(QAbstractItemView::ExtendedSelection);
 	frameLabel = i18n(new QLabel(this), "Geen frame");
 	frameLabel->setWordWrap(true);
@@ -2192,10 +2206,12 @@ void FrameSnedeWindow::buildUi()
 	QVBoxLayout *filterLeft = new QVBoxLayout();
 	filterLeft->addWidget(i18n(new QLabel(this), "Beschikbaar"));
 	filterAvailable = new QListWidget(this);
+	filterAvailable->setMinimumHeight(140);
 	filterLeft->addWidget(filterAvailable, 1);
 	QVBoxLayout *filterRight = new QVBoxLayout();
 	filterRight->addWidget(i18n(new QLabel(this), "Actief"));
 	filterActive = new QListWidget(this);
+	filterActive->setMinimumHeight(140);
 	filterRight->addWidget(filterActive, 1);
 	filterLists->addLayout(filterLeft, 1);
 	filterLists->addLayout(filterRight, 1);
@@ -2274,11 +2290,11 @@ void FrameSnedeWindow::buildUi()
 	showFilterParams();
 
 	tabs = new WholeTabWidget(this);
-	tabs->setMinimumWidth(420);
-	tabs->addTab(projectTab, tr("Project"));
-	tabs->addTab(sourceTab, tr("Bronmap"));
-	tabs->addTab(perfTab, tr("Perforatie"));
-	tabs->addTab(lineTab, tr("Lijnen"));
+	tabs->setMinimumWidth(0);
+	tabs->addTab(scrollPage(projectTab), tr("Project"));
+	tabs->addTab(scrollPage(sourceTab), tr("Exporteren"));
+	tabs->addTab(scrollPage(perfTab), tr("Perforatie"));
+	tabs->addTab(scrollPage(lineTab), tr("Lijnen"));
 	QWidget *imprintTab = new QWidget(this);
 	QVBoxLayout *imprintLayout = new QVBoxLayout(imprintTab);
 	QLabel *imprintHint = i18n(new QLabel(this), "Tot negen teksten op de uitsnede. Omhoog is een negatieve verschuiving, omlaag een positieve. Van en tot zijn framenummers. Transparantie 0 is dekkend, 100 is onzichtbaar.");
@@ -2300,9 +2316,9 @@ void FrameSnedeWindow::buildUi()
 	addI18nRow(imprintForm, "Tot frame", imprintEnd);
 	imprintLayout->addLayout(imprintForm);
 	imprintLayout->addStretch(1);
-	tabs->addTab(imprintTab, tr("Inprint"));
-	tabs->addTab(faultTab, tr("Foute frames"));
-	tabs->addTab(filterTab, tr("Filters"));
+	tabs->addTab(scrollPage(imprintTab), tr("Inprint"));
+	tabs->addTab(scrollPage(faultTab), tr("Foute frames"));
+	tabs->addTab(scrollPage(filterTab), tr("Filters"));
 	tabs->setCurrentIndex(1);
 	keepTabTextWhole(tabs);
 
@@ -2313,7 +2329,7 @@ void FrameSnedeWindow::buildUi()
 	transport->addWidget(gotoButton);
 	transport->addWidget(frameLabel, 1);
 	QVBoxLayout *transportCol = new QVBoxLayout();
-	transportCol->addLayout(transport);
+	transportCol->setContentsMargins(0, 0, 0, 0);
 	transportCol->addWidget(skippedBox);
 	QHBoxLayout *tweenRow = new QHBoxLayout();
 	tweenRow->addWidget(i18n(new QLabel(this), "Bereik"));
@@ -2355,22 +2371,40 @@ void FrameSnedeWindow::buildUi()
 	leftLayout->setContentsMargins(0, 0, 0, 0);
 	leftLayout->addWidget(view, 1);
 	leftLayout->addWidget(frameSlider);
-	leftLayout->addLayout(transportCol);
-
-	QSplitter *splitter = new QSplitter(Qt::Horizontal, this);
-	splitter->addWidget(left);
-	splitter->addWidget(tabs);
-	splitter->setStretchFactor(0, 3);
-	splitter->setStretchFactor(1, 2);
+	leftLayout->addLayout(transport);
 
 	QHBoxLayout *statusRow = new QHBoxLayout();
 	statusRow->addWidget(statusLabel, 1);
 	statusRow->addWidget(statusEta);
 	statusRow->addWidget(stopButton);
+	transportCol->addLayout(statusRow);
+
+	QWidget *toolPage = new QWidget(this);
+	toolPage->setLayout(transportCol);
+	QScrollArea *toolScroll = new QScrollArea(this);
+	toolScroll->setWidget(toolPage);
+	toolScroll->setWidgetResizable(true);
+	toolScroll->setFrameShape(QFrame::NoFrame);
+	toolScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	toolScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+
+	sidePanel = new QWidget(this);
+	QVBoxLayout *sideLayout = new QVBoxLayout(sidePanel);
+	sideLayout->setContentsMargins(0, 0, 0, 0);
+	sideLayout->setSpacing(6);
+	sideLayout->addWidget(tabs, 1);
+	sideLayout->addWidget(toolScroll, 1);
+
+	split = new QSplitter(Qt::Horizontal, this);
+	split->addWidget(left);
+	split->addWidget(sidePanel);
+	split->setStretchFactor(0, 1);
+	split->setStretchFactor(1, 0);
+	split->setChildrenCollapsible(false);
 
 	QVBoxLayout *root = new QVBoxLayout(this);
-	root->addWidget(splitter, 1);
-	root->addLayout(statusRow);
+	root->addWidget(split, 1);
+	fitSidePanel();
 
 	connect(chooseSourceButton, &QPushButton::clicked, this, [this]() { chooseSource(); });
 	connect(chooseOutputButton, &QPushButton::clicked, this, [this]() { chooseOutput(); });
@@ -2765,7 +2799,7 @@ void FrameSnedeWindow::retranslate()
 	if(tabs)
 	{
 		const char *names[] = {
-			"Project", "Bronmap", "Perforatie", "Lijnen", "Inprint", "Foute frames", "Filters"
+			"Project", "Exporteren", "Perforatie", "Lijnen", "Inprint", "Foute frames", "Filters"
 		};
 		for(int i = 0; i < 7 && i < tabs->count(); ++i)
 			tabs->setTabText(i, tr(names[i]));
@@ -2809,7 +2843,48 @@ void FrameSnedeWindow::retranslate()
 	paintCounts();
 	updateTransport();
 	syncView();
+	fitSidePanel();
 	ButtonHelp::apply(this);
+}
+
+void FrameSnedeWindow::fitSidePanel()
+{
+	if(!tabs || !sidePanel)
+		return;
+	keepTabTextWhole(tabs);
+	int width = 0;
+	for(int i = 0; i < tabs->count(); ++i)
+		width = qMax(width, tabs->tabBar()->tabRect(i).right() + 1);
+	if(width < 2)
+		width = tabs->tabBar()->sizeHint().width();
+	width += 8;
+	int panel = width;
+	const QList<QPushButton *> buttons = sidePanel->findChildren<QPushButton *>();
+	for(int i = 0; i < buttons.size(); ++i)
+	{
+		QPushButton *button = buttons.at(i);
+		const QFontMetrics metrics(button->font());
+		const int needed = metrics.boundingRect(button->text()).width() + 32;
+		button->setMinimumWidth(needed);
+		panel = qMax(panel, needed + 16);
+	}
+	const QList<QCheckBox *> boxes = sidePanel->findChildren<QCheckBox *>();
+	for(int i = 0; i < boxes.size(); ++i)
+	{
+		QCheckBox *box = boxes.at(i);
+		const QFontMetrics metrics(box->font());
+		const int needed = metrics.boundingRect(box->text()).width() + 36;
+		box->setMinimumWidth(needed);
+		panel = qMax(panel, needed + 16);
+	}
+	sidePanel->setFixedWidth(panel);
+}
+
+void FrameSnedeWindow::showEvent(QShowEvent *event)
+{
+	QDialog::showEvent(event);
+	fitSidePanel();
+	QTimer::singleShot(0, this, [this]() { fitSidePanel(); });
 }
 
 QStringList FrameSnedeWindow::pythonCommand(const QStringList &tail) const

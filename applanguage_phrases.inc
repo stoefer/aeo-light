@@ -383,6 +383,7 @@ static const Phrase kPhrases[] = {
 	{ "Wis frame en Verplaats frame zetten het beeld in de map Foute frames in de bronmap. Het bestand blijft daar staan.", "Delete frame and Move frame put the picture in the Faulty frames folder inside the source folder. The file stays there.", "" },
 	{ "Project", "Project", "" },
 	{ "Bronmap", "Source folder", "" },
+	{ "Exporteren", "Export", "" },
 	{ "Perforatie", "Perforation", "" },
 	{ "Lijnen", "Lines", "" },
 	{ "Tot negen teksten op de uitsnede. Omhoog is een negatieve verschuiving, omlaag een positieve. Van en tot zijn framenummers. Transparantie 0 is dekkend, 100 is onzichtbaar.", "Up to nine texts on the crop. Up is a negative shift, down is a positive one. From and to are frame numbers. Transparency 0 is opaque, 100 is invisible.", "" },
@@ -717,4 +718,4 @@ static const Phrase kPhrases[] = {
 	{ "Speel dit geluidsvoorbeeld.", "Play this sound sample.", "" },
 	{ "Zet deze waarde terug.", "Reset this value.", "" },
 };
-static const int kPhraseCount = 717;
+static const int kPhraseCount = 718;

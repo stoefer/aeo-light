@@ -1,8 +1,13 @@
-# AEO-Light 3.1.105 (fork release)
+# AEO-Light 3.1.106 (fork release)
 
 Het venster heet **Film restauratie** (Engels: **Film restoration**). **AEO-Light** en **Frame crop** zijn de tabbladen bovenaan. Het menu **Frame crop** schakelt naar dat tabblad. De map `framesnede` zit in het zip-bestand, naast `AEO-Light.exe`. Python 3.10 of nieuwer blijft nodig. De handleidingen `Film-restauratie-handleiding.pdf` en `Film-restoration-manual.pdf` staan in dezelfde map.
 
-## Nieuw in 3.1.105
+## Nieuw in 3.1.106
+- Het tabblad **Bronmap** heet **Exporteren**.
+- Het rechterpaneel is zo breed als de tabbladen samen. Het voorbeeld neemt de vrijgekomen plaats in.
+- Herstelvak, vulvlak, tussenframes en de bijbehorende tekst staan in het rechterpaneel. Knoppen en velden blijven breed genoeg voor hun tekst.
+
+## Eerder in 3.1.105
 - Elk tabblad van Frame crop is breed genoeg voor de hele titel. **Project**, **Bronmap**, **Foute frames** en de andere titels blijven volledig leesbaar.
 
 ## Eerder in 3.1.104
@@ -578,14 +583,14 @@ Deze 3.1.73 patchrelease bewaart de Image Proc-instellingen in het projectbestan
 4. Als SmartScreen waarschuwt: klik **Meer informatie** → **Toch uitvoeren**.
 
 ## Ultra-korte package checklist (5 punten)
-- [ ] Release-tag = `v3.1.105`.
+- [ ] Release-tag = `v3.1.106`.
 - [ ] Asset `AEO-Light-Windows-x64.zip` staat op de release.
 - [ ] ZIP uitgepakt naar een lokale map.
-- [ ] `AEO-Light.exe` start en toont versie **3.1.105**.
+- [ ] `AEO-Light.exe` start en toont versie **3.1.106**.
 - [ ] Korte **Test Run** slaagt en maakt output aan.
 
-## Package checklist (v3.1.105, Windows x64)
-- [ ] Release-tag is `v3.1.105`.
+## Package checklist (v3.1.106, Windows x64)
+- [ ] Release-tag is `v3.1.106`.
 - [ ] Asset `AEO-Light-Windows-x64.zip` is aanwezig op de releasepagina.
 - [ ] ZIP uitgepakt naar een lokale map (niet rechtstreeks uit de ZIP starten).
 - [ ] In de uitgepakte map staan minimaal:
@@ -595,8 +600,8 @@ Deze 3.1.73 patchrelease bewaart de Image Proc-instellingen in het projectbestan
   - `framesnede\starten.bat`
   - `Film-restauratie-handleiding.pdf`
   - `Film-restoration-manual.pdf`
-- [ ] App start zonder crash en toont in de titel/over dialoog versie **3.1.105**. De venstertitel is **Film restauratie** of **Film restoration**.
-- [ ] Op Frame crop zijn alle tabbladen leesbaar, ook **Foute frames** en **Filters**.
+- [ ] App start zonder crash en toont in de titel/over dialoog versie **3.1.106**. De venstertitel is **Film restauratie** of **Film restoration**.
+- [ ] Op Frame crop zijn alle tabbladen leesbaar, ook **Exporteren**, **Foute frames** en **Filters**.
 - [ ] Menu **Frame crop** opent het tabblad. Een aangeklikte tab blijft volledig leesbaar.
 - [ ] **Alleen door foute frames** laat Vorige en Volgende alleen langs die lijst lopen.
 - [ ] **Save Project** bewaart het FrameSnede-project mee. **Open Project** opent het weer.
@@ -606,7 +611,7 @@ Deze 3.1.73 patchrelease bewaart de Image Proc-instellingen in het projectbestan
   - outputbestand wordt aangemaakt
 - [ ] (Optioneel) checksumcontrole van download:
   - `certutil -hashfile AEO-Light-Windows-x64.zip SHA256`
-  - verwacht: waarde op de `v3.1.105` releasepagina
+  - verwacht: waarde op de `v3.1.106` releasepagina
 
 ## Snelle start (aanbevolen)
 - Container: **MP4**

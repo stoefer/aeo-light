@@ -46,7 +46,9 @@ class QProcess;
 class QPushButton;
 class QSlider;
 class QSpinBox;
+class QSplitter;
 class QTabWidget;
+class QShowEvent;
 class QTimer;
 class FrameSnedeView;
 
@@ -86,6 +88,8 @@ private:
 	void buildUi();
 	void retranslate();
 	void changeEvent(QEvent *event) override;
+	void showEvent(QShowEvent *event) override;
+	void fitSidePanel();
 	void startEngine();
 	void checkPython();
 	void installRequirements();
@@ -234,6 +238,8 @@ private:
 	QTimer *armTimer = 0;
 	FrameSnedeView *view = 0;
 	QTabWidget *tabs = 0;
+	QWidget *sidePanel = 0;
+	QSplitter *split = 0;
 
 	QLineEdit *sourceEdit = 0;
 	QLineEdit *outputEdit = 0;
