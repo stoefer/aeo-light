@@ -22,6 +22,7 @@
 //-----------------------------------------------------------------------------
 
 #include "framesnedewindow.h"
+#include "buttonhelp.h"
 
 #include <QSizePolicy>
 
@@ -2671,6 +2672,7 @@ void FrameSnedeWindow::buildUi()
 	refreshFormats();
 	paintButtons();
 	syncView();
+	ButtonHelp::apply(this);
 }
 
 void FrameSnedeWindow::changeEvent(QEvent *event)
@@ -2769,6 +2771,7 @@ void FrameSnedeWindow::retranslate()
 	paintCounts();
 	updateTransport();
 	syncView();
+	ButtonHelp::apply(this);
 }
 
 QStringList FrameSnedeWindow::pythonCommand(const QStringList &tail) const

@@ -21,6 +21,7 @@
 // National Endowment for the Humanities
 //-----------------------------------------------------------------------------
 #include "applanguage.h"
+#include "buttonhelp.h"
 #include "mainwindow.h"
 
 #include <QApplication>
@@ -35,6 +36,7 @@ int main(int argc, char *argv[])
 	a.setApplicationName("AEO-Light");
 	a.setApplicationVersion(APP_VERSION_STR);
 	AppLanguage::install(&a);
+	ButtonHelp::install(&a);
 
 	MainWindow w;
 

@@ -720,6 +720,7 @@ private:
 	void BindFrameSnedeLink();
 	QTabWidget *appTabs = 0;
 	QComboBox *languageBox = 0;
+	QCheckBox *helpBox = 0;
 	QAction *frameSaveAction = 0;
 	QAction *frameOpenAction = 0;
 	QAction *frameCloseAction = 0;

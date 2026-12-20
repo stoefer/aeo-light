@@ -25,6 +25,8 @@
 #include <array>
 
 #include <QApplication>
+#include <QCoreApplication>
+#include <QUrl>
 #include <QClipboard>
 #include <QByteArray>
 #include <QProcess>
@@ -116,6 +118,7 @@
 #include "preferencesdialog.h"
 #include "extractdialog.h"
 #include "applanguage.h"
+#include "buttonhelp.h"
 #include "framesnedewindow.h"
 
 #include <QPointer>
@@ -1328,7 +1331,7 @@ MainWindow::MainWindow(QWidget *parent) :
 	ui(new Ui::MainWindow)
 {
 	ui->setupUi(this);
-	setWindowTitle(tr("Film Transfer"));
+	setWindowTitle(tr("Film restoration"));
 	InstallFrameSnedeProjectMenu();
 	ApplyThemeFromSettings();
 
@@ -1759,6 +1762,22 @@ MainWindow::MainWindow(QWidget *parent) :
 	}
 	UpdateVideoStabilizationControls();
 	UpdateHorizontalPictureStabilizationControls();
+	if(ui->menuHelp)
+	{
+		QAction *manualAction = new QAction(tr("Handleiding"), this);
+		manualAction->setObjectName("manualAction");
+		connect(manualAction, &QAction::triggered, this, [this]() {
+			const QString name = AppLanguage::isDutch()
+					? QString("Film-restauratie-handleiding.pdf")
+					: QString("Film-restoration-manual.pdf");
+			const QString path = QDir(QCoreApplication::applicationDirPath()).filePath(name);
+			if(!QFileInfo::exists(path) || !QDesktopServices::openUrl(QUrl::fromLocalFile(path)))
+				QMessageBox::information(this, tr("Handleiding"),
+						tr("De handleiding staat niet naast het programma."));
+		});
+		ui->menuHelp->insertAction(ui->actionAcknowledgements, manualAction);
+	}
+	ButtonHelp::apply(this);
 }
 
 MainWindow::~MainWindow()
@@ -1810,8 +1829,8 @@ void MainWindow::closeEvent(QCloseEvent *event)
 
 	int answer = QMessageBox::question(
 			this,
-			tr("AEO-Light afsluiten"),
-			tr("Wil je AEO-Light echt afsluiten?"),
+			tr("Film restauratie afsluiten"),
+			tr("Wil je Film restauratie echt afsluiten?"),
 			QMessageBox::Yes | QMessageBox::No,
 			QMessageBox::No);
 	if(answer == QMessageBox::Yes)
@@ -11847,7 +11866,7 @@ void MainWindow::on_actionAcknowledgements_triggered()
 void MainWindow::on_actionAbout_triggered()
 {
 	QMessageBox::information(NULL,
-			QString("AEO-Light v")+QString(APP_VERSION_STR),
+			AppLanguage::appName() + QString(" v") + QString(APP_VERSION_STR),
 			"AEO-Light is an open-source software that extracts audio "
 			"from optical sound tracks of motion picture film. AEO-Light is "
 			"produced at the University of South Carolina by a team comprised "
@@ -12136,6 +12155,7 @@ FrameSnedeWindow *MainWindow::EnsureFrameSnede()
 		}
 	}
 	framesnedeWindow->show();
+	ButtonHelp::apply(framesnedeWindow);
 	return framesnedeWindow;
 }
 
@@ -12260,14 +12280,27 @@ void MainWindow::installLanguageChoice()
 {
 	if(!appTabs || languageBox)
 		return;
-	languageBox = new QComboBox(appTabs);
+	QWidget *corner = new QWidget(appTabs);
+	QHBoxLayout *cornerLayout = new QHBoxLayout(corner);
+	cornerLayout->setContentsMargins(0, 0, 4, 0);
+	cornerLayout->setSpacing(8);
+	helpBox = new QCheckBox(tr("Help"), corner);
+	helpBox->setObjectName("helpBox");
+	helpBox->setChecked(ButtonHelp::enabled());
+	helpBox->setToolTip(tr("Toon een korte uitleg als je de muis op een knop houdt."));
+	languageBox = new QComboBox(corner);
 	languageBox->setObjectName("languageBox");
 	languageBox->setMinimumWidth(148);
 	languageBox->addItem(QString("English"), QString("en"));
 	languageBox->addItem(QString("Nederlands"), QString("nl"));
 	const int index = languageBox->findData(AppLanguage::code());
 	languageBox->setCurrentIndex(index < 0 ? 0 : index);
-	appTabs->setCornerWidget(languageBox, Qt::TopRightCorner);
+	cornerLayout->addWidget(helpBox);
+	cornerLayout->addWidget(languageBox);
+	appTabs->setCornerWidget(corner, Qt::TopRightCorner);
+	connect(helpBox, &QCheckBox::toggled, this, [](bool on) {
+		ButtonHelp::setEnabled(on);
+	});
 	connect(languageBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
 			this, [this](int row) {
 		if(!languageBox || row < 0)
@@ -12278,7 +12311,7 @@ void MainWindow::installLanguageChoice()
 
 void MainWindow::retranslateChrome()
 {
-	setWindowTitle(tr("Film Transfer"));
+	setWindowTitle(tr("Film restoration"));
 	if(appTabs && framesnedePage)
 	{
 		const int aeo = appTabs->indexOf(appTabs->widget(0));
@@ -12307,6 +12340,16 @@ void MainWindow::retranslateChrome()
 		if(index >= 0)
 			languageBox->setCurrentIndex(index);
 	}
+	if(helpBox)
+	{
+		helpBox->setText(tr("Help"));
+		helpBox->setToolTip(tr("Toon een korte uitleg als je de muis op een knop houdt."));
+	}
+	if(QAction *manual = findChild<QAction *>(QString("manualAction")))
+		manual->setText(tr("Handleiding"));
+	ButtonHelp::apply(this);
+	if(!framesnedeWindow.isNull())
+		ButtonHelp::apply(framesnedeWindow);
 }
 
 void MainWindow::changeEvent(QEvent *event)
@@ -12322,6 +12365,9 @@ void MainWindow::changeEvent(QEvent *event)
 		UpdateVideoExportControls();
 		UpdateAutoOptimizationControls();
 		UpdateQueueWidgets();
+		ButtonHelp::apply(this);
+		if(!framesnedeWindow.isNull())
+			ButtonHelp::apply(framesnedeWindow);
 	}
 	QMainWindow::changeEvent(event);
 }

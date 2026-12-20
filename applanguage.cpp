@@ -100,5 +100,5 @@ void AppLanguage::setCode(const QString &code)
 
 QString AppLanguage::appName()
 {
-	return QCoreApplication::translate("MainWindow", "Film Transfer");
+	return QCoreApplication::translate("MainWindow", "Film restoration");
 }

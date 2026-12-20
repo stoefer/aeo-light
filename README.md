@@ -1,8 +1,13 @@
-# AEO-Light 3.1.102 (fork release)
+# AEO-Light 3.1.103 (fork release)
 
-Het venster heet **Film Transfer** (Nederlands: **Filmoverdracht**). **AEO-Light** en **Frame crop** zijn de tabbladen bovenaan. Het menu **Frame crop** schakelt naar dat tabblad. De map `framesnede` zit in het zip-bestand, naast `AEO-Light.exe`. Python 3.10 of nieuwer blijft nodig.
+Het venster heet **Film restauratie** (Engels: **Film restoration**). **AEO-Light** en **Frame crop** zijn de tabbladen bovenaan. Het menu **Frame crop** schakelt naar dat tabblad. De map `framesnede` zit in het zip-bestand, naast `AEO-Light.exe`. Python 3.10 of nieuwer blijft nodig. De handleidingen `Film-restauratie-handleiding.pdf` en `Film-restoration-manual.pdf` staan in dezelfde map.
 
-## Nieuw in 3.1.102
+## Nieuw in 3.1.103
+- Het venster heet **Film restauratie**, in het Engels **Film restoration**.
+- **Help** rechts bovenaan zet een korte uitleg bij de knoppen aan of uit. Het menu **Help** opent de handleiding.
+- De handleiding staat in het zip-bestand, in het Nederlands en in het Engels.
+
+## Eerder in 3.1.102
 - **Teken vulvlak** zet een rechthoek op een vrije plaats in het kader. Dat vlak wordt gevuld met het beeld ernaast.
 - **Vulbereik** bepaalt van welk frame tot welk frame die vulling geldt. **Zachte rand vulvlak** vervaagt de overgang.
 
@@ -45,7 +50,7 @@ Het venster heet **Film Transfer** (Nederlands: **Filmoverdracht**). **AEO-Light
 - **Her-scan dit bereik** is oranje.
 
 ## Eerder in 3.1.91
-- De app heet **Film Transfer**, in het Nederlands **Filmoverdracht**.
+- De app heette **Film Transfer**, in het Nederlands **Filmoverdracht**.
 - Kies **English** of **Nederlands** rechts bovenaan, naast de tabbladen, of bij Voorkeuren. De keuze blijft bewaard.
 
 ## Eerder in 3.1.90
@@ -566,14 +571,14 @@ Deze 3.1.73 patchrelease bewaart de Image Proc-instellingen in het projectbestan
 4. Als SmartScreen waarschuwt: klik **Meer informatie** → **Toch uitvoeren**.
 
 ## Ultra-korte package checklist (5 punten)
-- [ ] Release-tag = `v3.1.102`.
+- [ ] Release-tag = `v3.1.103`.
 - [ ] Asset `AEO-Light-Windows-x64.zip` staat op de release.
 - [ ] ZIP uitgepakt naar een lokale map.
-- [ ] `AEO-Light.exe` start en toont versie **3.1.102**.
+- [ ] `AEO-Light.exe` start en toont versie **3.1.103**.
 - [ ] Korte **Test Run** slaagt en maakt output aan.
 
-## Package checklist (v3.1.102, Windows x64)
-- [ ] Release-tag is `v3.1.102`.
+## Package checklist (v3.1.103, Windows x64)
+- [ ] Release-tag is `v3.1.103`.
 - [ ] Asset `AEO-Light-Windows-x64.zip` is aanwezig op de releasepagina.
 - [ ] ZIP uitgepakt naar een lokale map (niet rechtstreeks uit de ZIP starten).
 - [ ] In de uitgepakte map staan minimaal:
@@ -581,7 +586,9 @@ Deze 3.1.73 patchrelease bewaart de Image Proc-instellingen in het projectbestan
   - `LICENSE.txt`
   - `ffmpeg.exe`
   - `framesnede\starten.bat`
-- [ ] App start zonder crash en toont in de titel/over dialoog versie **3.1.102**.
+  - `Film-restauratie-handleiding.pdf`
+  - `Film-restoration-manual.pdf`
+- [ ] App start zonder crash en toont in de titel/over dialoog versie **3.1.103**. De venstertitel is **Film restauratie** of **Film restoration**.
 - [ ] Menu **Frame crop** opent het tabblad. Een aangeklikte tab blijft volledig leesbaar.
 - [ ] **Alleen door foute frames** laat Vorige en Volgende alleen langs die lijst lopen.
 - [ ] **Save Project** bewaart het FrameSnede-project mee. **Open Project** opent het weer.
@@ -591,7 +598,7 @@ Deze 3.1.73 patchrelease bewaart de Image Proc-instellingen in het projectbestan
   - outputbestand wordt aangemaakt
 - [ ] (Optioneel) checksumcontrole van download:
   - `certutil -hashfile AEO-Light-Windows-x64.zip SHA256`
-  - verwacht: waarde op de `v3.1.102` releasepagina
+  - verwacht: waarde op de `v3.1.103` releasepagina
 
 ## Snelle start (aanbevolen)
 - Container: **MP4**
