@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
 FILTER_IDS = (
@@ -19,6 +21,7 @@ FILTER_IDS = (
     "blur",
     "denoise",
     "invert",
+    "color_yuv",
 )
 
 
@@ -69,6 +72,17 @@ def clean_filters(raw) -> list[dict]:
         elif kind == "denoise":
             size = _whole(item.get("value"), 3, 3, 7)
             entry["value"] = size if size in (3, 5, 7) else 3
+        elif kind == "color_yuv":
+            entry["y"] = bool(item.get("y", True))
+            entry["u"] = bool(item.get("u", True))
+            entry["v"] = bool(item.get("v", True))
+            entry["autowhite"] = bool(item.get("autowhite", True))
+            entry["autogain"] = bool(item.get("autogain", True))
+            entry["clip_tv"] = bool(item.get("clip_tv"))
+            levels = str(item.get("levels") or "none")
+            entry["levels"] = levels if levels in ("none", "pc_to_tv", "tv_to_pc") else "none"
+        if kind in ("brightness", "contrast", "gamma"):
+            entry["auto"] = bool(item.get("auto"))
         cleaned.append(entry)
         if len(cleaned) >= 16:
             break
@@ -81,6 +95,86 @@ def _enhance(image: Image.Image, factor: float, kind: str) -> Image.Image:
     if kind == "contrast":
         return ImageEnhance.Contrast(image).enhance(factor)
     return ImageEnhance.Color(image).enhance(factor)
+
+
+def _mean_luma(image: Image.Image) -> float:
+    grey = image.convert("L")
+    histogram = grey.histogram()
+    total = sum(histogram) or 1
+    return sum(index * count for index, count in enumerate(histogram)) / total
+
+
+def _auto_brightness(image: Image.Image) -> Image.Image:
+    shift = int(round(128 - _mean_luma(image)))
+    if shift == 0:
+        return image
+    table = [max(0, min(255, index + shift)) for index in range(256)]
+    return image.point(table * 3)
+
+
+def _auto_gamma(image: Image.Image) -> float:
+    mean = _mean_luma(image) / 255.0
+    if mean <= 0.02 or mean >= 0.98:
+        return 1.0
+    gamma = math.log(mean) / math.log(0.5)
+    return max(0.2, min(3.0, gamma))
+
+
+def _scale_plane(plane: Image.Image, low: int, high: int, out_low: int, out_high: int) -> Image.Image:
+    span = max(1, high - low)
+    out_span = out_high - out_low
+    table = []
+    for index in range(256):
+        if index <= low:
+            table.append(out_low)
+        elif index >= high:
+            table.append(out_high)
+        else:
+            table.append(out_low + round((index - low) * out_span / span))
+    return plane.point(table)
+
+
+def _color_yuv(image: Image.Image, item: dict) -> Image.Image:
+    original = image.convert("YCbCr")
+    y, u, v = original.split()
+    levels = str(item.get("levels") or "none")
+    if levels == "pc_to_tv":
+        y = _scale_plane(y, 0, 255, 16, 235)
+        u = _scale_plane(u, 0, 255, 16, 240)
+        v = _scale_plane(v, 0, 255, 16, 240)
+    elif levels == "tv_to_pc":
+        y = _scale_plane(y, 16, 235, 0, 255)
+        u = _scale_plane(u, 16, 240, 0, 255)
+        v = _scale_plane(v, 16, 240, 0, 255)
+    if item.get("autowhite"):
+        u_shift = 128 - int(round(_plane_mean(u)))
+        v_shift = 128 - int(round(_plane_mean(v)))
+        u = u.point([max(0, min(255, index + u_shift)) for index in range(256)])
+        v = v.point([max(0, min(255, index + v_shift)) for index in range(256)])
+    if item.get("autogain"):
+        low, high = y.getextrema()
+        low = max(low, 16)
+        high = min(high, 235)
+        if high > low:
+            y = _scale_plane(y, low, high, 16, 235)
+    if item.get("clip_tv"):
+        y = y.point([min(235, max(16, index)) for index in range(256)])
+        u = u.point([min(240, max(16, index)) for index in range(256)])
+        v = v.point([min(240, max(16, index)) for index in range(256)])
+    base_y, base_u, base_v = original.split()
+    if not item.get("y", True):
+        y = base_y
+    if not item.get("u", True):
+        u = base_u
+    if not item.get("v", True):
+        v = base_v
+    return Image.merge("YCbCr", (y, u, v)).convert("RGB")
+
+
+def _plane_mean(plane: Image.Image) -> float:
+    histogram = plane.histogram()
+    total = sum(histogram) or 1
+    return sum(index * count for index, count in enumerate(histogram)) / total
 
 
 def apply_filters(image: Image.Image, filters: list[dict] | None) -> Image.Image:
@@ -126,16 +220,24 @@ def apply_filters(image: Image.Image, filters: list[dict] | None) -> Image.Image
         elif kind == "greyscale":
             current = ImageOps.grayscale(current).convert("RGB")
         elif kind == "brightness":
-            current = _enhance(current, 1.0 + int(item.get("value") or 0) / 100.0, "brightness")
+            if item.get("auto"):
+                current = _auto_brightness(current)
+            else:
+                current = _enhance(current, 1.0 + int(item.get("value") or 0) / 100.0, "brightness")
         elif kind == "contrast":
-            current = _enhance(current, 1.0 + int(item.get("value") or 0) / 100.0, "contrast")
+            if item.get("auto"):
+                current = ImageOps.autocontrast(current)
+            else:
+                current = _enhance(current, 1.0 + int(item.get("value") or 0) / 100.0, "contrast")
         elif kind == "saturation":
             current = _enhance(current, 1.0 + int(item.get("value") or 0) / 100.0, "saturation")
         elif kind == "gamma":
-            gamma = float(item.get("value") or 1.0)
+            gamma = _auto_gamma(current) if item.get("auto") else float(item.get("value") or 1.0)
             if abs(gamma - 1.0) > 0.001:
                 table = [max(0, min(255, round((index / 255.0) ** (1.0 / gamma) * 255.0))) for index in range(256)]
                 current = current.point(table * 3)
+        elif kind == "color_yuv":
+            current = _color_yuv(current, item)
         elif kind == "sharpen":
             amount = float(item.get("value") or 1.0)
             current = current.filter(ImageFilter.UnsharpMask(radius=2, percent=int(amount * 80), threshold=2))

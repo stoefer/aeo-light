@@ -599,5 +599,14 @@ static const Phrase kPhrases[] = {
 	{ "Vervagen", "Blur", "" },
 	{ "Ruisonderdrukking", "Denoise", "" },
 	{ "Omkeren", "Invert", "" },
+	{ "Automatisch", "Automatic", "" },
+	{ "Color YUV", "Color YUV", "" },
+	{ "AutoWhite", "AutoWhite", "" },
+	{ "AutoGain", "AutoGain", "" },
+	{ "Clip naar TV-bereik", "Clip to TV range", "" },
+	{ "Levels", "Levels", "" },
+	{ "Geen", "None", "" },
+	{ "PC naar TV", "PC to TV", "" },
+	{ "TV naar PC", "TV to PC", "" },
 };
-static const int kPhraseCount = 600;
+static const int kPhraseCount = 609;

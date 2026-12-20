@@ -35,6 +35,39 @@ def test_unknown_filters_are_dropped_and_values_are_clamped():
     assert cleaned[2]["value"] == 3
 
 
+def test_auto_contrast_stretches_a_flat_picture():
+    image = Image.new("RGB", (8, 8), (40, 40, 40))
+    image.putpixel((0, 0), (80, 80, 80))
+    stretched = apply_filters(image, [{"id": "contrast", "auto": True, "value": 0}])
+    assert stretched.getpixel((1, 1))[0] < 10
+    assert stretched.getpixel((0, 0))[0] > 240
+
+
+def test_autogain_opens_a_narrow_luma_range():
+    image = Image.new("RGB", (8, 8), (70, 70, 70))
+    image.putpixel((0, 0), (90, 90, 90))
+    gained = apply_filters(image, [{"id": "color_yuv", "autogain": True, "autowhite": False}])
+    assert gained.getpixel((1, 1))[0] < image.getpixel((1, 1))[0]
+    assert gained.getpixel((0, 0))[0] > image.getpixel((0, 0))[0]
+
+
+def test_color_yuv_keeps_its_flags():
+    cleaned = clean_filters([{"id": "color_yuv", "levels": "pc_to_tv", "clip_tv": True}])
+    assert cleaned == [
+        {
+            "id": "color_yuv",
+            "y": True,
+            "u": True,
+            "v": True,
+            "autowhite": True,
+            "autogain": True,
+            "clip_tv": True,
+            "levels": "pc_to_tv",
+        }
+    ]
+    assert clean_filters([{"id": "brightness", "auto": True}])[0]["auto"] is True
+
+
 def test_the_chain_runs_in_order():
     image = Image.new("RGB", (10, 10), (255, 0, 0))
     result = apply_filters(

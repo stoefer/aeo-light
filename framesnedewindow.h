@@ -356,6 +356,14 @@ private:
 	QSpinBox *filterCropBottom = 0;
 	QSpinBox *filterResizeW = 0;
 	QSpinBox *filterResizeH = 0;
+	QCheckBox *filterAutoBox = 0;
+	QCheckBox *filterYBox = 0;
+	QCheckBox *filterUBox = 0;
+	QCheckBox *filterVBox = 0;
+	QCheckBox *filterWhiteBox = 0;
+	QCheckBox *filterGainBox = 0;
+	QCheckBox *filterClipBox = 0;
+	QComboBox *filterLevelsBox = 0;
 	QFormLayout *filterForm = 0;
 	QLabel *repairHint = 0;
 

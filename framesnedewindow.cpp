@@ -262,6 +262,128 @@ static int clampByte(int value)
 	return qBound(0, value, 255);
 }
 
+static int lumaOf(int red, int green, int blue)
+{
+	return qRound(0.299 * red + 0.587 * green + 0.114 * blue);
+}
+
+static double meanLuma(const QImage &image)
+{
+	double sum = 0.0;
+	const int count = qMax(1, image.width() * image.height());
+	for(int y = 0; y < image.height(); ++y)
+	{
+		const QRgb *line = reinterpret_cast<const QRgb *>(image.constScanLine(y));
+		for(int x = 0; x < image.width(); ++x)
+			sum += lumaOf(qRed(line[x]), qGreen(line[x]), qBlue(line[x]));
+	}
+	return sum / count;
+}
+
+static void rgbToYuv(int red, int green, int blue, int &y, int &u, int &v)
+{
+	y = clampByte(qRound(0.299 * red + 0.587 * green + 0.114 * blue));
+	u = clampByte(qRound(128.0 - 0.168736 * red - 0.331264 * green + 0.5 * blue));
+	v = clampByte(qRound(128.0 + 0.5 * red - 0.418688 * green - 0.081312 * blue));
+}
+
+static QRgb yuvToRgb(int y, int u, int v)
+{
+	const double du = u - 128.0;
+	const double dv = v - 128.0;
+	return qRgb(
+			clampByte(qRound(y + 1.402 * dv)),
+			clampByte(qRound(y - 0.344136 * du - 0.714136 * dv)),
+			clampByte(qRound(y + 1.772 * du)));
+}
+
+static int mapRange(int value, int low, int high, int outLow, int outHigh)
+{
+	if(high <= low)
+		return value;
+	if(value <= low)
+		return outLow;
+	if(value >= high)
+		return outHigh;
+	return outLow + qRound((value - low) * (outHigh - outLow) / double(qMax(1, high - low)));
+}
+
+static QImage applyColorYuv(const QImage &image, const QJsonObject &item)
+{
+	const bool useY = item.value("y").toBool(true);
+	const bool useU = item.value("u").toBool(true);
+	const bool useV = item.value("v").toBool(true);
+	const QString levels = item.value("levels").toString();
+	QImage out = image.convertToFormat(QImage::Format_RGB32);
+	int yMin = 255;
+	int yMax = 0;
+	double uSum = 0.0;
+	double vSum = 0.0;
+	const int count = qMax(1, out.width() * out.height());
+	for(int y = 0; y < out.height(); ++y)
+	{
+		const QRgb *line = reinterpret_cast<const QRgb *>(out.constScanLine(y));
+		for(int x = 0; x < out.width(); ++x)
+		{
+			int yy, uu, vv;
+			rgbToYuv(qRed(line[x]), qGreen(line[x]), qBlue(line[x]), yy, uu, vv);
+			yMin = qMin(yMin, yy);
+			yMax = qMax(yMax, yy);
+			uSum += uu;
+			vSum += vv;
+		}
+	}
+	const int uShift = 128 - qRound(uSum / count);
+	const int vShift = 128 - qRound(vSum / count);
+	const int gainLow = qMax(yMin, 16);
+	const int gainHigh = qMin(yMax, 235);
+	for(int y = 0; y < out.height(); ++y)
+	{
+		QRgb *line = reinterpret_cast<QRgb *>(out.scanLine(y));
+		for(int x = 0; x < out.width(); ++x)
+		{
+			int yy, uu, vv;
+			rgbToYuv(qRed(line[x]), qGreen(line[x]), qBlue(line[x]), yy, uu, vv);
+			const int baseY = yy;
+			const int baseU = uu;
+			const int baseV = vv;
+			if(levels == QLatin1String("pc_to_tv"))
+			{
+				yy = mapRange(yy, 0, 255, 16, 235);
+				uu = mapRange(uu, 0, 255, 16, 240);
+				vv = mapRange(vv, 0, 255, 16, 240);
+			}
+			else if(levels == QLatin1String("tv_to_pc"))
+			{
+				yy = mapRange(yy, 16, 235, 0, 255);
+				uu = mapRange(uu, 16, 240, 0, 255);
+				vv = mapRange(vv, 16, 240, 0, 255);
+			}
+			if(item.value("autowhite").toBool())
+			{
+				uu = clampByte(uu + uShift);
+				vv = clampByte(vv + vShift);
+			}
+			if(item.value("autogain").toBool() && gainHigh > gainLow)
+				yy = mapRange(yy, gainLow, gainHigh, 16, 235);
+			if(item.value("clip_tv").toBool())
+			{
+				yy = qBound(16, yy, 235);
+				uu = qBound(16, uu, 240);
+				vv = qBound(16, vv, 240);
+			}
+			if(!useY)
+				yy = baseY;
+			if(!useU)
+				uu = baseU;
+			if(!useV)
+				vv = baseV;
+			line[x] = yuvToRgb(yy, uu, vv);
+		}
+	}
+	return out;
+}
+
 static QImage applyFrameFilters(QImage image, const QJsonArray &filters)
 {
 	if(image.isNull() || filters.isEmpty())
@@ -320,12 +442,54 @@ static QImage applyFrameFilters(QImage image, const QJsonArray &filters)
 				}
 			}
 		}
+		else if(kind == QLatin1String("color_yuv"))
+			current = applyColorYuv(current, item);
 		else if(kind == QLatin1String("brightness") || kind == QLatin1String("contrast")
 				|| kind == QLatin1String("saturation") || kind == QLatin1String("gamma")
 				|| kind == QLatin1String("invert"))
 		{
-			const double value = item.value("value").toDouble();
-			const double gamma = kind == QLatin1String("gamma") ? qMax(0.2, value) : 1.0;
+			double value = item.value("value").toDouble();
+			double gamma = kind == QLatin1String("gamma") ? qMax(0.2, value) : 1.0;
+			if(item.value("auto").toBool() && kind == QLatin1String("brightness"))
+				value = (128.0 - meanLuma(current)) * 100.0 / 255.0;
+			else if(item.value("auto").toBool() && kind == QLatin1String("contrast"))
+			{
+				int lows[3] = {255, 255, 255};
+				int highs[3] = {0, 0, 0};
+				for(int y = 0; y < current.height(); ++y)
+				{
+					const QRgb *line = reinterpret_cast<const QRgb *>(current.constScanLine(y));
+					for(int x = 0; x < current.width(); ++x)
+					{
+						const int parts[3] = {qRed(line[x]), qGreen(line[x]), qBlue(line[x])};
+						for(int channel = 0; channel < 3; ++channel)
+						{
+							lows[channel] = qMin(lows[channel], parts[channel]);
+							highs[channel] = qMax(highs[channel], parts[channel]);
+						}
+					}
+				}
+				QImage stretched = current;
+				for(int y = 0; y < current.height(); ++y)
+				{
+					const QRgb *src = reinterpret_cast<const QRgb *>(current.constScanLine(y));
+					QRgb *dst = reinterpret_cast<QRgb *>(stretched.scanLine(y));
+					for(int x = 0; x < current.width(); ++x)
+					{
+						dst[x] = qRgb(
+								mapRange(qRed(src[x]), lows[0], highs[0], 0, 255),
+								mapRange(qGreen(src[x]), lows[1], highs[1], 0, 255),
+								mapRange(qBlue(src[x]), lows[2], highs[2], 0, 255));
+					}
+				}
+				current = stretched;
+				continue;
+			}
+			else if(item.value("auto").toBool() && kind == QLatin1String("gamma"))
+			{
+				const double mean = meanLuma(current) / 255.0;
+				gamma = (mean <= 0.02 || mean >= 0.98) ? 1.0 : qBound(0.2, qLn(mean) / qLn(0.5), 3.0);
+			}
 			for(int y = 0; y < current.height(); ++y)
 			{
 				QRgb *line = reinterpret_cast<QRgb *>(current.scanLine(y));
@@ -1829,9 +1993,21 @@ void FrameSnedeWindow::buildUi()
 		spin->setRange(0, 4000);
 	filterResizeW->setRange(0, 8000);
 	filterResizeH->setRange(0, 8000);
+	filterAutoBox = i18n(new QCheckBox(this), "Automatisch");
+	filterYBox = new QCheckBox(QString("Y"), this);
+	filterUBox = new QCheckBox(QString("U"), this);
+	filterVBox = new QCheckBox(QString("V"), this);
+	filterWhiteBox = i18n(new QCheckBox(this), "AutoWhite");
+	filterGainBox = i18n(new QCheckBox(this), "AutoGain");
+	filterClipBox = i18n(new QCheckBox(this), "Clip naar TV-bereik");
+	filterLevelsBox = new QComboBox(this);
+	filterLevelsBox->addItem(tr("Geen"), QString("none"));
+	filterLevelsBox->addItem(tr("PC naar TV"), QString("pc_to_tv"));
+	filterLevelsBox->addItem(tr("TV naar PC"), QString("tv_to_pc"));
 	filterForm = new QFormLayout();
 	filterForm->addRow(filterValueLabel, filterValueSpin);
 	addI18nRow(filterForm, "Gamma", filterGammaSpin);
+	filterForm->addRow(filterAutoBox);
 	addI18nRow(filterForm, "Draaien", filterRotateBox);
 	addI18nRow(filterForm, "Links", filterCropLeft);
 	addI18nRow(filterForm, "Rechts", filterCropRight);
@@ -1839,16 +2015,25 @@ void FrameSnedeWindow::buildUi()
 	addI18nRow(filterForm, "Onder", filterCropBottom);
 	addI18nRow(filterForm, "Breedte", filterResizeW);
 	addI18nRow(filterForm, "Hoogte", filterResizeH);
+	filterForm->addRow(filterYBox);
+	filterForm->addRow(filterUBox);
+	filterForm->addRow(filterVBox);
+	filterForm->addRow(filterWhiteBox);
+	filterForm->addRow(filterGainBox);
+	filterForm->addRow(filterClipBox);
+	addI18nRow(filterForm, "Levels", filterLevelsBox);
 	filterLayout->addLayout(filterForm);
 	const char *filterIds[] = {
 		"crop", "resize", "rotate", "flip_h", "flip_v", "greyscale",
-		"brightness", "contrast", "gamma", "saturation", "sharpen", "blur", "denoise", "invert"
+		"brightness", "contrast", "gamma", "saturation", "sharpen", "blur", "denoise", "invert",
+		"color_yuv"
 	};
-	for(int i = 0; i < 14; ++i)
+	for(int i = 0; i < 15; ++i)
 	{
 		QListWidgetItem *row = new QListWidgetItem(filterLabel(QString::fromLatin1(filterIds[i])), filterAvailable);
 		row->setData(Qt::UserRole, QString::fromLatin1(filterIds[i]));
 	}
+	showFilterParams();
 
 	tabs = new QTabWidget(this);
 	tabs->setMinimumWidth(420);
@@ -2015,6 +2200,12 @@ void FrameSnedeWindow::buildUi()
 		connect(spin, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
 				this, [this](int) { writeFilterParams(); });
 	}
+	for(QCheckBox *box : {filterAutoBox, filterYBox, filterUBox, filterVBox, filterWhiteBox, filterGainBox, filterClipBox})
+	{
+		connect(box, &QCheckBox::toggled, this, [this](bool) { writeFilterParams(); });
+	}
+	connect(filterLevelsBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
+			this, [this](int) { writeFilterParams(); });
 	connect(wipeButton, &QPushButton::clicked, this, [this]() { armMove(ConfirmWipe); });
 	connect(moveButton, &QPushButton::clicked, this, [this]() { armMove(ConfirmMove); });
 	connect(saveProjectButton, &QPushButton::clicked, this, [this]() { saveLinkedProject(); });
@@ -2284,6 +2475,12 @@ void FrameSnedeWindow::retranslate()
 			row->setText(filterLabel(row->data(Qt::UserRole).toString()));
 		}
 		refreshFilterLists();
+	}
+	if(filterLevelsBox)
+	{
+		filterLevelsBox->setItemText(0, tr("Geen"));
+		filterLevelsBox->setItemText(1, tr("PC naar TV"));
+		filterLevelsBox->setItemText(2, tr("TV naar PC"));
 	}
 	paintRangeDisplay(rangeFromSpin, tr("Van: "));
 	paintRangeDisplay(rangeToSpin, tr("Tot: "));
@@ -5112,6 +5309,8 @@ QString FrameSnedeWindow::filterLabel(const QString &id) const
 		return tr("Ruisonderdrukking");
 	if(id == QLatin1String("invert"))
 		return tr("Omkeren");
+	if(id == QLatin1String("color_yuv"))
+		return tr("Color YUV");
 	return id;
 }
 
@@ -5122,13 +5321,30 @@ QJsonObject FrameSnedeWindow::defaultFilter(const QString &id) const
 	if(id == QLatin1String("rotate"))
 		item.insert("value", 90);
 	else if(id == QLatin1String("gamma"))
+	{
 		item.insert("value", 1.0);
+		item.insert("auto", false);
+	}
 	else if(id == QLatin1String("sharpen") || id == QLatin1String("blur"))
 		item.insert("value", 1.0);
 	else if(id == QLatin1String("denoise"))
 		item.insert("value", 3);
 	else if(id == QLatin1String("brightness") || id == QLatin1String("contrast") || id == QLatin1String("saturation"))
+	{
 		item.insert("value", 0);
+		if(id != QLatin1String("saturation"))
+			item.insert("auto", false);
+	}
+	else if(id == QLatin1String("color_yuv"))
+	{
+		item.insert("y", true);
+		item.insert("u", true);
+		item.insert("v", true);
+		item.insert("autowhite", true);
+		item.insert("autogain", true);
+		item.insert("clip_tv", false);
+		item.insert("levels", QString("none"));
+	}
 	else if(id == QLatin1String("crop"))
 	{
 		item.insert("left", 0);
@@ -5172,9 +5388,20 @@ void FrameSnedeWindow::showFilterParams()
 	const bool strength = id == QLatin1String("brightness") || id == QLatin1String("contrast")
 			|| id == QLatin1String("saturation") || id == QLatin1String("sharpen")
 			|| id == QLatin1String("blur") || id == QLatin1String("denoise");
+	const bool leveled = id == QLatin1String("brightness") || id == QLatin1String("contrast")
+			|| id == QLatin1String("gamma");
+	const bool yuv = id == QLatin1String("color_yuv");
 	filterValueLabel->setVisible(strength);
 	filterValueSpin->setVisible(strength);
 	filterGammaSpin->setVisible(id == QLatin1String("gamma"));
+	filterAutoBox->setVisible(leveled);
+	filterYBox->setVisible(yuv);
+	filterUBox->setVisible(yuv);
+	filterVBox->setVisible(yuv);
+	filterWhiteBox->setVisible(yuv);
+	filterGainBox->setVisible(yuv);
+	filterClipBox->setVisible(yuv);
+	filterLevelsBox->setVisible(yuv);
 	filterRotateBox->setVisible(id == QLatin1String("rotate"));
 	filterCropLeft->setVisible(id == QLatin1String("crop"));
 	filterCropRight->setVisible(id == QLatin1String("crop"));
@@ -5214,6 +5441,17 @@ void FrameSnedeWindow::showFilterParams()
 		}
 	}
 	filterGammaSpin->setValue(item.value("value").toDouble(1.0));
+	filterAutoBox->setChecked(item.value("auto").toBool());
+	filterValueSpin->setEnabled(!leveled || !filterAutoBox->isChecked() || id == QLatin1String("saturation"));
+	filterGammaSpin->setEnabled(id != QLatin1String("gamma") || !filterAutoBox->isChecked());
+	filterYBox->setChecked(item.value("y").toBool(true));
+	filterUBox->setChecked(item.value("u").toBool(true));
+	filterVBox->setChecked(item.value("v").toBool(true));
+	filterWhiteBox->setChecked(item.value("autowhite").toBool(true));
+	filterGainBox->setChecked(item.value("autogain").toBool(true));
+	filterClipBox->setChecked(item.value("clip_tv").toBool());
+	const QString levels = item.value("levels").toString(QString("none"));
+	filterLevelsBox->setCurrentIndex(levels == QLatin1String("pc_to_tv") ? 1 : (levels == QLatin1String("tv_to_pc") ? 2 : 0));
 	const int turn = item.value("value").toInt(90);
 	filterRotateBox->setCurrentIndex(turn == 180 ? 1 : (turn == 270 ? 2 : 0));
 	filterCropLeft->setValue(item.value("left").toInt());
@@ -5254,6 +5492,22 @@ void FrameSnedeWindow::writeFilterParams()
 	{
 		item.insert("width", filterResizeW->value());
 		item.insert("height", filterResizeH->value());
+	}
+	if(id == QLatin1String("brightness") || id == QLatin1String("contrast") || id == QLatin1String("gamma"))
+	{
+		item.insert("auto", filterAutoBox->isChecked());
+		filterValueSpin->setEnabled(id == QLatin1String("gamma") || !filterAutoBox->isChecked());
+		filterGammaSpin->setEnabled(!filterAutoBox->isChecked());
+	}
+	else if(id == QLatin1String("color_yuv"))
+	{
+		item.insert("y", filterYBox->isChecked());
+		item.insert("u", filterUBox->isChecked());
+		item.insert("v", filterVBox->isChecked());
+		item.insert("autowhite", filterWhiteBox->isChecked());
+		item.insert("autogain", filterGainBox->isChecked());
+		item.insert("clip_tv", filterClipBox->isChecked());
+		item.insert("levels", filterLevelsBox->currentData().toString());
 	}
 	frameFilters.replace(row, item);
 	syncView();
