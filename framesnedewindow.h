@@ -36,6 +36,8 @@
 
 class QCheckBox;
 class QComboBox;
+class QDoubleSpinBox;
+class QFormLayout;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -141,6 +143,11 @@ private:
 	void slideFrame(int value);
 	QJsonObject repairObject() const;
 	void showRepairs();
+	QString filterLabel(const QString &id) const;
+	QJsonObject defaultFilter(const QString &id) const;
+	void refreshFilterLists();
+	void showFilterParams();
+	void writeFilterParams();
 	void startProcess();
 	void pauseRunningJob();
 	void continuePaused(const QString &task);
@@ -332,6 +339,24 @@ private:
 	QPushButton *clearRepairButton = 0;
 	QSpinBox *repairFeatherSpin = 0;
 	QSlider *frameSlider = 0;
+	QListWidget *filterAvailable = 0;
+	QListWidget *filterActive = 0;
+	QPushButton *filterAddButton = 0;
+	QPushButton *filterRemoveButton = 0;
+	QPushButton *filterUpButton = 0;
+	QPushButton *filterDownButton = 0;
+	QCheckBox *filterPreviewBox = 0;
+	QLabel *filterValueLabel = 0;
+	QSpinBox *filterValueSpin = 0;
+	QDoubleSpinBox *filterGammaSpin = 0;
+	QComboBox *filterRotateBox = 0;
+	QSpinBox *filterCropLeft = 0;
+	QSpinBox *filterCropRight = 0;
+	QSpinBox *filterCropTop = 0;
+	QSpinBox *filterCropBottom = 0;
+	QSpinBox *filterResizeW = 0;
+	QSpinBox *filterResizeH = 0;
+	QFormLayout *filterForm = 0;
 	QLabel *repairHint = 0;
 
 	double band = 0.36;
@@ -408,6 +433,7 @@ private:
 	int pendingTop = 0;
 	int pendingBottom = 0;
 	QJsonArray repairPatches;
+	QJsonArray frameFilters;
 	bool drawFrameMode = false;
 	bool manualWindow = false;
 	bool haveScanned = false;

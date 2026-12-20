@@ -23,6 +23,7 @@ from .detect import (
 from .pair import choose_reference
 from .images import list_frames, load_frame, save_frame, to_rgb8
 from .imprint import apply_imprints, clean_imprints
+from .filters import apply_filters, clean_filters
 from .repair import clean_repair, repair_crop
 
 ProgressFn = Callable[[int, int, str], None]
@@ -124,6 +125,7 @@ def process_folder(
     pair: dict | None = None,
     fixed: dict | None = None,
     range_names: set[str] | None = None,
+    filters: list | None = None,
 ) -> BatchResult:
     if side == "auto":
         raise ValueError("Zet de kant vast voordat de map verwerkt wordt.")
@@ -146,6 +148,7 @@ def process_folder(
 
     locked = offsets.normalized()
     texts = clean_imprints(imprints)
+    looks = clean_filters(filters)
     numbers = {path.name: index for index, path in enumerate(frames, start=1)}
     pending = [path for path in frames if not skip_names or path.name not in skip_names]
     if only_names is not None:
@@ -191,6 +194,7 @@ def process_folder(
             frame_number=numbers[path.name],
             pair=pair,
             fixed=fixed,
+            filters=looks,
         )
         results.append(outcome)
         if on_result:
@@ -392,6 +396,7 @@ def _apply_fixed_reference(
     imprints: list | None,
     repair: dict | None,
     frame_number: int,
+    filters: list | None = None,
 ) -> FrameResult:
     """Gebruik het kader en de perforatie van het beeld in beeld, zonder nieuwe meting."""
 
@@ -462,6 +467,8 @@ def _apply_fixed_reference(
         cropped = Image.fromarray(pixels, mode="RGB")
     if imprints:
         cropped = apply_imprints(cropped, imprints, frame_number)
+    if filters:
+        cropped = apply_filters(cropped, filters)
     sound = None
     if sound_box is not None and geluid_dir is not None:
         sound = image.crop((sound_box.left, sound_box.top, sound_box.right, sound_box.bottom))
@@ -504,6 +511,7 @@ def _process_one(
     frame_number: int = 1,
     pair: dict | None = None,
     fixed: dict | None = None,
+    filters: list | None = None,
 ) -> FrameResult:
     try:
         image = load_frame(source)
@@ -530,6 +538,7 @@ def _process_one(
             imprints=imprints,
             repair=repair,
             frame_number=frame_number,
+            filters=filters,
         )
     try:
         rgb = to_rgb8(image)
@@ -623,6 +632,8 @@ def _process_one(
         cropped = Image.fromarray(pixels, mode="RGB")
     if imprints:
         cropped = apply_imprints(cropped, imprints, frame_number)
+    if filters:
+        cropped = apply_filters(cropped, filters)
     sound = None
     if sound_box is not None:
         sound = image.crop((sound_box.left, sound_box.top, sound_box.right, sound_box.bottom))

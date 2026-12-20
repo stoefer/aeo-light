@@ -31,6 +31,8 @@
 #include <QColorDialog>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QDoubleSpinBox>
+#include <QtMath>
 #include <QDateTime>
 #include <QDir>
 #include <QEvent>
@@ -67,6 +69,8 @@
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTimer>
+#include <QTransform>
+#include <QListWidgetItem>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -253,6 +257,169 @@ QProcessEnvironment pythonEnvironment()
 
 } // namespace
 
+static int clampByte(int value)
+{
+	return qBound(0, value, 255);
+}
+
+static QImage applyFrameFilters(QImage image, const QJsonArray &filters)
+{
+	if(image.isNull() || filters.isEmpty())
+		return image;
+	QImage current = image.convertToFormat(QImage::Format_RGB32);
+	for(int i = 0; i < filters.size(); ++i)
+	{
+		const QJsonObject item = filters.at(i).toObject();
+		const QString kind = item.value("id").toString();
+		if(kind == QLatin1String("crop"))
+		{
+			const int left = item.value("left").toInt();
+			const int right = item.value("right").toInt();
+			const int top = item.value("top").toInt();
+			const int bottom = item.value("bottom").toInt();
+			const int width = current.width();
+			const int height = current.height();
+			const int x0 = qMin(left, qMax(0, width - 2));
+			const int y0 = qMin(top, qMax(0, height - 2));
+			const int x1 = qMax(x0 + 2, width - right);
+			const int y1 = qMax(y0 + 2, height - bottom);
+			if(x1 > x0 && y1 > y0)
+				current = current.copy(x0, y0, x1 - x0, y1 - y0);
+		}
+		else if(kind == QLatin1String("resize"))
+		{
+			int wantW = item.value("width").toInt();
+			int wantH = item.value("height").toInt();
+			if(wantW <= 0 && wantH <= 0)
+				continue;
+			if(wantW <= 0)
+				wantW = qMax(2, qRound(current.width() * wantH / double(qMax(1, current.height()))));
+			if(wantH <= 0)
+				wantH = qMax(2, qRound(current.height() * wantW / double(qMax(1, current.width()))));
+			current = current.scaled(wantW, wantH, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+		}
+		else if(kind == QLatin1String("rotate"))
+		{
+			QTransform turn;
+			turn.rotate(item.value("value").toInt(90));
+			current = current.transformed(turn, Qt::SmoothTransformation);
+		}
+		else if(kind == QLatin1String("flip_h"))
+			current = current.mirrored(true, false);
+		else if(kind == QLatin1String("flip_v"))
+			current = current.mirrored(false, true);
+		else if(kind == QLatin1String("greyscale"))
+		{
+			for(int y = 0; y < current.height(); ++y)
+			{
+				QRgb *line = reinterpret_cast<QRgb *>(current.scanLine(y));
+				for(int x = 0; x < current.width(); ++x)
+				{
+					const int grey = qGray(line[x]);
+					line[x] = qRgb(grey, grey, grey);
+				}
+			}
+		}
+		else if(kind == QLatin1String("brightness") || kind == QLatin1String("contrast")
+				|| kind == QLatin1String("saturation") || kind == QLatin1String("gamma")
+				|| kind == QLatin1String("invert"))
+		{
+			const double value = item.value("value").toDouble();
+			const double gamma = kind == QLatin1String("gamma") ? qMax(0.2, value) : 1.0;
+			for(int y = 0; y < current.height(); ++y)
+			{
+				QRgb *line = reinterpret_cast<QRgb *>(current.scanLine(y));
+				for(int x = 0; x < current.width(); ++x)
+				{
+					int r = qRed(line[x]);
+					int g = qGreen(line[x]);
+					int b = qBlue(line[x]);
+					if(kind == QLatin1String("invert"))
+					{
+						r = 255 - r;
+						g = 255 - g;
+						b = 255 - b;
+					}
+					else if(kind == QLatin1String("brightness"))
+					{
+						const int add = qRound(value * 255.0 / 100.0);
+						r += add;
+						g += add;
+						b += add;
+					}
+					else if(kind == QLatin1String("contrast"))
+					{
+						const double factor = 1.0 + value / 100.0;
+						r = qRound((r - 128) * factor + 128);
+						g = qRound((g - 128) * factor + 128);
+						b = qRound((b - 128) * factor + 128);
+					}
+					else if(kind == QLatin1String("saturation"))
+					{
+						const int grey = qGray(r, g, b);
+						const double factor = 1.0 + value / 100.0;
+						r = qRound(grey + (r - grey) * factor);
+						g = qRound(grey + (g - grey) * factor);
+						b = qRound(grey + (b - grey) * factor);
+					}
+					else
+					{
+						r = qRound(qPow(r / 255.0, 1.0 / gamma) * 255.0);
+						g = qRound(qPow(g / 255.0, 1.0 / gamma) * 255.0);
+						b = qRound(qPow(b / 255.0, 1.0 / gamma) * 255.0);
+					}
+					line[x] = qRgb(clampByte(r), clampByte(g), clampByte(b));
+				}
+			}
+		}
+		else if(kind == QLatin1String("blur") || kind == QLatin1String("sharpen") || kind == QLatin1String("denoise"))
+		{
+			const int radius = kind == QLatin1String("denoise")
+					? qMax(1, item.value("value").toInt(3) / 2)
+					: qMax(1, qRound(item.value("value").toDouble(1.0)));
+			QImage next = current;
+			for(int y = 0; y < current.height(); ++y)
+			{
+				QRgb *line = reinterpret_cast<QRgb *>(next.scanLine(y));
+				for(int x = 0; x < current.width(); ++x)
+				{
+					int r = 0;
+					int g = 0;
+					int b = 0;
+					int n = 0;
+					for(int oy = -radius; oy <= radius; ++oy)
+					{
+						const int sy = qBound(0, y + oy, current.height() - 1);
+						const QRgb *src = reinterpret_cast<const QRgb *>(current.constScanLine(sy));
+						for(int ox = -radius; ox <= radius; ++ox)
+						{
+							const int sx = qBound(0, x + ox, current.width() - 1);
+							r += qRed(src[sx]);
+							g += qGreen(src[sx]);
+							b += qBlue(src[sx]);
+							++n;
+						}
+					}
+					r /= n;
+					g /= n;
+					b /= n;
+					if(kind == QLatin1String("sharpen"))
+					{
+						const QRgb was = current.pixel(x, y);
+						const double amount = item.value("value").toDouble(1.0);
+						r = qRound(qRed(was) + (qRed(was) - r) * amount);
+						g = qRound(qGreen(was) + (qGreen(was) - g) * amount);
+						b = qRound(qBlue(was) + (qBlue(was) - b) * amount);
+					}
+					line[x] = qRgb(clampByte(r), clampByte(g), clampByte(b));
+				}
+			}
+			current = next;
+		}
+	}
+	return current;
+}
+
 class FrameSnedeView : public QWidget
 {
 public:
@@ -415,13 +582,38 @@ public:
 		update();
 	}
 
+	void setFilters(const QJsonArray &next, bool preview)
+	{
+		filters = next;
+		showFilters = preview;
+		update();
+	}
+
 protected:
 	void paintEvent(QPaintEvent *)
 	{
 		QPainter painter(this);
 		painter.fillRect(rect(), QColor(20, 20, 20));
 		const QRectF dest = fitted();
-		const QImage shown = repairedImage();
+		QImage shown = repairedImage();
+		if(showFilters && haveCrop && !filters.isEmpty() && !shown.isNull() && fullW > 0 && fullH > 0)
+		{
+			const double sx = shown.width() / double(fullW);
+			const double sy = shown.height() / double(fullH);
+			const int x0 = qBound(0, qRound((anchorX + left) * sx), shown.width());
+			const int y0 = qBound(0, qRound((anchorY + top) * sy), shown.height());
+			const int x1 = qBound(0, qRound((anchorX + right) * sx), shown.width());
+			const int y1 = qBound(0, qRound((anchorY + bottom) * sy), shown.height());
+			if(x1 - x0 >= 2 && y1 - y0 >= 2)
+			{
+				QImage piece = applyFrameFilters(shown.copy(x0, y0, x1 - x0, y1 - y0), filters);
+				if(!piece.isNull())
+				{
+					QPainter cropPaint(&shown);
+					cropPaint.drawImage(QRect(x0, y0, x1 - x0, y1 - y0), piece);
+				}
+			}
+		}
 		if(!shown.isNull() && !dest.isNull())
 		{
 			painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
@@ -1058,6 +1250,8 @@ private:
 	int pendingX1 = 0;
 	int pendingY1 = 0;
 	int repairFeather = 0;
+	bool showFilters = false;
+	QJsonArray filters;
 	int dragX0 = 0;
 	int dragY0 = 0;
 	int dragX1 = 0;
@@ -1584,6 +1778,78 @@ void FrameSnedeWindow::buildUi()
 	faultLayout->addLayout(moveRow);
 	faultLayout->addWidget(faultList, 1);
 
+	QWidget *filterTab = new QWidget(this);
+	QVBoxLayout *filterLayout = new QVBoxLayout(filterTab);
+	QLabel *filterHint = i18n(new QLabel(this), "Filters gelden voor alle frames bij het uitsnijden. Voeg ze toe in de volgorde waarin ze moeten werken.");
+	filterHint->setWordWrap(true);
+	filterLayout->addWidget(filterHint);
+	filterPreviewBox = i18n(new QCheckBox(this), "Toon filters op het beeld");
+	filterPreviewBox->setChecked(true);
+	filterLayout->addWidget(filterPreviewBox);
+	QHBoxLayout *filterLists = new QHBoxLayout();
+	QVBoxLayout *filterLeft = new QVBoxLayout();
+	filterLeft->addWidget(i18n(new QLabel(this), "Beschikbaar"));
+	filterAvailable = new QListWidget(this);
+	filterLeft->addWidget(filterAvailable, 1);
+	QVBoxLayout *filterRight = new QVBoxLayout();
+	filterRight->addWidget(i18n(new QLabel(this), "Actief"));
+	filterActive = new QListWidget(this);
+	filterRight->addWidget(filterActive, 1);
+	filterLists->addLayout(filterLeft, 1);
+	filterLists->addLayout(filterRight, 1);
+	filterLayout->addLayout(filterLists, 1);
+	QHBoxLayout *filterButtons = new QHBoxLayout();
+	filterAddButton = i18n(new QPushButton(this), "Toevoegen");
+	filterRemoveButton = i18n(new QPushButton(this), "Verwijderen");
+	filterUpButton = i18n(new QPushButton(this), "Omhoog");
+	filterDownButton = i18n(new QPushButton(this), "Omlaag");
+	filterButtons->addWidget(filterAddButton);
+	filterButtons->addWidget(filterRemoveButton);
+	filterButtons->addWidget(filterUpButton);
+	filterButtons->addWidget(filterDownButton);
+	filterLayout->addLayout(filterButtons);
+	filterValueLabel = i18n(new QLabel(this), "Waarde");
+	filterValueSpin = new QSpinBox(this);
+	filterValueSpin->setRange(-100, 100);
+	filterGammaSpin = new QDoubleSpinBox(this);
+	filterGammaSpin->setRange(0.2, 3.0);
+	filterGammaSpin->setSingleStep(0.1);
+	filterGammaSpin->setValue(1.0);
+	filterRotateBox = new QComboBox(this);
+	filterRotateBox->addItem(QString("90"), 90);
+	filterRotateBox->addItem(QString("180"), 180);
+	filterRotateBox->addItem(QString("270"), 270);
+	filterCropLeft = new QSpinBox(this);
+	filterCropRight = new QSpinBox(this);
+	filterCropTop = new QSpinBox(this);
+	filterCropBottom = new QSpinBox(this);
+	filterResizeW = new QSpinBox(this);
+	filterResizeH = new QSpinBox(this);
+	for(QSpinBox *spin : {filterCropLeft, filterCropRight, filterCropTop, filterCropBottom})
+		spin->setRange(0, 4000);
+	filterResizeW->setRange(0, 8000);
+	filterResizeH->setRange(0, 8000);
+	filterForm = new QFormLayout();
+	filterForm->addRow(filterValueLabel, filterValueSpin);
+	addI18nRow(filterForm, "Gamma", filterGammaSpin);
+	addI18nRow(filterForm, "Draaien", filterRotateBox);
+	addI18nRow(filterForm, "Links", filterCropLeft);
+	addI18nRow(filterForm, "Rechts", filterCropRight);
+	addI18nRow(filterForm, "Boven", filterCropTop);
+	addI18nRow(filterForm, "Onder", filterCropBottom);
+	addI18nRow(filterForm, "Breedte", filterResizeW);
+	addI18nRow(filterForm, "Hoogte", filterResizeH);
+	filterLayout->addLayout(filterForm);
+	const char *filterIds[] = {
+		"crop", "resize", "rotate", "flip_h", "flip_v", "greyscale",
+		"brightness", "contrast", "gamma", "saturation", "sharpen", "blur", "denoise", "invert"
+	};
+	for(int i = 0; i < 14; ++i)
+	{
+		QListWidgetItem *row = new QListWidgetItem(filterLabel(QString::fromLatin1(filterIds[i])), filterAvailable);
+		row->setData(Qt::UserRole, QString::fromLatin1(filterIds[i]));
+	}
+
 	tabs = new QTabWidget(this);
 	tabs->setMinimumWidth(420);
 	tabs->addTab(projectTab, tr("Project"));
@@ -1613,6 +1879,7 @@ void FrameSnedeWindow::buildUi()
 	imprintLayout->addStretch(1);
 	tabs->addTab(imprintTab, tr("Inprint"));
 	tabs->addTab(faultTab, tr("Foute frames"));
+	tabs->addTab(filterTab, tr("Filters"));
 	tabs->setCurrentIndex(1);
 	keepTabTextWhole(tabs);
 
@@ -1696,6 +1963,58 @@ void FrameSnedeWindow::buildUi()
 	connect(gotoButton, &QPushButton::clicked, this, [this]() { goToFrame(); });
 	connect(gotoSpin, &QSpinBox::editingFinished, this, [this]() { goToFrame(); });
 	connect(frameSlider, &QSlider::valueChanged, this, [this](int value) { slideFrame(value); });
+	connect(filterAddButton, &QPushButton::clicked, this, [this]() {
+		QListWidgetItem *row = filterAvailable->currentItem();
+		if(!row || frameFilters.size() >= 16)
+			return;
+		frameFilters.append(defaultFilter(row->data(Qt::UserRole).toString()));
+		refreshFilterLists();
+		filterActive->setCurrentRow(frameFilters.size() - 1);
+		syncView();
+	});
+	connect(filterRemoveButton, &QPushButton::clicked, this, [this]() {
+		const int row = filterActive->currentRow();
+		if(row < 0 || row >= frameFilters.size())
+			return;
+		frameFilters.removeAt(row);
+		refreshFilterLists();
+		syncView();
+	});
+	connect(filterUpButton, &QPushButton::clicked, this, [this]() {
+		const int row = filterActive->currentRow();
+		if(row <= 0 || row >= frameFilters.size())
+			return;
+		const QJsonValue item = frameFilters.at(row);
+		frameFilters.removeAt(row);
+		frameFilters.insert(row - 1, item);
+		refreshFilterLists();
+		filterActive->setCurrentRow(row - 1);
+		syncView();
+	});
+	connect(filterDownButton, &QPushButton::clicked, this, [this]() {
+		const int row = filterActive->currentRow();
+		if(row < 0 || row + 1 >= frameFilters.size())
+			return;
+		const QJsonValue item = frameFilters.at(row);
+		frameFilters.removeAt(row);
+		frameFilters.insert(row + 1, item);
+		refreshFilterLists();
+		filterActive->setCurrentRow(row + 1);
+		syncView();
+	});
+	connect(filterActive, &QListWidget::currentRowChanged, this, [this](int) { showFilterParams(); });
+	connect(filterPreviewBox, &QCheckBox::toggled, this, [this](bool) { syncView(); });
+	connect(filterValueSpin, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
+			this, [this](int) { writeFilterParams(); });
+	connect(filterGammaSpin, static_cast<void (QDoubleSpinBox::*)(double)>(&QDoubleSpinBox::valueChanged),
+			this, [this](double) { writeFilterParams(); });
+	connect(filterRotateBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
+			this, [this](int) { writeFilterParams(); });
+	for(QSpinBox *spin : {filterCropLeft, filterCropRight, filterCropTop, filterCropBottom, filterResizeW, filterResizeH})
+	{
+		connect(spin, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
+				this, [this](int) { writeFilterParams(); });
+	}
 	connect(wipeButton, &QPushButton::clicked, this, [this]() { armMove(ConfirmWipe); });
 	connect(moveButton, &QPushButton::clicked, this, [this]() { armMove(ConfirmMove); });
 	connect(saveProjectButton, &QPushButton::clicked, this, [this]() { saveLinkedProject(); });
@@ -1951,11 +2270,20 @@ void FrameSnedeWindow::retranslate()
 	if(tabs)
 	{
 		const char *names[] = {
-			"Project", "Bronmap", "Perforatie", "Lijnen", "Inprint", "Foute frames"
+			"Project", "Bronmap", "Perforatie", "Lijnen", "Inprint", "Foute frames", "Filters"
 		};
-		for(int i = 0; i < 6 && i < tabs->count(); ++i)
+		for(int i = 0; i < 7 && i < tabs->count(); ++i)
 			tabs->setTabText(i, tr(names[i]));
 		keepTabTextWhole(tabs);
+	}
+	if(filterAvailable)
+	{
+		for(int i = 0; i < filterAvailable->count(); ++i)
+		{
+			QListWidgetItem *row = filterAvailable->item(i);
+			row->setText(filterLabel(row->data(Qt::UserRole).toString()));
+		}
+		refreshFilterLists();
 	}
 	paintRangeDisplay(rangeFromSpin, tr("Van: "));
 	paintRangeDisplay(rangeToSpin, tr("Tot: "));
@@ -2410,6 +2738,7 @@ void FrameSnedeWindow::syncView()
 	view->setCrop(haveOffsets, ax, ay, offLeft, offRight, offTop, offBottom, canResize, canMove);
 	view->setRepairMode(repairMode && !jobActive);
 	view->setRepairFeather(repairFeather);
+	view->setFilters(frameFilters, filterPreviewBox && filterPreviewBox->isChecked());
 	showRepairs();
 	{
 		QSignalBlocker b1(spinLeft);
@@ -2885,6 +3214,7 @@ QJsonObject FrameSnedeWindow::jobBody(bool subset) const
 		body.insert("repair", repairObject());
 	else
 		body.insert("repair", QJsonValue());
+	body.insert("filters", frameFilters);
 	if(pairOn && cropLocked)
 		body.insert("pair", pairObject());
 	else
@@ -3282,6 +3612,8 @@ void FrameSnedeWindow::resetInputs()
 		referenceBox->setChecked(false);
 	if(referenceScope)
 		referenceScope->setCurrentIndex(0);
+	frameFilters = QJsonArray();
+	refreshFilterLists();
 	setBrowseChecked(false);
 	skippedOnly = false;
 	clearPair(false);
@@ -4750,6 +5082,183 @@ void FrameSnedeWindow::setRepairRect(int x0, int y0, int x1, int y1)
 	setStatus(tr("Het hoekstuk is gevuld met die uitsnede. Je kunt nog een hoek doen, tot vier."), false);
 }
 
+QString FrameSnedeWindow::filterLabel(const QString &id) const
+{
+	if(id == QLatin1String("crop"))
+		return tr("Uitsnede");
+	if(id == QLatin1String("resize"))
+		return tr("Formaat");
+	if(id == QLatin1String("rotate"))
+		return tr("Draaien");
+	if(id == QLatin1String("flip_h"))
+		return tr("Spiegel horizontaal");
+	if(id == QLatin1String("flip_v"))
+		return tr("Spiegel verticaal");
+	if(id == QLatin1String("greyscale"))
+		return tr("Grijswaarden");
+	if(id == QLatin1String("brightness"))
+		return tr("Helderheid");
+	if(id == QLatin1String("contrast"))
+		return tr("Contrast");
+	if(id == QLatin1String("gamma"))
+		return tr("Gamma");
+	if(id == QLatin1String("saturation"))
+		return tr("Verzadiging");
+	if(id == QLatin1String("sharpen"))
+		return tr("Verscherpen");
+	if(id == QLatin1String("blur"))
+		return tr("Vervagen");
+	if(id == QLatin1String("denoise"))
+		return tr("Ruisonderdrukking");
+	if(id == QLatin1String("invert"))
+		return tr("Omkeren");
+	return id;
+}
+
+QJsonObject FrameSnedeWindow::defaultFilter(const QString &id) const
+{
+	QJsonObject item;
+	item.insert("id", id);
+	if(id == QLatin1String("rotate"))
+		item.insert("value", 90);
+	else if(id == QLatin1String("gamma"))
+		item.insert("value", 1.0);
+	else if(id == QLatin1String("sharpen") || id == QLatin1String("blur"))
+		item.insert("value", 1.0);
+	else if(id == QLatin1String("denoise"))
+		item.insert("value", 3);
+	else if(id == QLatin1String("brightness") || id == QLatin1String("contrast") || id == QLatin1String("saturation"))
+		item.insert("value", 0);
+	else if(id == QLatin1String("crop"))
+	{
+		item.insert("left", 0);
+		item.insert("right", 0);
+		item.insert("top", 0);
+		item.insert("bottom", 0);
+	}
+	else if(id == QLatin1String("resize"))
+	{
+		item.insert("width", 0);
+		item.insert("height", 0);
+	}
+	return item;
+}
+
+void FrameSnedeWindow::refreshFilterLists()
+{
+	if(!filterActive)
+		return;
+	const int keep = filterActive->currentRow();
+	QSignalBlocker block(filterActive);
+	filterActive->clear();
+	for(int i = 0; i < frameFilters.size(); ++i)
+		filterActive->addItem(filterLabel(frameFilters.at(i).toObject().value("id").toString()));
+	if(keep >= 0 && keep < frameFilters.size())
+		filterActive->setCurrentRow(keep);
+	else if(!frameFilters.isEmpty())
+		filterActive->setCurrentRow(0);
+	showFilterParams();
+}
+
+void FrameSnedeWindow::showFilterParams()
+{
+	if(!filterForm)
+		return;
+	const int row = filterActive ? filterActive->currentRow() : -1;
+	const QString id = (row >= 0 && row < frameFilters.size())
+			? frameFilters.at(row).toObject().value("id").toString()
+			: QString();
+	const QJsonObject item = (row >= 0 && row < frameFilters.size()) ? frameFilters.at(row).toObject() : QJsonObject();
+	const bool strength = id == QLatin1String("brightness") || id == QLatin1String("contrast")
+			|| id == QLatin1String("saturation") || id == QLatin1String("sharpen")
+			|| id == QLatin1String("blur") || id == QLatin1String("denoise");
+	filterValueLabel->setVisible(strength);
+	filterValueSpin->setVisible(strength);
+	filterGammaSpin->setVisible(id == QLatin1String("gamma"));
+	filterRotateBox->setVisible(id == QLatin1String("rotate"));
+	filterCropLeft->setVisible(id == QLatin1String("crop"));
+	filterCropRight->setVisible(id == QLatin1String("crop"));
+	filterCropTop->setVisible(id == QLatin1String("crop"));
+	filterCropBottom->setVisible(id == QLatin1String("crop"));
+	filterResizeW->setVisible(id == QLatin1String("resize"));
+	filterResizeH->setVisible(id == QLatin1String("resize"));
+	for(int i = 0; i < filterForm->rowCount(); ++i)
+	{
+		QLayoutItem *labelItem = filterForm->itemAt(i, QFormLayout::LabelRole);
+		QLayoutItem *fieldItem = filterForm->itemAt(i, QFormLayout::FieldRole);
+		QWidget *field = fieldItem ? fieldItem->widget() : 0;
+		if(labelItem && labelItem->widget())
+			labelItem->widget()->setVisible(field && field->isVisible());
+	}
+	if(id.isEmpty())
+		return;
+	applying = true;
+	if(strength)
+	{
+		if(id == QLatin1String("sharpen") || id == QLatin1String("blur"))
+		{
+			filterValueSpin->setRange(1, 50);
+			filterValueSpin->setValue(qRound(item.value("value").toDouble(1.0) * 10.0));
+		}
+		else if(id == QLatin1String("denoise"))
+		{
+			filterValueSpin->setRange(3, 7);
+			filterValueSpin->setSingleStep(2);
+			filterValueSpin->setValue(item.value("value").toInt(3));
+		}
+		else
+		{
+			filterValueSpin->setSingleStep(1);
+			filterValueSpin->setRange(-100, 100);
+			filterValueSpin->setValue(item.value("value").toInt());
+		}
+	}
+	filterGammaSpin->setValue(item.value("value").toDouble(1.0));
+	const int turn = item.value("value").toInt(90);
+	filterRotateBox->setCurrentIndex(turn == 180 ? 1 : (turn == 270 ? 2 : 0));
+	filterCropLeft->setValue(item.value("left").toInt());
+	filterCropRight->setValue(item.value("right").toInt());
+	filterCropTop->setValue(item.value("top").toInt());
+	filterCropBottom->setValue(item.value("bottom").toInt());
+	filterResizeW->setValue(item.value("width").toInt());
+	filterResizeH->setValue(item.value("height").toInt());
+	applying = false;
+}
+
+void FrameSnedeWindow::writeFilterParams()
+{
+	if(applying || !filterActive)
+		return;
+	const int row = filterActive->currentRow();
+	if(row < 0 || row >= frameFilters.size())
+		return;
+	QJsonObject item = frameFilters.at(row).toObject();
+	const QString id = item.value("id").toString();
+	if(id == QLatin1String("sharpen") || id == QLatin1String("blur"))
+		item.insert("value", filterValueSpin->value() / 10.0);
+	else if(id == QLatin1String("denoise") || id == QLatin1String("brightness")
+			|| id == QLatin1String("contrast") || id == QLatin1String("saturation"))
+		item.insert("value", filterValueSpin->value());
+	else if(id == QLatin1String("gamma"))
+		item.insert("value", filterGammaSpin->value());
+	else if(id == QLatin1String("rotate"))
+		item.insert("value", filterRotateBox->currentData().toInt());
+	else if(id == QLatin1String("crop"))
+	{
+		item.insert("left", filterCropLeft->value());
+		item.insert("right", filterCropRight->value());
+		item.insert("top", filterCropTop->value());
+		item.insert("bottom", filterCropBottom->value());
+	}
+	else if(id == QLatin1String("resize"))
+	{
+		item.insert("width", filterResizeW->value());
+		item.insert("height", filterResizeH->value());
+	}
+	frameFilters.replace(row, item);
+	syncView();
+}
+
 void FrameSnedeWindow::slideFrame(int value)
 {
 	if(frames.isEmpty())
@@ -5190,6 +5699,8 @@ void FrameSnedeWindow::applyRestore(const QJsonObject &project)
 	haveScanned = !faults.isEmpty() || !kept.isEmpty();
 	imprints = project.value("imprints").toArray();
 	imprintRow = imprints.isEmpty() ? -1 : 0;
+	frameFilters = project.value("filters").toArray();
+	refreshFilterLists();
 	{
 		const QString fromFile = project.value("aeo_project").toString().trimmed();
 		const QString keep = suppressAeoLink ? linkedAeoProject : QString();

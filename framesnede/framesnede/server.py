@@ -36,6 +36,7 @@ from .duplicates import find_duplicate_frames, move_duplicates
 from .images import IMAGE_EXTENSIONS, entry_kind, list_frames, load_frame, natural_key, save_frame, to_rgb8
 from .imprint import clean_imprints
 from .pair import choose_reference, clean_pair, pitch_partner
+from .filters import clean_filters
 from .repair import clean_repair
 from .sequence import insert_frame, name_between, remove_frame
 from .tween import frames_between
@@ -837,6 +838,10 @@ def _save_project(payload: dict) -> dict:
         imprints = clean_imprints(payload.get("imprints"))
     else:
         imprints = clean_imprints(previous.get("imprints"))
+    if "filters" in payload:
+        filters = clean_filters(payload.get("filters"))
+    else:
+        filters = clean_filters(previous.get("filters"))
     if "repair" in payload:
         repair = clean_repair(payload.get("repair"))
     else:
@@ -877,6 +882,7 @@ def _save_project(payload: dict) -> dict:
         "faults": faults,
         "kept_faults": kept_faults,
         "imprints": imprints,
+        "filters": filters,
         "repair": repair,
         "pair": pair,
         "aeo_project": aeo_project,
@@ -952,6 +958,7 @@ def _project_view(data: dict) -> dict:
     view["faults"] = _clean_faults(data.get("faults"), present if present is not None else set())
     view["kept_faults"] = _clean_faults(data.get("kept_faults"), present if present is not None else set())
     view["imprints"] = clean_imprints(data.get("imprints"))
+    view["filters"] = clean_filters(data.get("filters"))
     return view
 
 
@@ -1124,6 +1131,7 @@ def _start_job(payload: dict) -> dict:
                 pair=clean_pair(payload.get("pair")),
                 fixed=fixed,
                 range_names=range_names,
+                filters=clean_filters(payload.get("filters")),
             )
             with STATE.lock:
                 pause_payload = STATE.pause_request
