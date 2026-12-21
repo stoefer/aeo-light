@@ -497,8 +497,12 @@ private:
 	bool fillDrawMode = false;
 	bool fillLeftSet = false;
 	bool fillRightSet = false;
+	bool fillTopSet = false;
+	bool fillBottomSet = false;
 	QRect fillLeft;
 	QRect fillRight;
+	QRect fillTop;
+	QRect fillBottom;
 	QList<QRect> fillHoleRects;
 	QStringList fillHoleSides;
 	bool spotMode = false;

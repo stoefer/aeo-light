@@ -491,7 +491,7 @@ def _finish_crop(
             feather = 0
         if "fill_perforation" in repair:
             fill_on = bool(repair.get("fill_perforation"))
-        for side in ("left", "right"):
+        for side in ("left", "right", "top", "bottom"):
             source = repair.get(f"fill_{side}")
             if isinstance(source, dict):
                 sources[side] = source

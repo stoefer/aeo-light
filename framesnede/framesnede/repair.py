@@ -92,9 +92,8 @@ def clean_repair(raw) -> dict | None:
         spot_feather = _feather({"feather": raw.get("spot_feather", 0)})
         spot_from, spot_to = _spot_range(raw)
         fill_on = bool(raw.get("fill_perforation", True))
-        fill_left = _clean_rect(raw.get("fill_left"))
-        fill_right = _clean_rect(raw.get("fill_right"))
-        if not patches and not spots and feather <= 0 and fill_on and fill_left is None and fill_right is None:
+        fills = _fill_sources(raw)
+        if not patches and not spots and feather <= 0 and fill_on and not fills:
             return None
         cleaned = {"feather": feather, "patches": patches, "fill_perforation": fill_on}
         if spots:
@@ -102,24 +101,17 @@ def clean_repair(raw) -> dict | None:
             cleaned["spot_feather"] = spot_feather
             cleaned["spot_from"] = spot_from
             cleaned["spot_to"] = spot_to
-        if fill_left is not None:
-            cleaned["fill_left"] = fill_left
-        if fill_right is not None:
-            cleaned["fill_right"] = fill_right
+        cleaned.update(fills)
         return cleaned
     rect = _clean_rect(raw)
     spots = _clean_spots(raw.get("spots"))
     fill_on = bool(raw.get("fill_perforation", True))
-    fill_left = _clean_rect(raw.get("fill_left"))
-    fill_right = _clean_rect(raw.get("fill_right"))
-    if rect is None and not spots and fill_on and fill_left is None and fill_right is None:
+    fills = _fill_sources(raw)
+    if rect is None and not spots and fill_on and not fills:
         return None
     if rect is None:
         rect = {"feather": feather, "patches": [], "fill_perforation": fill_on}
-        if fill_left is not None:
-            rect["fill_left"] = fill_left
-        if fill_right is not None:
-            rect["fill_right"] = fill_right
+        rect.update(fills)
         if spots:
             spot_from, spot_to = _spot_range(raw)
             rect["spots"] = spots
@@ -138,11 +130,19 @@ def clean_repair(raw) -> dict | None:
         rect["spot_from"] = spot_from
         rect["spot_to"] = spot_to
     rect["fill_perforation"] = fill_on
-    if fill_left is not None:
-        rect["fill_left"] = fill_left
-    if fill_right is not None:
-        rect["fill_right"] = fill_right
+    rect.update(fills)
     return rect
+
+
+def _fill_sources(raw) -> dict:
+    fills = {}
+    if not isinstance(raw, dict):
+        return fills
+    for side in ("left", "right", "top", "bottom"):
+        rect = _clean_rect(raw.get(f"fill_{side}"))
+        if rect is not None:
+            fills[f"fill_{side}"] = rect
+    return fills
 
 
 def fill_from_neighbor(
@@ -296,7 +296,7 @@ def _hole_box(hole) -> tuple[int, int, int, int, str] | None:
     if not isinstance(hole, dict):
         return None
     side = str(hole.get("side") or "")
-    if side not in ("left", "right"):
+    if side not in ("left", "right", "top", "bottom"):
         return None
     try:
         left = int(hole.get("x"))
@@ -319,14 +319,22 @@ def _same_size_source(
     left, top, right, bottom = dest
     span_x = right - left
     span_y = bottom - top
+    src_left = left
+    src_right = left + span_x
+    src_top = top
+    src_bottom = top + span_y
     if side == "left":
         src_left = right
         src_right = src_left + span_x
-    else:
+    elif side == "right":
         src_right = left
         src_left = src_right - span_x
-    src_top = top
-    src_bottom = top + span_y
+    elif side == "top":
+        src_top = bottom
+        src_bottom = src_top + span_y
+    else:
+        src_bottom = top
+        src_top = src_bottom - span_y
     if src_left < 0:
         src_right -= src_left
         src_left = 0

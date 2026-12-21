@@ -748,5 +748,10 @@ static const Phrase kPhrases[] = {
 	{ "Zet het opvullen van de perforatie aan of uit.", "Turn perforation fill on or off.", "" },
 	{ "Sleep het stuk beeld dat de gekozen perforatie vult.", "Drag the piece of picture that fills the chosen perforation.", "" },
 	{ "Wis het getekende opvuldeel van de gekozen kant.", "Clear the drawn fill piece on the chosen side.", "" },
+	{ "Sleep het opvuldeel voor de perforatie boven.", "Drag the fill piece for the top perforation.", "" },
+	{ "Sleep het opvuldeel voor de perforatie onder.", "Drag the fill piece for the bottom perforation.", "" },
+	{ "Het opvuldeel boven vult de perforatie boven.", "The top fill piece fills the top perforation.", "" },
+	{ "Het opvuldeel onder vult de perforatie onder.", "The bottom fill piece fills the bottom perforation.", "" },
+	{ "Teken herstelvak zet eerst de grootte in een hoek van het kader. Daarna sleep je de uitsnede die die hoek vult. Dat kan in de vier hoeken, tegelijk. Zachte rand vervaagt de overgang. 0 houdt een harde lijn. Perforatie opvullen vult elk gat met een stuk van ongeveer dezelfde grootte. Kies boven, onder, links of rechts en teken zelf het opvuldeel. Zachte rand vervaagt ook die overgang.", "Draw repair area first sets the size in a corner of the frame. Then you drag the crop that fills that corner. This works in the four corners, at the same time. Soft edge fades the join. 0 keeps a hard line. Fill perforation fills each hole with a piece of about the same size. Choose top, bottom, left or right and draw the fill piece yourself. Soft edge fades that join too.", "" },
 };
-static const int kPhraseCount = 749;
+static const int kPhraseCount = 754;

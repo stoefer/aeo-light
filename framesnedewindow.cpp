@@ -819,7 +819,8 @@ public:
 	}
 
 	void setFill(bool on, const QList<FillHole> &holes, bool leftSet, const QRect &leftSource,
-			bool rightSet, const QRect &rightSource)
+			bool rightSet, const QRect &rightSource, bool topSet, const QRect &topSource,
+			bool bottomSet, const QRect &bottomSource)
 	{
 		fillOn = on;
 		fillHoles = holes;
@@ -827,7 +828,36 @@ public:
 		fillLeft = leftSource;
 		fillRightSet = rightSet;
 		fillRight = rightSource;
+		fillTopSet = topSet;
+		fillTop = topSource;
+		fillBottomSet = bottomSet;
+		fillBottom = bottomSource;
 		update();
+	}
+
+	bool fillSourceFor(const QString &side, QRect *source) const
+	{
+		if(side == QLatin1String("left") && fillLeftSet)
+		{
+			*source = fillLeft;
+			return true;
+		}
+		if(side == QLatin1String("right") && fillRightSet)
+		{
+			*source = fillRight;
+			return true;
+		}
+		if(side == QLatin1String("top") && fillTopSet)
+		{
+			*source = fillTop;
+			return true;
+		}
+		if(side == QLatin1String("bottom") && fillBottomSet)
+		{
+			*source = fillBottom;
+			return true;
+		}
+		return false;
 	}
 
 	void setFilters(const QJsonArray &next, bool preview)
@@ -904,17 +934,19 @@ protected:
 					qMin(dragX0, dragX1), qMin(dragY0, dragY1),
 					qMax(dragX0, dragX1) + 1, qMax(dragY0, dragY1) + 1));
 		}
-		if(fillOn && fillLeftSet)
+		if(fillOn)
 		{
+			const QRect sources[4] = { fillLeft, fillRight, fillTop, fillBottom };
+			const bool set[4] = { fillLeftSet, fillRightSet, fillTopSet, fillBottomSet };
 			painter.setPen(QPen(QColor("#9ad7ff"), 2, Qt::DashLine));
 			painter.setBrush(Qt::NoBrush);
-			painter.drawRect(fullToWidget(fillLeft.left(), fillLeft.top(), fillLeft.right() + 1, fillLeft.bottom() + 1));
-		}
-		if(fillOn && fillRightSet)
-		{
-			painter.setPen(QPen(QColor("#9ad7ff"), 2, Qt::DashLine));
-			painter.setBrush(Qt::NoBrush);
-			painter.drawRect(fullToWidget(fillRight.left(), fillRight.top(), fillRight.right() + 1, fillRight.bottom() + 1));
+			for(int i = 0; i < 4; ++i)
+			{
+				if(!set[i])
+					continue;
+				painter.drawRect(fullToWidget(sources[i].left(), sources[i].top(),
+						sources[i].right() + 1, sources[i].bottom() + 1));
+			}
 		}
 		for(int i = 0; i < repairs.size(); ++i)
 		{
@@ -1405,7 +1437,8 @@ private:
 			for(int i = 0; i < fillHoles.size(); ++i)
 			{
 				const FillHole &hole = fillHoles.at(i);
-				if(hole.side != QLatin1String("left") && hole.side != QLatin1String("right"))
+				if(hole.side != QLatin1String("left") && hole.side != QLatin1String("right")
+						&& hole.side != QLatin1String("top") && hole.side != QLatin1String("bottom"))
 					continue;
 				const int marginX = qMax(2, (hole.rect.width() + 7) / 8);
 				const int marginY = qMax(2, (hole.rect.height() + 7) / 8);
@@ -1419,8 +1452,8 @@ private:
 				int sy0 = 0;
 				int sx1 = 0;
 				int sy1 = 0;
-				const bool manual = hole.side == QLatin1String("left") ? fillLeftSet : fillRightSet;
-				const QRect source = hole.side == QLatin1String("left") ? fillLeft : fillRight;
+				QRect source;
+				const bool manual = fillSourceFor(hole.side, &source);
 				if(manual)
 				{
 					sx0 = qBound(cropX0, qRound(source.left() * sx), cropX1);
@@ -1432,18 +1465,30 @@ private:
 				{
 					const int spanX = x1 - x0;
 					const int spanY = y1 - y0;
+					sx0 = x0;
+					sx1 = x1;
+					sy0 = y0;
+					sy1 = y1;
 					if(hole.side == QLatin1String("left"))
 					{
 						sx0 = x1;
 						sx1 = sx0 + spanX;
 					}
-					else
+					else if(hole.side == QLatin1String("right"))
 					{
 						sx1 = x0;
 						sx0 = sx1 - spanX;
 					}
-					sy0 = y0;
-					sy1 = sy0 + spanY;
+					else if(hole.side == QLatin1String("top"))
+					{
+						sy0 = y1;
+						sy1 = sy0 + spanY;
+					}
+					else
+					{
+						sy1 = y0;
+						sy0 = sy1 - spanY;
+					}
 					if(sx0 < cropX0)
 					{
 						sx1 -= sx0 - cropX0;
@@ -1708,8 +1753,12 @@ private:
 	QList<FillHole> fillHoles;
 	bool fillLeftSet = false;
 	bool fillRightSet = false;
+	bool fillTopSet = false;
+	bool fillBottomSet = false;
 	QRect fillLeft;
 	QRect fillRight;
+	QRect fillTop;
+	QRect fillBottom;
 	bool showFilters = false;
 	QJsonArray filters;
 	int dragX0 = 0;
@@ -1980,7 +2029,7 @@ void FrameSnedeWindow::buildUi()
 	spotToSpin->setRange(1, 1);
 	paintRangeDisplay(spotFromSpin, tr("Van: "));
 	paintRangeDisplay(spotToSpin, tr("Tot: "));
-	repairHint = i18n(new QLabel(this), "Teken herstelvak zet eerst de grootte in een hoek van het kader. Daarna sleep je de uitsnede die die hoek vult. Dat kan in de vier hoeken, tegelijk. Zachte rand vervaagt de overgang. 0 houdt een harde lijn. Perforatie opvullen vult elk gat met een stuk van ongeveer dezelfde grootte. Kies links of rechts en teken zelf het opvuldeel. Zachte rand vervaagt ook die overgang.");
+	repairHint = i18n(new QLabel(this), "Teken herstelvak zet eerst de grootte in een hoek van het kader. Daarna sleep je de uitsnede die die hoek vult. Dat kan in de vier hoeken, tegelijk. Zachte rand vervaagt de overgang. 0 houdt een harde lijn. Perforatie opvullen vult elk gat met een stuk van ongeveer dezelfde grootte. Kies boven, onder, links of rechts en teken zelf het opvuldeel. Zachte rand vervaagt ook die overgang.");
 	repairHint->setWordWrap(true);
 	repairHint->setAlignment(Qt::AlignLeft | Qt::AlignTop);
 	repairHint->setMargin(0);
@@ -2442,6 +2491,8 @@ void FrameSnedeWindow::buildUi()
 	fillSideBox = new QComboBox(this);
 	addI18nItem(fillSideBox, "Links", QString("left"));
 	addI18nItem(fillSideBox, "Rechts", QString("right"));
+	addI18nItem(fillSideBox, "Boven", QString("top"));
+	addI18nItem(fillSideBox, "Onder", QString("bottom"));
 	fillDrawButton = i18n(new QPushButton(this), "Teken opvuldeel");
 	fillClearButton = i18n(new QPushButton(this), "Wis opvuldeel");
 	QHBoxLayout *fillRow = new QHBoxLayout();
@@ -3477,7 +3528,7 @@ void FrameSnedeWindow::paintButtons()
 		fillDrawButton->setText(fillDrawMode ? tr("Sleep het opvuldeel") : tr("Teken opvuldeel"));
 	}
 	if(fillClearButton)
-		fillClearButton->setEnabled(!jobActive && (fillLeftSet || fillRightSet));
+		fillClearButton->setEnabled(!jobActive && (fillLeftSet || fillRightSet || fillTopSet || fillBottomSet));
 	repairButton->setEnabled(!jobActive && !frames.isEmpty());
 	clearRepairButton->setEnabled(!jobActive && haveRepair);
 	repairFeatherSpin->setEnabled(!jobActive);
@@ -3588,7 +3639,10 @@ void FrameSnedeWindow::syncView()
 		}
 		const QRect leftSource(fillLeft.translated(fax, fay));
 		const QRect rightSource(fillRight.translated(fax, fay));
-		view->setFill(fillOn, shown, fillLeftSet, leftSource, fillRightSet, rightSource);
+		const QRect topSource(fillTop.translated(fax, fay));
+		const QRect bottomSource(fillBottom.translated(fax, fay));
+		view->setFill(fillOn, shown, fillLeftSet, leftSource, fillRightSet, rightSource,
+				fillTopSet, topSource, fillBottomSet, bottomSource);
 	}
 	view->setFilters(frameFilters, filterPreviewBox && filterPreviewBox->isChecked());
 	showRepairs();
@@ -4621,6 +4675,8 @@ void FrameSnedeWindow::resetInputs()
 	fillDrawMode = false;
 	fillLeftSet = false;
 	fillRightSet = false;
+	fillTopSet = false;
+	fillBottomSet = false;
 	if(fillBox)
 	{
 		QSignalBlocker block(fillBox);
@@ -6264,6 +6320,24 @@ QJsonObject FrameSnedeWindow::repairObject() const
 		source.insert("bottom", fillRight.bottom() + 1);
 		repair.insert("fill_right", source);
 	}
+	if(fillTopSet)
+	{
+		QJsonObject source;
+		source.insert("left", fillTop.left());
+		source.insert("top", fillTop.top());
+		source.insert("right", fillTop.right() + 1);
+		source.insert("bottom", fillTop.bottom() + 1);
+		repair.insert("fill_top", source);
+	}
+	if(fillBottomSet)
+	{
+		QJsonObject source;
+		source.insert("left", fillBottom.left());
+		source.insert("top", fillBottom.top());
+		source.insert("right", fillBottom.right() + 1);
+		source.insert("bottom", fillBottom.bottom() + 1);
+		repair.insert("fill_bottom", source);
+	}
 	return repair;
 }
 
@@ -6337,11 +6411,14 @@ void FrameSnedeWindow::toggleFillDraw()
 		}
 	}
 	const QString side = fillSideBox ? fillSideBox->currentData().toString() : QString("left");
-	setStatus(fillDrawMode
-			? (side == QLatin1String("right")
-					? tr("Sleep het opvuldeel voor de perforatie rechts.")
-					: tr("Sleep het opvuldeel voor de perforatie links."))
-			: tr("Het opvuldeel blijft staan."), false);
+	QString dragText = tr("Sleep het opvuldeel voor de perforatie links.");
+	if(side == QLatin1String("right"))
+		dragText = tr("Sleep het opvuldeel voor de perforatie rechts.");
+	else if(side == QLatin1String("top"))
+		dragText = tr("Sleep het opvuldeel voor de perforatie boven.");
+	else if(side == QLatin1String("bottom"))
+		dragText = tr("Sleep het opvuldeel voor de perforatie onder.");
+	setStatus(fillDrawMode ? dragText : tr("Het opvuldeel blijft staan."), false);
 	syncView();
 	paintButtons();
 }
@@ -6367,6 +6444,16 @@ void FrameSnedeWindow::setFillSource(int x0, int y0, int x1, int y1)
 		fillRight = source;
 		fillRightSet = true;
 	}
+	else if(side == QLatin1String("top"))
+	{
+		fillTop = source;
+		fillTopSet = true;
+	}
+	else if(side == QLatin1String("bottom"))
+	{
+		fillBottom = source;
+		fillBottomSet = true;
+	}
 	else
 	{
 		fillLeft = source;
@@ -6381,9 +6468,14 @@ void FrameSnedeWindow::setFillSource(int x0, int y0, int x1, int y1)
 	}
 	syncView();
 	paintButtons();
-	setStatus(side == QLatin1String("right")
-			? tr("Het opvuldeel rechts vult de perforatie rechts.")
-			: tr("Het opvuldeel links vult de perforatie links."), false);
+	QString kept = tr("Het opvuldeel links vult de perforatie links.");
+	if(side == QLatin1String("right"))
+		kept = tr("Het opvuldeel rechts vult de perforatie rechts.");
+	else if(side == QLatin1String("top"))
+		kept = tr("Het opvuldeel boven vult de perforatie boven.");
+	else if(side == QLatin1String("bottom"))
+		kept = tr("Het opvuldeel onder vult de perforatie onder.");
+	setStatus(kept, false);
 }
 
 void FrameSnedeWindow::clearFillSource()
@@ -6391,6 +6483,10 @@ void FrameSnedeWindow::clearFillSource()
 	const QString side = fillSideBox ? fillSideBox->currentData().toString() : QString("left");
 	if(side == QLatin1String("right"))
 		fillRightSet = false;
+	else if(side == QLatin1String("top"))
+		fillTopSet = false;
+	else if(side == QLatin1String("bottom"))
+		fillBottomSet = false;
 	else
 		fillLeftSet = false;
 	fillDrawMode = false;
@@ -7208,6 +7304,8 @@ void FrameSnedeWindow::applyRestore(const QJsonObject &project)
 	}
 	fillLeftSet = false;
 	fillRightSet = false;
+	fillTopSet = false;
+	fillBottomSet = false;
 	if(repair.value("fill_left").isObject())
 	{
 		const QJsonObject source = repair.value("fill_left").toObject();
@@ -7221,6 +7319,20 @@ void FrameSnedeWindow::applyRestore(const QJsonObject &project)
 		fillRight = QRect(QPoint(source.value("left").toInt(), source.value("top").toInt()),
 				QPoint(source.value("right").toInt() - 1, source.value("bottom").toInt() - 1));
 		fillRightSet = fillRight.width() >= 2 && fillRight.height() >= 2;
+	}
+	if(repair.value("fill_top").isObject())
+	{
+		const QJsonObject source = repair.value("fill_top").toObject();
+		fillTop = QRect(QPoint(source.value("left").toInt(), source.value("top").toInt()),
+				QPoint(source.value("right").toInt() - 1, source.value("bottom").toInt() - 1));
+		fillTopSet = fillTop.width() >= 2 && fillTop.height() >= 2;
+	}
+	if(repair.value("fill_bottom").isObject())
+	{
+		const QJsonObject source = repair.value("fill_bottom").toObject();
+		fillBottom = QRect(QPoint(source.value("left").toInt(), source.value("top").toInt()),
+				QPoint(source.value("right").toInt() - 1, source.value("bottom").toInt() - 1));
+		fillBottomSet = fillBottom.width() >= 2 && fillBottom.height() >= 2;
 	}
 	fillDrawMode = false;
 	const QJsonArray savedSpots = repair.value("spots").toArray();

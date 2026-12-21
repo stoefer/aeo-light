@@ -190,6 +190,46 @@ def test_a_hole_is_filled_from_a_piece_of_the_same_size():
     assert kept[2, 4].tolist() == [200, 10, 10]
 
 
+def test_a_top_hole_uses_its_own_fill_piece():
+    from framesnede.crop import CropBox
+    from framesnede.repair import clean_repair, cover_holes
+
+    image = np.zeros((40, 40, 3), dtype=np.uint8)
+    image[:, :] = (12, 40, 70)
+    image[2:10, 12:24] = (250, 250, 250)
+    image[30:38, 12:24] = (30, 90, 160)
+    box = CropBox(0, 0, 40, 40)
+    filled = cover_holes(
+        image,
+        box,
+        [{"x": 12, "y": 2, "width": 12, "height": 8, "side": "top"}],
+        anchor_x=10,
+        anchor_y=10,
+    )
+    assert filled[5, 16].tolist() == [12, 40, 70]
+    kept = cover_holes(
+        image,
+        box,
+        [{"x": 12, "y": 2, "width": 12, "height": 8, "side": "top"}],
+        anchor_x=10,
+        anchor_y=10,
+        sources={"top": {"left": 2, "right": 14, "top": 20, "bottom": 28}},
+    )
+    assert kept[5, 16].tolist() == [30, 90, 160]
+    cleaned = clean_repair(
+        {
+            "feather": 0,
+            "patches": [],
+            "fill_perforation": True,
+            "fill_top": {"left": 2, "right": 14, "top": 20, "bottom": 28},
+            "fill_bottom": {"left": 2, "right": 14, "top": -8, "bottom": 0},
+        }
+    )
+    assert cleaned is not None
+    assert cleaned["fill_top"]["top"] == 20
+    assert cleaned["fill_bottom"]["bottom"] == 0
+
+
 def test_fill_off_keeps_the_perforation():
     from PIL import Image
 
