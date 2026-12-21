@@ -32,6 +32,7 @@ from .detect import (
 from .pair import choose_reference
 from .images import list_frames, load_frame, save_frame, to_rgb8
 from .imprint import apply_imprints, clean_imprints
+from .watermark import apply_watermark, clean_watermark
 from .filters import apply_filters, clean_filters
 from .repair import clean_repair, cover_holes, repair_crop
 
@@ -137,6 +138,7 @@ def process_folder(
     fixed: dict | None = None,
     range_names: set[str] | None = None,
     filters: list | None = None,
+    watermark: dict | None = None,
 ) -> BatchResult:
     if side == "auto":
         raise ValueError("Zet de kant vast voordat de map verwerkt wordt.")
@@ -160,6 +162,7 @@ def process_folder(
     locked = offsets.normalized()
     texts = clean_imprints(imprints)
     looks = clean_filters(filters)
+    mark = clean_watermark(watermark)
     numbers = {path.name: index for index, path in enumerate(frames, start=1)}
     pending = [path for path in frames if not skip_names or path.name not in skip_names]
     if only_names is not None:
@@ -208,6 +211,7 @@ def process_folder(
             pair=pair,
             fixed=fixed,
             filters=looks,
+            watermark=mark,
         )
         results.append(outcome)
         if on_result:
@@ -606,6 +610,7 @@ def _apply_fixed_reference(
     repair: dict | None,
     frame_number: int,
     filters: list | None = None,
+    watermark: dict | None = None,
     side: str = "",
     band_fraction: float = 0.36,
     sensitivity: float = DEFAULT_SENSITIVITY,
@@ -693,6 +698,8 @@ def _apply_fixed_reference(
         cropped = apply_imprints(cropped, imprints, frame_number)
     if filters:
         cropped = apply_filters(cropped, filters)
+    if watermark:
+        cropped = apply_watermark(cropped, watermark)
     sound = None
     if sound_box is not None and geluid_dir is not None:
         sound = image.crop((sound_box.left, sound_box.top, sound_box.right, sound_box.bottom))
@@ -738,6 +745,7 @@ def _process_one(
     pair: dict | None = None,
     fixed: dict | None = None,
     filters: list | None = None,
+    watermark: dict | None = None,
 ) -> FrameResult:
     try:
         image = load_frame(source)
@@ -765,6 +773,7 @@ def _process_one(
             repair=repair,
             frame_number=frame_number,
             filters=filters,
+            watermark=watermark,
             side=side,
             band_fraction=band_fraction,
             sensitivity=sensitivity,
@@ -910,6 +919,8 @@ def _process_one(
         cropped = apply_imprints(cropped, imprints, frame_number)
     if filters:
         cropped = apply_filters(cropped, filters)
+    if watermark:
+        cropped = apply_watermark(cropped, watermark)
     sound = None
     if sound_box is not None:
         sound = image.crop((sound_box.left, sound_box.top, sound_box.right, sound_box.bottom))

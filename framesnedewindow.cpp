@@ -59,6 +59,7 @@
 #include <QPaintEvent>
 #include <QPen>
 #include <QProcess>
+#include <QShortcut>
 #include <QTextStream>
 #include <algorithm>
 #include <QProcessEnvironment>
@@ -682,6 +683,19 @@ public:
 	std::function<void(int, int, int, int)> onFrame;
 	std::function<void(int, int, int, int)> onHole;
 	std::function<void(int, int, int, int)> onSecond;
+	std::function<void()> onEditStart;
+	std::function<void()> onEditEnd;
+
+	struct Mark {
+		QString text;
+		QString logo;
+		QString place;
+		QString color;
+		int shift = 0;
+		int size = 28;
+		int logoSize = 80;
+		int transparency = 40;
+	};
 
 	explicit FrameSnedeView(QWidget *parent = 0)
 		: QWidget(parent)
@@ -748,6 +762,12 @@ public:
 	{
 		stamps = next;
 		stampFrame = frameNumber < 1 ? 1 : frameNumber;
+		update();
+	}
+
+	void setWatermark(const Mark &next)
+	{
+		watermark = next;
 		update();
 	}
 
@@ -940,6 +960,7 @@ protected:
 					anchorX + left, anchorY + top, anchorX + right, anchorY + bottom);
 			painter.drawRect(crop);
 			paintStamps(painter, crop);
+			paintWatermark(painter, crop);
 		}
 		if(draggingFrame)
 		{
@@ -997,6 +1018,8 @@ protected:
 			return;
 		if(drawFrame)
 		{
+			if(onEditStart)
+				onEditStart();
 			const QPointF full = widgetToFull(event->pos());
 			draggingFrame = true;
 			dragX0 = dragX1 = qRound(full.x());
@@ -1006,6 +1029,8 @@ protected:
 		}
 		if(repairMode)
 		{
+			if(onEditStart)
+				onEditStart();
 			const QPointF full = widgetToFull(event->pos());
 			draggingRepair = true;
 			dragX0 = dragX1 = qRound(full.x());
@@ -1015,6 +1040,8 @@ protected:
 		const DragKind holeHit = hitHole(event->pos());
 		if(holeHit != DragNone)
 		{
+			if(onEditStart)
+				onEditStart();
 			drag = holeHit;
 			dragSecond = false;
 			origin = widgetToFull(event->pos());
@@ -1024,6 +1051,8 @@ protected:
 		const DragKind secondHit = hitSecond(event->pos());
 		if(secondHit != DragNone)
 		{
+			if(onEditStart)
+				onEditStart();
 			drag = secondHit;
 			dragSecond = true;
 			origin = widgetToFull(event->pos());
@@ -1032,6 +1061,8 @@ protected:
 		}
 		if(hitPartner(event->pos()))
 		{
+			if(onEditStart)
+				onEditStart();
 			drag = DragPerfMove;
 			dragSecond = false;
 			origin = widgetToFull(event->pos());
@@ -1042,6 +1073,8 @@ protected:
 		dragSecond = false;
 		if(drag == DragNone)
 			return;
+		if(onEditStart)
+			onEditStart();
 		origin = widgetToFull(event->pos());
 		baseL = left;
 		baseR = right;
@@ -1128,11 +1161,15 @@ protected:
 				else if(!frame && onRepair)
 					onRepair(x0, y0, x1, y1);
 			}
+			if(onEditEnd)
+				onEditEnd();
 			update();
 			return;
 		}
 		drag = DragNone;
 		dragSecond = false;
+		if(onEditEnd)
+			onEditEnd();
 		updateCursor(event->pos());
 	}
 
@@ -1692,6 +1729,73 @@ private:
 		painter.restore();
 	}
 
+	void paintWatermark(QPainter &painter, const QRectF &crop)
+	{
+		if(crop.width() < 4.0 || right - left < 8 || watermark.transparency >= 100)
+			return;
+		const QString text = watermark.text.trimmed();
+		const bool haveLogo = !watermark.logo.isEmpty() && QFileInfo(watermark.logo).isFile();
+		if(text.isEmpty() && !haveLogo)
+			return;
+		painter.save();
+		painter.setClipRect(crop);
+		const double scale = crop.width() / double(right - left);
+		const int margin = qMax(2, qRound(12.0 * scale));
+		const QRectF area = crop.adjusted(margin, margin, -margin, -margin);
+		const int alpha = qRound((100 - watermark.transparency) * 255.0 / 100.0);
+		Qt::Alignment align = Qt::AlignHCenter | Qt::AlignVCenter;
+		const QString place = watermark.place;
+		if(place.endsWith("left"))
+			align = Qt::AlignLeft;
+		else if(place.endsWith("right"))
+			align = Qt::AlignRight;
+		else
+			align = Qt::AlignHCenter;
+		if(place.startsWith("top"))
+			align |= Qt::AlignTop;
+		else if(place.startsWith("bottom"))
+			align |= Qt::AlignBottom;
+		else
+			align |= Qt::AlignVCenter;
+		if(haveLogo)
+		{
+			QImage logo(watermark.logo);
+			if(!logo.isNull())
+			{
+				const int limit = qMax(8, qRound(watermark.logoSize * scale));
+				logo = logo.scaled(limit, limit, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+				QRect box(0, 0, logo.width(), logo.height());
+				box.moveCenter(area.center().toPoint());
+				if(align & Qt::AlignLeft)
+					box.moveLeft(qRound(area.left()));
+				else if(align & Qt::AlignRight)
+					box.moveRight(qRound(area.right()));
+				if(align & Qt::AlignTop)
+					box.moveTop(qRound(area.top()) + qRound(watermark.shift * scale));
+				else if(align & Qt::AlignBottom)
+					box.moveBottom(qRound(area.bottom()) + qRound(watermark.shift * scale));
+				else
+					box.moveTop(box.top() + qRound(watermark.shift * scale));
+				painter.setOpacity(alpha / 255.0);
+				painter.drawImage(box, logo);
+				painter.setOpacity(1.0);
+			}
+		}
+		if(!text.isEmpty())
+		{
+			QFont font = painter.font();
+			font.setPixelSize(qMax(8, qRound(watermark.size * scale)));
+			painter.setFont(font);
+			QColor color(watermark.color);
+			if(!color.isValid())
+				color = QColor("#ffffff");
+			color.setAlpha(alpha);
+			painter.setPen(color);
+			painter.drawText(area.translated(0, qRound(watermark.shift * scale)), align, text);
+		}
+		painter.restore();
+	}
+
 	void updateCursor(const QPoint &pos)
 	{
 		if(drawFrame)
@@ -1756,6 +1860,7 @@ private:
 	QRect baseHole;
 	DragKind drag = DragNone;
 	QList<Stamp> stamps;
+	Mark watermark;
 	int stampFrame = 1;
 	int pendingX0 = 0;
 	int pendingY0 = 0;
@@ -1891,6 +1996,15 @@ void FrameSnedeWindow::buildUi()
 	};
 	view->onSecond = [this](int x, int y, int w, int h) {
 		placeSecondHole(x, y, w, h);
+	};
+	view->onEditStart = [this]() {
+		if(jobActive || restoringHistory)
+			return;
+		rememberEdit();
+		editGesture = true;
+	};
+	view->onEditEnd = [this]() {
+		editGesture = false;
 	};
 
 	sourceEdit = new QLineEdit(this);
@@ -2070,6 +2184,37 @@ void FrameSnedeWindow::buildUi()
 	addI18nItem(imprintPlace, "Linksonder", QString("bottom-left"));
 	addI18nItem(imprintPlace, "Midden onder", QString("bottom-center"));
 	addI18nItem(imprintPlace, "Rechtsonder", QString("bottom-right"));
+	watermarkText = new QLineEdit(this);
+	watermarkText->setMaxLength(80);
+	markPlaceholder(watermarkText, "Tekst van het watermerk");
+	watermarkLogo = new QLineEdit(this);
+	watermarkLogo->setReadOnly(true);
+	markPlaceholder(watermarkLogo, "Geen logo");
+	watermarkLogoButton = i18n(new QPushButton(this), "Kies logo");
+	watermarkClearButton = i18n(new QPushButton(this), "Wis logo");
+	watermarkPlace = new QComboBox(this);
+	addI18nItem(watermarkPlace, "Linksboven", QString("top-left"));
+	addI18nItem(watermarkPlace, "Midden boven", QString("top-center"));
+	addI18nItem(watermarkPlace, "Rechtsboven", QString("top-right"));
+	addI18nItem(watermarkPlace, "Links", QString("middle-left"));
+	addI18nItem(watermarkPlace, "Midden", QString("middle-center"));
+	addI18nItem(watermarkPlace, "Rechts", QString("middle-right"));
+	addI18nItem(watermarkPlace, "Linksonder", QString("bottom-left"));
+	addI18nItem(watermarkPlace, "Midden onder", QString("bottom-center"));
+	addI18nItem(watermarkPlace, "Rechtsonder", QString("bottom-right"));
+	watermarkPlace->setCurrentIndex(8);
+	watermarkColorButton = i18n(new QPushButton(this), "#ffffff");
+	watermarkTransparency = new QSpinBox(this);
+	watermarkTransparency->setRange(0, 100);
+	watermarkTransparency->setValue(40);
+	watermarkSize = new QSpinBox(this);
+	watermarkSize->setRange(8, 400);
+	watermarkSize->setValue(28);
+	watermarkLogoSize = new QSpinBox(this);
+	watermarkLogoSize->setRange(8, 800);
+	watermarkLogoSize->setValue(80);
+	watermarkShift = new QSpinBox(this);
+	watermarkShift->setRange(-4000, 4000);
 	imprintColorButton = i18n(new QPushButton(this), "#ffffff");
 	imprintTransparency = new QSpinBox(this);
 	imprintTransparency->setRange(0, 100);
@@ -2098,6 +2243,8 @@ void FrameSnedeWindow::buildUi()
 	addI18nItem(sideBox, "Rechts", QString("right"));
 	addI18nItem(sideBox, "Boven", QString("top"));
 	addI18nItem(sideBox, "Onder", QString("bottom"));
+	heldEdge = edgeBox->currentData().toString();
+	heldSide = sideBox->currentData().toString();
 	sensitivitySlider = new QSlider(Qt::Horizontal, this);
 	sensitivitySlider->setRange(0, 100);
 	sensitivitySlider->setValue(sensitivity);
@@ -2114,6 +2261,7 @@ void FrameSnedeWindow::buildUi()
 	addI18nItem(secondSideBox, "Boven", QString("top"));
 	addI18nItem(secondSideBox, "Onder", QString("bottom"));
 	secondSideBox->setCurrentIndex(1);
+	heldSecondSide = secondSideBox->currentData().toString();
 	pairSlider = new QSlider(Qt::Horizontal, this);
 	pairSlider->setRange(0, 100);
 	pairSlider->setValue(pairSens);
@@ -2195,6 +2343,10 @@ void FrameSnedeWindow::buildUi()
 	QHBoxLayout *cropTools = new QHBoxLayout();
 	cropTools->addWidget(sectionStopButton, 1);
 	cropTools->addWidget(resetInputsButton, 1);
+	undoButton = i18n(new QPushButton(this), "Ongedaan");
+	redoButton = i18n(new QPushButton(this), "Opnieuw");
+	cropTools->addWidget(undoButton, 1);
+	cropTools->addWidget(redoButton, 1);
 	sourceLayout->addLayout(cropTools);
 	sourceLayout->addWidget(referenceBox);
 	QHBoxLayout *referenceRow = new QHBoxLayout();
@@ -2223,6 +2375,9 @@ void FrameSnedeWindow::buildUi()
 	paintGold(mp4Button);
 	mp4Row->addWidget(mp4Button, 1);
 	sourceLayout->addLayout(mp4Row);
+	mp4Eta = i18n(new QLabel(this), "Resterende tijd: -");
+	mp4Eta->setWordWrap(true);
+	sourceLayout->addWidget(mp4Eta);
 	QLabel *faultSearchTitle = i18n(new QLabel(this), "Zoek foute frames");
 	faultSearchTitle->setStyleSheet("QLabel { color: #f2d48a; font-size: 15px; font-weight: 600; }");
 	sourceLayout->addWidget(faultSearchTitle);
@@ -2479,6 +2634,26 @@ void FrameSnedeWindow::buildUi()
 	addI18nRow(imprintForm, "Van frame", imprintStart);
 	addI18nRow(imprintForm, "Tot frame", imprintEnd);
 	imprintLayout->addLayout(imprintForm);
+	QLabel *watermarkTitle = i18n(new QLabel(this), "Watermerk");
+	watermarkTitle->setStyleSheet("QLabel { color: #f2d48a; font-size: 15px; font-weight: 600; }");
+	imprintLayout->addWidget(watermarkTitle);
+	QLabel *watermarkHint = i18n(new QLabel(this), "Het watermerk komt op elk uitgesneden frame, als tekst, als logo, of allebei. Transparantie 0 is dekkend, 100 is onzichtbaar.");
+	watermarkHint->setWordWrap(true);
+	imprintLayout->addWidget(watermarkHint);
+	imprintLayout->addWidget(watermarkText);
+	QHBoxLayout *logoRow = new QHBoxLayout();
+	logoRow->addWidget(watermarkLogo, 1);
+	logoRow->addWidget(watermarkLogoButton);
+	logoRow->addWidget(watermarkClearButton);
+	imprintLayout->addLayout(logoRow);
+	QFormLayout *watermarkForm = new QFormLayout();
+	addI18nRow(watermarkForm, "Plaats", watermarkPlace);
+	addI18nRow(watermarkForm, "Kleur", watermarkColorButton);
+	addI18nRow(watermarkForm, "Transparantie", watermarkTransparency);
+	addI18nRow(watermarkForm, "Grootte", watermarkSize);
+	addI18nRow(watermarkForm, "Logo grootte", watermarkLogoSize);
+	addI18nRow(watermarkForm, "Omlaag", watermarkShift);
+	imprintLayout->addLayout(watermarkForm);
 	imprintLayout->addStretch(1);
 	tabs->addTab(scrollPage(imprintTab), tr("Inprint"));
 	tabs->addTab(scrollPage(faultTab), tr("Foute frames"));
@@ -2595,6 +2770,48 @@ void FrameSnedeWindow::buildUi()
 	connect(chooseOutputButton, &QPushButton::clicked, this, [this]() { chooseOutput(); });
 	connect(processButton, &QPushButton::clicked, this, [this]() { startProcess(); });
 	connect(mp4Button, &QPushButton::clicked, this, [this]() { exportMp4(); });
+	connect(undoButton, &QPushButton::clicked, this, [this]() { undoEdit(); });
+	connect(redoButton, &QPushButton::clicked, this, [this]() { redoEdit(); });
+	editBurstTimer = new QTimer(this);
+	editBurstTimer->setSingleShot(true);
+	connect(editBurstTimer, &QTimer::timeout, this, [this]() { editBurst = false; });
+	QShortcut *undoKeys = new QShortcut(QKeySequence(QString("Ctrl+Z")), this);
+	undoKeys->setContext(Qt::WidgetWithChildrenShortcut);
+	connect(undoKeys, &QShortcut::activated, this, [this]() { undoEdit(); });
+	QShortcut *redoKeys = new QShortcut(QKeySequence(QString("Alt+Z")), this);
+	redoKeys->setContext(Qt::WidgetWithChildrenShortcut);
+	connect(redoKeys, &QShortcut::activated, this, [this]() { redoEdit(); });
+	connect(watermarkText, &QLineEdit::textEdited, this, [this](const QString &) { writeWatermark(); });
+	connect(watermarkLogoButton, &QPushButton::clicked, this, [this]() { chooseWatermarkLogo(); });
+	connect(watermarkClearButton, &QPushButton::clicked, this, [this]() { clearWatermarkLogo(); });
+	connect(watermarkPlace, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
+			this, [this](int) { writeWatermark(); });
+	connect(watermarkColorButton, &QPushButton::clicked, this, [this]() {
+		const QColor picked = QColorDialog::getColor(QColor(watermarkColorButton->text()), this, tr("Kleur van het watermerk"));
+		if(!picked.isValid())
+			return;
+		rememberEdit();
+		watermarkColorButton->setText(picked.name());
+		watermarkColorButton->setStyleSheet(QString("QPushButton { background: %1; color: #111111; }").arg(picked.name()));
+		writeWatermark();
+	});
+	connect(watermarkTransparency, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
+			this, [this](int) { writeWatermark(); });
+	connect(watermarkSize, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
+			this, [this](int) { writeWatermark(); });
+	connect(watermarkLogoSize, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
+			this, [this](int) { writeWatermark(); });
+	connect(watermarkShift, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
+			this, [this](int) { writeWatermark(); });
+	watermarkColorButton->setStyleSheet("QPushButton { background: #ffffff; color: #111111; }");
+	heldWatermark = watermarkObject();
+	heldShift = shiftSpin ? shiftSpin->value() : 0;
+	connect(shiftSpin, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
+			this, [this](int value) {
+		if(!applying && !restoringHistory)
+			noteEdit();
+		heldShift = value;
+	});
 	connect(processPauseButton, &QPushButton::clicked, this, [this]() { pauseRunningJob(); });
 	connect(processResumeButton, &QPushButton::clicked, this, [this]() { continuePaused(QString("process")); });
 	connect(sourceScanButton, &QPushButton::clicked, this, [this]() { arm(ConfirmScan); });
@@ -2627,6 +2844,7 @@ void FrameSnedeWindow::buildUi()
 		QListWidgetItem *row = filterAvailable->currentItem();
 		if(!row || frameFilters.size() >= 16)
 			return;
+		rememberEdit();
 		frameFilters.append(defaultFilter(row->data(Qt::UserRole).toString()));
 		refreshFilterLists();
 		filterActive->setCurrentRow(frameFilters.size() - 1);
@@ -2636,6 +2854,7 @@ void FrameSnedeWindow::buildUi()
 		const int row = filterActive->currentRow();
 		if(row < 0 || row >= frameFilters.size())
 			return;
+		rememberEdit();
 		frameFilters.removeAt(row);
 		refreshFilterLists();
 		syncView();
@@ -2644,6 +2863,7 @@ void FrameSnedeWindow::buildUi()
 		const int row = filterActive->currentRow();
 		if(row <= 0 || row >= frameFilters.size())
 			return;
+		rememberEdit();
 		const QJsonValue item = frameFilters.at(row);
 		frameFilters.removeAt(row);
 		frameFilters.insert(row - 1, item);
@@ -2655,6 +2875,7 @@ void FrameSnedeWindow::buildUi()
 		const int row = filterActive->currentRow();
 		if(row < 0 || row + 1 >= frameFilters.size())
 			return;
+		rememberEdit();
 		const QJsonValue item = frameFilters.at(row);
 		frameFilters.removeAt(row);
 		frameFilters.insert(row + 1, item);
@@ -2707,6 +2928,8 @@ void FrameSnedeWindow::buildUi()
 	});
 	connect(tweenButton, &QPushButton::clicked, this, [this]() { armTween(); });
 	connect(fillBox, &QCheckBox::toggled, this, [this](bool checked) {
+		if(!applying && !restoringHistory)
+			rememberEdit();
 		fillOn = checked;
 		syncView();
 	});
@@ -2717,6 +2940,8 @@ void FrameSnedeWindow::buildUi()
 	connect(repairButton, &QPushButton::clicked, this, [this]() { toggleRepair(); });
 	connect(repairFeatherSpin, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
 			this, [this](int value) {
+		if(!applying && !restoringHistory)
+			noteEdit();
 		repairFeather = qMax(0, value);
 		syncView();
 	});
@@ -2725,16 +2950,27 @@ void FrameSnedeWindow::buildUi()
 	connect(clearSpotButton, &QPushButton::clicked, this, [this]() { clearSpots(); });
 	connect(spotFeatherSpin, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
 			this, [this](int value) {
+		if(!applying && !restoringHistory)
+			noteEdit();
 		spotFeather = qMax(0, value);
 		syncView();
 	});
 	connect(spotFromSpin, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
-			this, [this](int) { syncView(); });
+			this, [this](int) {
+		if(!applying && !restoringHistory)
+			noteEdit();
+		syncView();
+	});
 	connect(spotToSpin, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
-			this, [this](int) { syncView(); });
+			this, [this](int) {
+		if(!applying && !restoringHistory)
+			noteEdit();
+		syncView();
+	});
 	connect(addImprintButton, &QPushButton::clicked, this, [this]() {
 		if(imprints.size() >= 9)
 			return;
+		rememberEdit();
 		imprints.append(blankImprint());
 		imprintRow = imprints.size() - 1;
 		refreshImprintList();
@@ -2744,6 +2980,7 @@ void FrameSnedeWindow::buildUi()
 	connect(removeImprintButton, &QPushButton::clicked, this, [this]() {
 		if(imprintRow < 0 || imprintRow >= imprints.size())
 			return;
+		rememberEdit();
 		imprints.removeAt(imprintRow);
 		const int next = qMin(imprintRow, imprints.size() - 1);
 		refreshImprintList();
@@ -2798,6 +3035,8 @@ void FrameSnedeWindow::buildUi()
 		}
 	}
 	connect(lockBox, &QCheckBox::toggled, this, [this](bool checked) {
+		if(!applying && !restoringHistory)
+			rememberEdit();
 		cropLocked = checked;
 		if(!checked && pairOn && !applying)
 		{
@@ -2812,11 +3051,17 @@ void FrameSnedeWindow::buildUi()
 	});
 	connect(pairBox, &QCheckBox::toggled, this, [this](bool checked) {
 		if(!applying)
+		{
+			if(!restoringHistory)
+				rememberEdit();
 			setPairEnabled(checked);
+		}
 	});
 	connect(secondBox, &QCheckBox::toggled, this, [this](bool checked) {
 		if(applying)
 			return;
+		if(!restoringHistory)
+			rememberEdit();
 		secondOn = checked;
 		if(checked)
 		{
@@ -2847,10 +3092,14 @@ void FrameSnedeWindow::buildUi()
 			this, [this](int) {
 		if(applying || !secondOn)
 			return;
+		if(!restoringHistory)
+			rememberCombo(QString("secondSide"), heldSecondSide);
+		heldSecondSide = secondSideBox->currentData().toString();
 		secondPadLeft = secondPadTop = secondPadRight = secondPadBottom = 0;
 		if(!frames.isEmpty())
 			loadFrame(index);
 	});
+	connect(pairSlider, &QSlider::sliderPressed, this, [this]() { rememberEdit(); });
 	connect(pairSlider, static_cast<void (QSlider::*)(int)>(&QSlider::valueChanged),
 			this, [this](int value) {
 		pairSens = value;
@@ -2865,11 +3114,17 @@ void FrameSnedeWindow::buildUi()
 	connect(faultBrowseBox, &QCheckBox::toggled, this, [this](bool checked) { applyBrowse(checked); });
 	connect(edgeBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
 			this, [this](int) {
+		if(!applying && !restoringHistory)
+			rememberCombo(QString("edge"), heldEdge);
+		heldEdge = edgeBox->currentData().toString();
 		if(!applying && !frames.isEmpty())
 			loadFrame(index);
 	});
 	connect(sideBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
 			this, [this](int) {
+		if(!applying && !restoringHistory)
+			rememberCombo(QString("side"), heldSide);
+		heldSide = sideBox->currentData().toString();
 		if(!applying && pairOn)
 		{
 			clearPair(false);
@@ -2878,6 +3133,7 @@ void FrameSnedeWindow::buildUi()
 		if(!applying && !frames.isEmpty())
 			loadFrame(index);
 	});
+	connect(sensitivitySlider, &QSlider::sliderPressed, this, [this]() { rememberEdit(); });
 	connect(sensitivitySlider, static_cast<void (QSlider::*)(int)>(&QSlider::valueChanged),
 			this, [this](int value) {
 		sensitivity = value;
@@ -2888,6 +3144,7 @@ void FrameSnedeWindow::buildUi()
 		if(!frames.isEmpty())
 			loadFrame(index);
 	});
+	connect(bandSlider, &QSlider::sliderPressed, this, [this]() { rememberEdit(); });
 	connect(bandSlider, static_cast<void (QSlider::*)(int)>(&QSlider::valueChanged),
 			this, [this](int value) {
 		band = value / 100.0;
@@ -2901,6 +3158,8 @@ void FrameSnedeWindow::buildUi()
 	const auto readPad = [this](int) {
 		if(applying)
 			return;
+		noteEdit();
+		historyNoted = true;
 		padLeft = padLeftSpin->value();
 		padRight = padRightSpin->value();
 		padTop = padTopSpin->value();
@@ -2910,6 +3169,7 @@ void FrameSnedeWindow::buildUi()
 		applyHolePad();
 		tieCropToHole();
 		syncView();
+		historyNoted = false;
 	};
 	connect(padLeftSpin, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged), this, readPad);
 	connect(padRightSpin, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged), this, readPad);
@@ -3422,6 +3682,7 @@ void FrameSnedeWindow::paintButtons()
 	processButton->setEnabled(canRun && !outputDir.trimmed().isEmpty());
 	if(mp4Button)
 		mp4Button->setEnabled(!jobActive && !mp4Process && !outputDir.trimmed().isEmpty());
+	paintHistoryButtons();
 	if(mp4FpsSpin)
 		mp4FpsSpin->setEnabled(!mp4Process);
 	stopButton->setEnabled(jobActive || mp4Process);
@@ -3710,6 +3971,8 @@ bool FrameSnedeWindow::applyOffsets(int left, int right, int top, int bottom, bo
 {
 	if(right - left < 8 || bottom - top < 8)
 		return false;
+	if(fromUser && !historyNoted && !editGesture && !restoringHistory)
+		rememberEdit();
 	applying = true;
 	offLeft = left;
 	offRight = right;
@@ -4203,6 +4466,7 @@ QJsonObject FrameSnedeWindow::jobBody(bool subset) const
 	body.insert("imprints", texts);
 	body.insert("repair", repairObject());
 	body.insert("filters", frameFilters);
+	body.insert("watermark", watermarkObject());
 	if(pairOn && cropLocked)
 		body.insert("pair", pairObject());
 	else
@@ -4589,13 +4853,23 @@ void FrameSnedeWindow::exportMp4()
 	list.close();
 	mp4Process = new QProcess(this);
 	hideConsole(mp4Process);
+	mp4Total = names.size();
+	mp4Done = 0;
+	mp4StartedMs = QDateTime::currentMSecsSinceEpoch();
+	mp4Progress.clear();
+	if(mp4Eta)
+		mp4Eta->setText(tr("Resterende tijd: berekenen..."));
+	connect(mp4Process, &QProcess::readyReadStandardOutput, this, [this]() { readMp4Progress(); });
 	connect(mp4Process, static_cast<void (QProcess::*)(int, QProcess::ExitStatus)>(&QProcess::finished),
 			this, [this](int code, QProcess::ExitStatus) {
+		readMp4Progress();
 		const QString detail = lastLine(mp4Process->readAllStandardError());
 		mp4Process->deleteLater();
 		mp4Process = 0;
 		QFile::remove(mp4ListPath);
 		paintButtons();
+		if(mp4Eta)
+			mp4Eta->setText(tr("Resterende tijd: -"));
 		if(mp4Canceled)
 		{
 			mp4Canceled = false;
@@ -4611,13 +4885,15 @@ void FrameSnedeWindow::exportMp4()
 			return;
 		mp4Process->deleteLater();
 		mp4Process = 0;
+		if(mp4Eta)
+			mp4Eta->setText(tr("Resterende tijd: -"));
 		QFile::remove(mp4ListPath);
 		paintButtons();
 		setStatus(tr("FFmpeg is niet gevonden."), true);
 	});
 	const int fps = mp4FpsSpin ? mp4FpsSpin->value() : 24;
 	QStringList args;
-	args << "-y" << "-r" << QString::number(fps)
+	args << "-y" << "-progress" << "pipe:1" << "-nostats" << "-r" << QString::number(fps)
 			<< "-f" << "concat" << "-safe" << "0" << "-i" << mp4ListPath
 			<< "-vf" << QString("scale=%1:%2").arg(width).arg(height)
 			<< "-c:v" << "libx264" << "-pix_fmt" << "yuv420p" << "-movflags" << "+faststart"
@@ -4648,6 +4924,7 @@ void FrameSnedeWindow::resetInputs()
 {
 	if(jobActive)
 		return;
+	rememberEdit();
 	applying = true;
 	if(edgeBox)
 		edgeBox->setCurrentIndex(0);
@@ -4694,6 +4971,7 @@ void FrameSnedeWindow::resetInputs()
 	cropLocked = false;
 	if(shiftSpin)
 		shiftSpin->setValue(0);
+	heldShift = 0;
 	if(repairFeatherSpin)
 		repairFeatherSpin->setValue(0);
 	haveRepair = false;
@@ -4748,6 +5026,7 @@ void FrameSnedeWindow::resetInputs()
 		imprintEnd->setValue(1000000);
 	imprintGuard = false;
 	refreshImprintList();
+	loadWatermark(QJsonObject());
 	if(tweenSpanSpin)
 		tweenSpanSpin->setValue(1);
 	if(tweenCountSpin)
@@ -5832,6 +6111,7 @@ void FrameSnedeWindow::writeImprintRow()
 {
 	if(imprintGuard)
 		return;
+	noteEdit();
 	if(imprintRow < 0 || imprintRow >= imprints.size())
 	{
 		if(imprints.size() >= 9)
@@ -5993,6 +6273,8 @@ void FrameSnedeWindow::placeSecondHole(int x, int y, int w, int h)
 {
 	if(!secondOn || rawSecond.isNull() || w < 8 || h < 8)
 		return;
+	if(!editGesture && !historyNoted)
+		rememberEdit();
 	secondPadLeft = rawSecond.x() - x;
 	secondPadRight = (x + w) - (rawSecond.x() + rawSecond.width());
 	secondPadTop = rawSecond.y() - y;
@@ -6007,6 +6289,9 @@ void FrameSnedeWindow::placeHole(int x, int y, int w, int h)
 	const QRect raw = measured ? rawPerf : rawManual;
 	if(raw.isNull() || w < 8 || h < 8)
 		return;
+	if(!editGesture && !historyNoted)
+		rememberEdit();
+	historyNoted = true;
 	if(!measured)
 		manualWindow = true;
 	padLeft = raw.x() - x;
@@ -6016,6 +6301,7 @@ void FrameSnedeWindow::placeHole(int x, int y, int w, int h)
 	applyHolePad();
 	tieCropToHole();
 	syncView();
+	historyNoted = false;
 }
 
 void FrameSnedeWindow::tieCropToHole()
@@ -6189,6 +6475,9 @@ void FrameSnedeWindow::toggleDrawFrame()
 
 void FrameSnedeWindow::setFrameRect(int x0, int y0, int x1, int y1)
 {
+	if(!editGesture)
+		rememberEdit();
+	historyNoted = true;
 	drawFrameMode = false;
 	if(realPerf || haveManual)
 	{
@@ -6207,10 +6496,12 @@ void FrameSnedeWindow::setFrameRect(int x0, int y0, int x1, int y1)
 		setStatus(tr("Teken een grotere rechthoek om het beeld."), true);
 		syncView();
 		paintButtons();
+		historyNoted = false;
 		return;
 	}
 	fallback = false;
 	applyOffsets(left, right, top, bottom, true);
+	historyNoted = false;
 	if(refW == 0)
 	{
 		refW = fullW;
@@ -6243,6 +6534,7 @@ void FrameSnedeWindow::toggleSpot()
 
 void FrameSnedeWindow::clearSpots()
 {
+	rememberEdit();
 	spotMode = false;
 	spotPatches = QJsonArray();
 	syncView();
@@ -6278,6 +6570,8 @@ void FrameSnedeWindow::setSpotRect(int x0, int y0, int x1, int y1)
 		setStatus(tr("Er staan al acht vulvlakken. Wis het vulvlak om opnieuw te beginnen."), true);
 		return;
 	}
+	if(!editGesture)
+		rememberEdit();
 	QJsonObject spot;
 	spot.insert("left", left - ax);
 	spot.insert("right", right - ax);
@@ -6312,6 +6606,7 @@ void FrameSnedeWindow::toggleRepair()
 
 void FrameSnedeWindow::clearRepair()
 {
+	rememberEdit();
 	haveRepair = false;
 	repairMode = false;
 	repairStep = 0;
@@ -6444,6 +6739,8 @@ void FrameSnedeWindow::setFillSource(int x0, int y0, int x1, int y1)
 		setStatus(tr("Teken een groter opvuldeel."), true);
 		return;
 	}
+	if(!editGesture)
+		rememberEdit();
 	const QString corner = fillSideBox ? fillSideBox->currentData().toString() : QString("left-top");
 	const QRect source(QPoint(left, top), QPoint(right - 1, bottom - 1));
 	if(corner == QLatin1String("left-bottom"))
@@ -6487,6 +6784,7 @@ void FrameSnedeWindow::setFillSource(int x0, int y0, int x1, int y1)
 
 void FrameSnedeWindow::clearFillSource()
 {
+	rememberEdit();
 	const QString corner = fillSideBox ? fillSideBox->currentData().toString() : QString("left-top");
 	if(corner == QLatin1String("left-bottom"))
 		fillLeftBottomSet = false;
@@ -6615,6 +6913,8 @@ void FrameSnedeWindow::setRepairRect(int x0, int y0, int x1, int y1)
 		setStatus(tr("Er staan al vier hoeken. Wis het herstelvak om opnieuw te beginnen."), true);
 		return;
 	}
+	if(!editGesture)
+		rememberEdit();
 	next.append(patch);
 	repairPatches = next;
 	haveRepair = true;
@@ -6815,6 +7115,7 @@ void FrameSnedeWindow::writeFilterParams()
 	const int row = filterActive->currentRow();
 	if(row < 0 || row >= frameFilters.size())
 		return;
+	noteEdit();
 	QJsonObject item = frameFilters.at(row).toObject();
 	const QString id = item.value("id").toString();
 	if(id == QLatin1String("sharpen") || id == QLatin1String("blur"))
@@ -6893,6 +7194,474 @@ void FrameSnedeWindow::pushStamps()
 		stamps.append(stamp);
 	}
 	view->setStamps(stamps, frames.isEmpty() ? 1 : index + 1);
+	pushWatermark();
+}
+
+QJsonObject FrameSnedeWindow::watermarkObject() const
+{
+	QJsonObject mark;
+	mark.insert("text", watermarkText ? watermarkText->text() : QString());
+	mark.insert("logo", watermarkLogo ? watermarkLogo->text() : QString());
+	mark.insert("place", watermarkPlace ? watermarkPlace->currentData().toString() : QString("bottom-right"));
+	mark.insert("color", watermarkColorButton ? watermarkColorButton->text() : QString("#ffffff"));
+	mark.insert("transparency", watermarkTransparency ? watermarkTransparency->value() : 40);
+	mark.insert("size", watermarkSize ? watermarkSize->value() : 28);
+	mark.insert("logo_size", watermarkLogoSize ? watermarkLogoSize->value() : 80);
+	mark.insert("shift", watermarkShift ? watermarkShift->value() : 0);
+	return mark;
+}
+
+void FrameSnedeWindow::pushWatermark()
+{
+	if(!view)
+		return;
+	FrameSnedeView::Mark mark;
+	const QJsonObject item = watermarkObject();
+	mark.text = item.value("text").toString();
+	mark.logo = item.value("logo").toString();
+	mark.place = item.value("place").toString();
+	mark.color = item.value("color").toString();
+	mark.shift = item.value("shift").toInt();
+	mark.size = item.value("size").toInt(28);
+	mark.logoSize = item.value("logo_size").toInt(80);
+	mark.transparency = item.value("transparency").toInt(40);
+	view->setWatermark(mark);
+}
+
+void FrameSnedeWindow::loadWatermark(const QJsonObject &mark)
+{
+	watermarkGuard = true;
+	if(watermarkText)
+		watermarkText->setText(mark.value("text").toString());
+	if(watermarkLogo)
+		watermarkLogo->setText(mark.value("logo").toString());
+	if(watermarkPlace)
+	{
+		const int place = watermarkPlace->findData(mark.value("place").toString("bottom-right"));
+		watermarkPlace->setCurrentIndex(place >= 0 ? place : 8);
+	}
+	const QString color = mark.value("color").toString("#ffffff");
+	if(watermarkColorButton)
+	{
+		watermarkColorButton->setText(color);
+		watermarkColorButton->setStyleSheet(QString("QPushButton { background: %1; color: #111111; }").arg(color));
+	}
+	if(watermarkTransparency)
+		watermarkTransparency->setValue(mark.value("transparency").toInt(40));
+	if(watermarkSize)
+		watermarkSize->setValue(mark.value("size").toInt(28));
+	if(watermarkLogoSize)
+		watermarkLogoSize->setValue(mark.value("logo_size").toInt(80));
+	if(watermarkShift)
+		watermarkShift->setValue(mark.value("shift").toInt());
+	watermarkGuard = false;
+	heldWatermark = watermarkObject();
+	pushWatermark();
+}
+
+void FrameSnedeWindow::writeWatermark()
+{
+	if(watermarkGuard || restoringHistory)
+		return;
+	if(!editBurst && !jobActive && !mp4Process)
+	{
+		rememberEdit();
+		editBurst = true;
+		if(editBurstTimer)
+			editBurstTimer->start(800);
+	}
+	heldWatermark = watermarkObject();
+	pushWatermark();
+}
+
+void FrameSnedeWindow::chooseWatermarkLogo()
+{
+	const QString picked = QFileDialog::getOpenFileName(this, tr("Kies een logo"),
+			watermarkLogo ? watermarkLogo->text() : QString(),
+			tr("Afbeelding (*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp)"));
+	if(picked.isEmpty())
+		return;
+	rememberEdit();
+	if(watermarkLogo)
+		watermarkLogo->setText(picked);
+	heldWatermark = watermarkObject();
+	pushWatermark();
+}
+
+void FrameSnedeWindow::clearWatermarkLogo()
+{
+	if(!watermarkLogo || watermarkLogo->text().isEmpty())
+		return;
+	rememberEdit();
+	watermarkLogo->clear();
+	heldWatermark = watermarkObject();
+	pushWatermark();
+}
+
+QJsonObject FrameSnedeWindow::editSnapshot() const
+{
+	QJsonObject snap;
+	snap.insert("offLeft", offLeft);
+	snap.insert("offRight", offRight);
+	snap.insert("offTop", offTop);
+	snap.insert("offBottom", offBottom);
+	snap.insert("haveOffsets", haveOffsets);
+	snap.insert("fallback", fallback);
+	snap.insert("anchorModeHole", anchorModeHole);
+	snap.insert("manualWindow", manualWindow);
+	snap.insert("padLeft", padLeft);
+	snap.insert("padTop", padTop);
+	snap.insert("padRight", padRight);
+	snap.insert("padBottom", padBottom);
+	snap.insert("secondOn", secondOn);
+	snap.insert("secondPadLeft", secondPadLeft);
+	snap.insert("secondPadTop", secondPadTop);
+	snap.insert("secondPadRight", secondPadRight);
+	snap.insert("secondPadBottom", secondPadBottom);
+	snap.insert("cropLocked", cropLocked);
+	snap.insert("pairOn", pairOn);
+	snap.insert("pairSens", pairSens);
+	snap.insert("pairDx", pairDx);
+	snap.insert("pairDy", pairDy);
+	snap.insert("pairPx", pairPx);
+	snap.insert("pairPy", pairPy);
+	snap.insert("pairPw", pairPw);
+	snap.insert("pairPh", pairPh);
+	snap.insert("pairSide", pairSide);
+	snap.insert("sensitivity", sensitivity);
+	snap.insert("band", band);
+	snap.insert("edge", heldEdge.isEmpty() && edgeBox ? edgeBox->currentData().toString() : heldEdge);
+	snap.insert("side", heldSide.isEmpty() && sideBox ? sideBox->currentData().toString() : heldSide);
+	snap.insert("secondSide", heldSecondSide.isEmpty() && secondSideBox ? secondSideBox->currentData().toString() : heldSecondSide);
+	snap.insert("shift", heldShift);
+	snap.insert("repair", repairObject());
+	snap.insert("filters", frameFilters);
+	snap.insert("imprints", imprints);
+	snap.insert("imprintRow", imprintRow);
+	snap.insert("watermark", heldWatermark.isEmpty() ? watermarkObject() : heldWatermark);
+	return snap;
+}
+
+void FrameSnedeWindow::rememberCombo(const QString &key, const QString &previous)
+{
+	if(restoringHistory || jobActive || mp4Process)
+		return;
+	editBurst = false;
+	if(editBurstTimer)
+		editBurstTimer->stop();
+	QJsonObject snap = editSnapshot();
+	snap.insert(key, previous);
+	const QByteArray raw = QJsonDocument(snap).toJson(QJsonDocument::Compact);
+	if(!undoStack.isEmpty() && undoStack.last() == raw)
+		return;
+	undoStack.append(raw);
+	while(undoStack.size() > 80)
+		undoStack.removeFirst();
+	redoStack.clear();
+	paintHistoryButtons();
+}
+
+void FrameSnedeWindow::rememberEdit()
+{
+	if(restoringHistory || jobActive || mp4Process)
+		return;
+	editBurst = false;
+	if(editBurstTimer)
+		editBurstTimer->stop();
+	const QByteArray snap = QJsonDocument(editSnapshot()).toJson(QJsonDocument::Compact);
+	if(!undoStack.isEmpty() && undoStack.last() == snap)
+		return;
+	undoStack.append(snap);
+	while(undoStack.size() > 80)
+		undoStack.removeFirst();
+	redoStack.clear();
+	paintHistoryButtons();
+}
+
+void FrameSnedeWindow::noteEdit()
+{
+	if(restoringHistory || applying || editGesture || jobActive || mp4Process)
+		return;
+	if(editBurst)
+		return;
+	rememberEdit();
+	editBurst = true;
+	if(editBurstTimer)
+		editBurstTimer->start(800);
+}
+
+void FrameSnedeWindow::clearHistory()
+{
+	undoStack.clear();
+	redoStack.clear();
+	editBurst = false;
+	editGesture = false;
+	historyNoted = false;
+	paintHistoryButtons();
+}
+
+void FrameSnedeWindow::paintHistoryButtons()
+{
+	const bool ready = !jobActive && !mp4Process;
+	if(undoButton)
+		undoButton->setEnabled(ready && !undoStack.isEmpty());
+	if(redoButton)
+		redoButton->setEnabled(ready && !redoStack.isEmpty());
+}
+
+void FrameSnedeWindow::applyEditSnapshot(const QJsonObject &snap)
+{
+	restoringHistory = true;
+	applying = true;
+	const QString oldSide = sideBox ? sideBox->currentData().toString() : QString();
+	const QString oldEdge = edgeBox ? edgeBox->currentData().toString() : QString();
+	const int oldSens = sensitivity;
+	const double oldBand = band;
+	const bool oldSecond = secondOn;
+	const QString oldSecondSide = secondSideBox ? secondSideBox->currentData().toString() : QString();
+	offLeft = snap.value("offLeft").toInt();
+	offRight = snap.value("offRight").toInt();
+	offTop = snap.value("offTop").toInt();
+	offBottom = snap.value("offBottom").toInt();
+	haveOffsets = snap.value("haveOffsets").toBool();
+	fallback = snap.value("fallback").toBool();
+	anchorModeHole = snap.value("anchorModeHole").toBool();
+	manualWindow = snap.value("manualWindow").toBool();
+	padLeft = snap.value("padLeft").toInt();
+	padTop = snap.value("padTop").toInt();
+	padRight = snap.value("padRight").toInt();
+	padBottom = snap.value("padBottom").toInt();
+	secondOn = snap.value("secondOn").toBool();
+	secondPadLeft = snap.value("secondPadLeft").toInt();
+	secondPadTop = snap.value("secondPadTop").toInt();
+	secondPadRight = snap.value("secondPadRight").toInt();
+	secondPadBottom = snap.value("secondPadBottom").toInt();
+	cropLocked = snap.value("cropLocked").toBool();
+	pairOn = snap.value("pairOn").toBool();
+	pairSens = snap.value("pairSens").toInt(40);
+	pairDx = snap.value("pairDx").toInt();
+	pairDy = snap.value("pairDy").toInt();
+	pairPx = snap.value("pairPx").toDouble();
+	pairPy = snap.value("pairPy").toDouble();
+	pairPw = snap.value("pairPw").toInt();
+	pairPh = snap.value("pairPh").toInt();
+	pairSide = snap.value("pairSide").toString();
+	sensitivity = snap.value("sensitivity").toInt(50);
+	band = snap.value("band").toDouble(0.36);
+	if(sideBox)
+	{
+		const int sideIndex = sideBox->findData(snap.value("side").toString());
+		if(sideIndex >= 0)
+		{
+			QSignalBlocker block(sideBox);
+			sideBox->setCurrentIndex(sideIndex);
+		}
+	}
+	if(edgeBox)
+	{
+		const int edgeIndex = edgeBox->findData(snap.value("edge").toString("dark"));
+		if(edgeIndex >= 0)
+		{
+			QSignalBlocker block(edgeBox);
+			edgeBox->setCurrentIndex(edgeIndex);
+		}
+	}
+	if(sensitivitySlider)
+	{
+		QSignalBlocker block(sensitivitySlider);
+		sensitivitySlider->setValue(sensitivity);
+	}
+	if(sensitivityLabel)
+		sensitivityLabel->setText(QString::number(sensitivity));
+	if(bandSlider)
+	{
+		QSignalBlocker block(bandSlider);
+		bandSlider->setValue(qRound(band * 100.0));
+	}
+	if(bandLabel)
+		bandLabel->setText(QString::number(qRound(band * 100.0)) + "%");
+	if(shiftSpin)
+	{
+		QSignalBlocker block(shiftSpin);
+		shiftSpin->setValue(snap.value("shift").toInt());
+		heldShift = snap.value("shift").toInt();
+	}
+	if(secondBox)
+	{
+		QSignalBlocker block(secondBox);
+		secondBox->setChecked(secondOn);
+	}
+	if(secondSideBox)
+	{
+		const int secondIndex = secondSideBox->findData(snap.value("secondSide").toString());
+		if(secondIndex >= 0)
+		{
+			QSignalBlocker block(secondSideBox);
+			secondSideBox->setCurrentIndex(secondIndex);
+		}
+	}
+	if(lockBox)
+	{
+		QSignalBlocker block(lockBox);
+		lockBox->setChecked(cropLocked);
+	}
+	if(pairBox)
+	{
+		QSignalBlocker block(pairBox);
+		pairBox->setChecked(pairOn);
+	}
+	if(pairSlider)
+	{
+		QSignalBlocker block(pairSlider);
+		pairSlider->setValue(pairSens);
+	}
+	if(pairLabel)
+		pairLabel->setText(QString::number(pairSens));
+	const QJsonObject repair = snap.value("repair").toObject();
+	repairPatches = repair.value("patches").toArray();
+	haveRepair = !repairPatches.isEmpty();
+	repairFeather = qBound(0, repair.value("feather").toInt(), 80);
+	if(repairFeatherSpin)
+	{
+		QSignalBlocker block(repairFeatherSpin);
+		repairFeatherSpin->setValue(repairFeather);
+	}
+	spotPatches = repair.value("spots").toArray();
+	spotFeather = qBound(0, repair.value("spot_feather").toInt(), 80);
+	if(spotFeatherSpin)
+	{
+		QSignalBlocker block(spotFeatherSpin);
+		spotFeatherSpin->setValue(spotFeather);
+	}
+	if(spotFromSpin)
+	{
+		QSignalBlocker block(spotFromSpin);
+		spotFromSpin->setValue(repair.value("spot_from").toInt(1));
+	}
+	if(spotToSpin)
+	{
+		QSignalBlocker block(spotToSpin);
+		spotToSpin->setValue(repair.value("spot_to").toInt(1));
+	}
+	fillOn = repair.value("fill_perforation").toBool(true);
+	if(fillBox)
+	{
+		QSignalBlocker block(fillBox);
+		fillBox->setChecked(fillOn);
+	}
+	fillLeftTopSet = false;
+	fillLeftBottomSet = false;
+	fillRightTopSet = false;
+	fillRightBottomSet = false;
+	const auto readSource = [&repair](const char *key, QRect *rect, bool *set) {
+		if(!repair.value(QString::fromLatin1(key)).isObject())
+			return;
+		const QJsonObject source = repair.value(QString::fromLatin1(key)).toObject();
+		*rect = QRect(QPoint(source.value("left").toInt(), source.value("top").toInt()),
+				QPoint(source.value("right").toInt() - 1, source.value("bottom").toInt() - 1));
+		*set = rect->width() >= 2 && rect->height() >= 2;
+	};
+	readSource("fill_left_top", &fillLeftTop, &fillLeftTopSet);
+	readSource("fill_left_bottom", &fillLeftBottom, &fillLeftBottomSet);
+	readSource("fill_right_top", &fillRightTop, &fillRightTopSet);
+	readSource("fill_right_bottom", &fillRightBottom, &fillRightBottomSet);
+	fillDrawMode = false;
+	repairMode = false;
+	repairStep = 0;
+	spotMode = false;
+	frameFilters = snap.value("filters").toArray();
+	refreshFilterLists();
+	imprints = snap.value("imprints").toArray();
+	imprintRow = snap.value("imprintRow").toInt(-1);
+	refreshImprintList();
+	if(imprintRow >= 0 && imprintRow < imprints.size())
+		loadImprintRow(imprintRow);
+	heldEdge = snap.value("edge").toString();
+	heldSide = snap.value("side").toString();
+	heldSecondSide = snap.value("secondSide").toString();
+	loadWatermark(snap.value("watermark").toObject());
+	applyHolePad();
+	applying = false;
+	const bool remeasure = oldSide != (sideBox ? sideBox->currentData().toString() : QString())
+			|| oldEdge != (edgeBox ? edgeBox->currentData().toString() : QString())
+			|| oldSens != sensitivity
+			|| qAbs(oldBand - band) > 0.0001
+			|| oldSecond != secondOn
+			|| oldSecondSide != (secondSideBox ? secondSideBox->currentData().toString() : QString());
+	if(remeasure && !frames.isEmpty())
+		loadFrame(index);
+	else
+		syncView();
+	paintButtons();
+	restoringHistory = false;
+}
+
+void FrameSnedeWindow::undoEdit()
+{
+	if(jobActive || mp4Process || undoStack.isEmpty())
+		return;
+	const QByteArray current = QJsonDocument(editSnapshot()).toJson(QJsonDocument::Compact);
+	const QByteArray previous = undoStack.takeLast();
+	if(previous == current && !undoStack.isEmpty())
+	{
+		redoStack.append(current);
+		applyEditSnapshot(QJsonDocument::fromJson(undoStack.takeLast()).object());
+		redoStack.append(previous);
+	}
+	else
+	{
+		redoStack.append(current);
+		applyEditSnapshot(QJsonDocument::fromJson(previous).object());
+	}
+	paintHistoryButtons();
+	setStatus(tr("De vorige bewerking is ongedaan gemaakt."), false);
+}
+
+void FrameSnedeWindow::redoEdit()
+{
+	if(jobActive || mp4Process || redoStack.isEmpty())
+		return;
+	const QByteArray current = QJsonDocument(editSnapshot()).toJson(QJsonDocument::Compact);
+	undoStack.append(current);
+	applyEditSnapshot(QJsonDocument::fromJson(redoStack.takeLast()).object());
+	paintHistoryButtons();
+	setStatus(tr("De bewerking is opnieuw uitgevoerd."), false);
+}
+
+void FrameSnedeWindow::readMp4Progress()
+{
+	if(!mp4Process)
+		return;
+	mp4Progress += mp4Process->readAllStandardOutput();
+	if(mp4Progress.size() > 8000)
+		mp4Progress = mp4Progress.right(4000);
+	int frame = -1;
+	const QList<QByteArray> lines = mp4Progress.split('\n');
+	for(int i = 0; i < lines.size(); ++i)
+	{
+		const QByteArray line = lines.at(i).trimmed();
+		if(line.startsWith("frame="))
+			frame = line.mid(6).trimmed().toInt();
+	}
+	if(frame < 0)
+		return;
+	mp4Done = frame;
+	QString eta = tr("Resterende tijd: berekenen...");
+	if(mp4Total > 0 && mp4Done >= 1 && mp4StartedMs > 0)
+	{
+		const qint64 elapsed = QDateTime::currentMSecsSinceEpoch() - mp4StartedMs;
+		if(elapsed > 0)
+		{
+			const double remaining = (double(elapsed) / double(mp4Done)) * double(qMax(0, mp4Total - mp4Done));
+			if(remaining < 1000.0)
+				eta = tr("Resterende tijd: minder dan een seconde");
+			else
+				eta = tr("Resterende tijd: nog %1").arg(formatDuration(qint64(remaining)));
+		}
+	}
+	if(mp4Eta)
+		mp4Eta->setText(eta);
+	setStatus(tr("MP4 maken...") + QString(" ") + eta, false);
 }
 
 void FrameSnedeWindow::restoreFaults()
@@ -6967,6 +7736,7 @@ void FrameSnedeWindow::openSource(const QString &path)
 		const QJsonObject restore = pendingRestore;
 		const bool restoring = !restore.isEmpty();
 		pendingRestore = QJsonObject();
+		clearHistory();
 		inputDir = result.value("path").toString();
 		sourceEdit->setText(inputDir);
 		frames.clear();
@@ -7043,6 +7813,8 @@ void FrameSnedeWindow::resetLines()
 	}
 	if(skippedOnly && !cropLocked)
 		return;
+	rememberEdit();
+	historyNoted = true;
 	anchorModeHole = true;
 	fallback = false;
 	applyOffsets(
@@ -7051,6 +7823,7 @@ void FrameSnedeWindow::resetLines()
 			lastSuggestion.value("top").toInt() - anchorY,
 			lastSuggestion.value("bottom").toInt() - anchorY,
 			true);
+	historyNoted = false;
 }
 
 void FrameSnedeWindow::changeOffset(int edge, int value)
@@ -7147,6 +7920,7 @@ void FrameSnedeWindow::showProjectPage()
 
 void FrameSnedeWindow::applyRestore(const QJsonObject &project)
 {
+	clearHistory();
 	projectName = project.value("name").toString();
 	projectNameEdit->setText(projectName);
 	projectSaved = !projectName.isEmpty();
@@ -7397,6 +8171,7 @@ void FrameSnedeWindow::applyRestore(const QJsonObject &project)
 	imprints = project.value("imprints").toArray();
 	imprintRow = imprints.isEmpty() ? -1 : 0;
 	frameFilters = project.value("filters").toArray();
+	loadWatermark(project.value("watermark").toObject());
 	refreshFilterLists();
 	{
 		const QString fromFile = project.value("aeo_project").toString().trimmed();
@@ -7414,6 +8189,13 @@ void FrameSnedeWindow::applyRestore(const QJsonObject &project)
 	refreshImprintList();
 	if(!imprints.isEmpty())
 		loadImprintRow(0);
+	if(edgeBox)
+		heldEdge = edgeBox->currentData().toString();
+	if(sideBox)
+		heldSide = sideBox->currentData().toString();
+	if(secondSideBox)
+		heldSecondSide = secondSideBox->currentData().toString();
+	heldShift = shiftSpin ? shiftSpin->value() : 0;
 	if(!outputDir.trimmed().isEmpty())
 		collectSkipped();
 }
@@ -7543,6 +8325,7 @@ bool FrameSnedeWindow::saveLinkedProject()
 
 void FrameSnedeWindow::closeLinkedProject()
 {
+	clearHistory();
 	if(!engineReady)
 	{
 		setStatus(tr("FrameSnede is nog niet gestart."), true);
