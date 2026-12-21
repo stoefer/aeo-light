@@ -685,6 +685,9 @@ public:
 	std::function<void(int, int, int, int)> onSecond;
 	std::function<void()> onEditStart;
 	std::function<void()> onEditEnd;
+	std::function<void(const QString &, int, int, int, int)> onFillAdjust;
+	std::function<void(int, int, int, int, int)> onSpotAdjust;
+	std::function<void(int, int, int, int, int)> onCloneAdjust;
 
 	struct Mark {
 		QString text;
@@ -853,6 +856,12 @@ public:
 		update();
 	}
 
+	void setCloneRects(const QList<QRect> &next)
+	{
+		cloneRects = next;
+		update();
+	}
+
 	void setFill(bool on, const QList<FillHole> &holes, bool leftTopSet, const QRect &leftTopSource,
 			bool leftBottomSet, const QRect &leftBottomSource, bool rightTopSet, const QRect &rightTopSource,
 			bool rightBottomSet, const QRect &rightBottomSource)
@@ -970,6 +979,13 @@ protected:
 					qMin(dragX0, dragX1), qMin(dragY0, dragY1),
 					qMax(dragX0, dragX1) + 1, qMax(dragY0, dragY1) + 1));
 		}
+		for(int i = 0; i < cloneRects.size(); ++i)
+		{
+			const QRect &rect = cloneRects.at(i);
+			painter.setPen(QPen(QColor("#f0a0d0"), 2));
+			painter.setBrush(QColor(240, 160, 208, 40));
+			painter.drawRect(fullToWidget(rect.left(), rect.top(), rect.right() + 1, rect.bottom() + 1));
+		}
 		if(fillOn)
 		{
 			const QRect sources[4] = { fillLeftTop, fillLeftBottom, fillRightTop, fillRightBottom };
@@ -1025,6 +1041,12 @@ protected:
 			dragX0 = dragX1 = qRound(full.x());
 			dragY0 = dragY1 = qRound(full.y());
 			update();
+			return;
+		}
+		if(beginAdjust(event->pos()))
+		{
+			if(onEditStart)
+				onEditStart();
 			return;
 		}
 		if(repairMode)
@@ -1086,6 +1108,11 @@ protected:
 
 	void mouseMoveEvent(QMouseEvent *event)
 	{
+		if(adjustingRect)
+		{
+			moveAdjust(widgetToFull(event->pos()));
+			return;
+		}
 		if(draggingFrame || draggingRepair)
 		{
 			const QPointF full = widgetToFull(event->pos());
@@ -1144,6 +1171,14 @@ protected:
 
 	void mouseReleaseEvent(QMouseEvent *event)
 	{
+		if(adjustingRect)
+		{
+			finishAdjust();
+			if(onEditEnd)
+				onEditEnd();
+			update();
+			return;
+		}
 		if(draggingFrame || draggingRepair)
 		{
 			const bool frame = draggingFrame;
@@ -1253,6 +1288,198 @@ private:
 		}
 		if(onHole)
 			onHole(x, y, w, h);
+	}
+
+	int hitBox(const QPoint &pos, const QRect &rect) const
+	{
+		if(rect.width() < 2 || rect.height() < 2)
+			return 0;
+		const QRectF box = fullToWidget(rect.left(), rect.top(), rect.right() + 1, rect.bottom() + 1);
+		if(box.isNull())
+			return 0;
+		const double thresh = 10.0;
+		const bool yNear = pos.y() >= box.top() - thresh && pos.y() <= box.bottom() + thresh;
+		const bool xNear = pos.x() >= box.left() - thresh && pos.x() <= box.right() + thresh;
+		int edge = 0;
+		double best = thresh + 1.0;
+		if(yNear)
+		{
+			const double dl = qAbs(pos.x() - box.left());
+			const double dr = qAbs(pos.x() - box.right());
+			if(dl < best)
+			{
+				best = dl;
+				edge = 2;
+			}
+			if(dr < best)
+			{
+				best = dr;
+				edge = 3;
+			}
+		}
+		if(xNear)
+		{
+			const double dt = qAbs(pos.y() - box.top());
+			const double db = qAbs(pos.y() - box.bottom());
+			if(dt < best)
+			{
+				best = dt;
+				edge = 4;
+			}
+			if(db < best)
+			{
+				best = db;
+				edge = 5;
+			}
+		}
+		if(edge != 0 && best <= thresh)
+			return edge;
+		if(box.contains(pos))
+			return 1;
+		return 0;
+	}
+
+	bool beginAdjust(const QPoint &pos)
+	{
+		adjustKind = 0;
+		adjustIndex = -1;
+		adjustCorner.clear();
+		const QString corners[4] = {
+			QString("left-top"), QString("left-bottom"), QString("right-top"), QString("right-bottom")
+		};
+		const QRect sources[4] = { fillLeftTop, fillLeftBottom, fillRightTop, fillRightBottom };
+		const bool set[4] = { fillLeftTopSet, fillLeftBottomSet, fillRightTopSet, fillRightBottomSet };
+		if(fillOn)
+		{
+			for(int i = 0; i < 4; ++i)
+			{
+				if(!set[i])
+					continue;
+				const int hit = hitBox(pos, sources[i]);
+				if(hit == 0)
+					continue;
+				adjustKind = 1;
+				adjustCorner = corners[i];
+				adjustBase = sources[i];
+				adjustDrag = hit;
+				adjustOrigin = widgetToFull(pos);
+				adjustingRect = true;
+				return true;
+			}
+		}
+		for(int i = repairs.size() - 1; i >= 0; --i)
+		{
+			if(!repairs.at(i).spot)
+				continue;
+			const int hit = hitBox(pos, repairs.at(i).dest);
+			if(hit == 0)
+				continue;
+			adjustKind = 2;
+			adjustIndex = i;
+			adjustBase = repairs.at(i).dest;
+			adjustDrag = hit;
+			adjustOrigin = widgetToFull(pos);
+			adjustingRect = true;
+			return true;
+		}
+		for(int i = cloneRects.size() - 1; i >= 0; --i)
+		{
+			const int hit = hitBox(pos, cloneRects.at(i));
+			if(hit == 0)
+				continue;
+			adjustKind = 3;
+			adjustIndex = i;
+			adjustBase = cloneRects.at(i);
+			adjustDrag = hit;
+			adjustOrigin = widgetToFull(pos);
+			adjustingRect = true;
+			return true;
+		}
+		return false;
+	}
+
+	void moveAdjust(const QPointF &now)
+	{
+		int left = adjustBase.left();
+		int top = adjustBase.top();
+		int right = adjustBase.right() + 1;
+		int bottom = adjustBase.bottom() + 1;
+		const int dx = qRound(now.x() - adjustOrigin.x());
+		const int dy = qRound(now.y() - adjustOrigin.y());
+		if(adjustDrag == 1)
+		{
+			left += dx;
+			right += dx;
+			top += dy;
+			bottom += dy;
+		}
+		else if(adjustDrag == 2)
+			left = qMin(qRound(now.x()), right - 4);
+		else if(adjustDrag == 3)
+			right = qMax(qRound(now.x()), left + 4);
+		else if(adjustDrag == 4)
+			top = qMin(qRound(now.y()), bottom - 4);
+		else if(adjustDrag == 5)
+			bottom = qMax(qRound(now.y()), top + 4);
+		if(fullW > 0)
+		{
+			const int width = right - left;
+			const int height = bottom - top;
+			left = qBound(0, left, qMax(0, fullW - width));
+			top = qBound(0, top, qMax(0, fullH - height));
+			right = left + width;
+			bottom = top + height;
+		}
+		const QRect next(QPoint(left, top), QPoint(right - 1, bottom - 1));
+		if(adjustKind == 1)
+		{
+			if(adjustCorner == QLatin1String("left-bottom"))
+				fillLeftBottom = next;
+			else if(adjustCorner == QLatin1String("right-top"))
+				fillRightTop = next;
+			else if(adjustCorner == QLatin1String("right-bottom"))
+				fillRightBottom = next;
+			else
+				fillLeftTop = next;
+		}
+		else if(adjustKind == 2 && adjustIndex >= 0 && adjustIndex < repairs.size())
+			repairs[adjustIndex].dest = next;
+		else if(adjustKind == 3 && adjustIndex >= 0 && adjustIndex < cloneRects.size())
+			cloneRects[adjustIndex] = next;
+		update();
+	}
+
+	void finishAdjust()
+	{
+		adjustingRect = false;
+		if(adjustKind == 1 && onFillAdjust)
+		{
+			QRect rect = fillLeftTop;
+			if(adjustCorner == QLatin1String("left-bottom"))
+				rect = fillLeftBottom;
+			else if(adjustCorner == QLatin1String("right-top"))
+				rect = fillRightTop;
+			else if(adjustCorner == QLatin1String("right-bottom"))
+				rect = fillRightBottom;
+			onFillAdjust(adjustCorner, rect.left(), rect.top(), rect.right() + 1, rect.bottom() + 1);
+		}
+		else if(adjustKind == 2 && onSpotAdjust && adjustIndex >= 0 && adjustIndex < repairs.size())
+		{
+			int spotIndex = -1;
+			for(int i = 0; i <= adjustIndex; ++i)
+			{
+				if(repairs.at(i).spot)
+					++spotIndex;
+			}
+			const QRect rect = repairs.at(adjustIndex).dest;
+			onSpotAdjust(spotIndex, rect.left(), rect.top(), rect.right() + 1, rect.bottom() + 1);
+		}
+		else if(adjustKind == 3 && onCloneAdjust && adjustIndex >= 0 && adjustIndex < cloneRects.size())
+		{
+			const QRect rect = cloneRects.at(adjustIndex);
+			onCloneAdjust(adjustIndex, rect.left(), rect.top(), rect.right() + 1, rect.bottom() + 1);
+		}
+		adjustKind = 0;
 	}
 
 	DragKind hitHole(const QPoint &pos) const
@@ -1854,6 +2081,14 @@ private:
 	bool havePending = false;
 	bool draggingRepair = false;
 	QList<RepairPatch> repairs;
+	QList<QRect> cloneRects;
+	bool adjustingRect = false;
+	int adjustDrag = 0;
+	int adjustKind = 0;
+	int adjustIndex = -1;
+	QString adjustCorner;
+	QRect adjustBase;
+	QPointF adjustOrigin;
 	bool drawFrame = false;
 	bool draggingFrame = false;
 	bool holeDraggable = true;
@@ -1977,12 +2212,23 @@ void FrameSnedeWindow::buildUi()
 		applyOffsets(l, r, t, b, true);
 	};
 	view->onRepair = [this](int x0, int y0, int x1, int y1) {
-		if(fillDrawMode)
+		if(!cloneFrom.isEmpty())
+			addClonePatch(x0, y0, x1, y1);
+		else if(fillDrawMode)
 			setFillSource(x0, y0, x1, y1);
 		else if(spotMode)
 			setSpotRect(x0, y0, x1, y1);
 		else
 			setRepairRect(x0, y0, x1, y1);
+	};
+	view->onFillAdjust = [this](const QString &corner, int x0, int y0, int x1, int y1) {
+		adjustFillSource(corner, x0, y0, x1, y1);
+	};
+	view->onSpotAdjust = [this](int spotIndex, int x0, int y0, int x1, int y1) {
+		adjustSpot(spotIndex, x0, y0, x1, y1);
+	};
+	view->onCloneAdjust = [this](int patchIndex, int x0, int y0, int x1, int y1) {
+		adjustClone(patchIndex, x0, y0, x1, y1);
 	};
 	frameSlider = new QSlider(Qt::Horizontal, this);
 	frameSlider->setRange(1, 1);
@@ -2718,6 +2964,22 @@ void FrameSnedeWindow::buildUi()
 	spotFeatherRow->addWidget(spotFeatherSpin);
 	spotFeatherRow->addStretch(1);
 	transportCol->addLayout(spotFeatherRow);
+	clonePrevButton = i18n(new QPushButton(this), "Kopieer van vorig frame");
+	cloneNextButton = i18n(new QPushButton(this), "Kopieer van volgend frame");
+	restoreFixedButton = i18n(new QPushButton(this), "Zet herstelde frames terug");
+	restoreDamagedButton = i18n(new QPushButton(this), "Zet beschadigde frames terug");
+	fixSummary = new QLabel(this);
+	fixSummary->setWordWrap(true);
+	QHBoxLayout *cloneRow = new QHBoxLayout();
+	cloneRow->addWidget(clonePrevButton, 1);
+	cloneRow->addWidget(cloneNextButton, 1);
+	transportCol->addLayout(cloneRow);
+	QLabel *cloneHint = i18n(new QLabel(this), "Sleep een vlak. Dat stuk komt van het vorige of volgende frame op precies dezelfde plaats. Het herstelde frame gaat naar fixed frames. Het origineel gaat naar Beschadigde frames. Een getekend opvuldeel of vulvlak kun je verslepen en aan de randen groter of kleiner maken.");
+	cloneHint->setWordWrap(true);
+	transportCol->addWidget(cloneHint);
+	transportCol->addWidget(restoreFixedButton);
+	transportCol->addWidget(restoreDamagedButton);
+	transportCol->addWidget(fixSummary);
 	spotHint = i18n(new QLabel(this), "Teken vulvlak zet een rechthoek op een vrije plaats in het kader. Dat vlak wordt gevuld met het beeld ernaast, alleen op de frames van het vulbereik. Zachte rand vulvlak vervaagt de overgang. 0 houdt een harde lijn.");
 	spotHint->setWordWrap(true);
 	spotHint->setAlignment(Qt::AlignLeft | Qt::AlignTop);
@@ -2937,6 +3199,10 @@ void FrameSnedeWindow::buildUi()
 	connect(fillSideBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
 			this, [this](int) { paintButtons(); });
 	connect(fillClearButton, &QPushButton::clicked, this, [this]() { clearFillSource(); });
+	connect(clonePrevButton, &QPushButton::clicked, this, [this]() { toggleClone(QString("prev")); });
+	connect(cloneNextButton, &QPushButton::clicked, this, [this]() { toggleClone(QString("next")); });
+	connect(restoreFixedButton, &QPushButton::clicked, this, [this]() { restoreFixedFrames(); });
+	connect(restoreDamagedButton, &QPushButton::clicked, this, [this]() { restoreDamagedFrames(); });
 	connect(repairButton, &QPushButton::clicked, this, [this]() { toggleRepair(); });
 	connect(repairFeatherSpin, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
 			this, [this](int value) {
@@ -3819,6 +4085,20 @@ void FrameSnedeWindow::paintButtons()
 	}
 	if(fillClearButton)
 		fillClearButton->setEnabled(!jobActive && (fillLeftTopSet || fillLeftBottomSet || fillRightTopSet || fillRightBottomSet));
+	if(clonePrevButton)
+	{
+		clonePrevButton->setEnabled(!jobActive && (!frames.isEmpty() || holdingFix));
+		clonePrevButton->setText(cloneFrom == QLatin1String("prev") ? tr("Sleep het vlak") : tr("Kopieer van vorig frame"));
+	}
+	if(cloneNextButton)
+	{
+		cloneNextButton->setEnabled(!jobActive && (!frames.isEmpty() || holdingFix));
+		cloneNextButton->setText(cloneFrom == QLatin1String("next") ? tr("Sleep het vlak") : tr("Kopieer van volgend frame"));
+	}
+	if(restoreFixedButton)
+		restoreFixedButton->setEnabled(!jobActive && !inputDir.isEmpty());
+	if(restoreDamagedButton)
+		restoreDamagedButton->setEnabled(!jobActive && !inputDir.isEmpty());
 	repairButton->setEnabled(!jobActive && !frames.isEmpty());
 	clearRepairButton->setEnabled(!jobActive && haveRepair);
 	repairFeatherSpin->setEnabled(!jobActive);
@@ -3902,12 +4182,13 @@ void FrameSnedeWindow::syncView()
 	}
 	view->setSecond(secondOn && !secondRect.isNull(), secondRect);
 	view->setDrawFrame(drawFrameMode && !jobActive);
-	view->setHoleDraggable(!jobActive && !drawFrameMode && !repairMode && !fillDrawMode && !spotMode && (realPerf || haveManual));
+	view->setHoleDraggable(!jobActive && !drawFrameMode && !repairMode && !fillDrawMode && !spotMode && cloneFrom.isEmpty() && (realPerf || haveManual));
 	const bool tied = anchorModeHole && (realPerf || haveManual);
 	const int ax = tied ? anchorX : 0;
 	const int ay = tied ? anchorY : 0;
 	view->setCrop(haveOffsets, ax, ay, offLeft, offRight, offTop, offBottom, canResize, canMove);
-	view->setRepairMode((repairMode || spotMode || fillDrawMode) && !jobActive);
+	view->setRepairMode((repairMode || spotMode || fillDrawMode || !cloneFrom.isEmpty()) && !jobActive);
+	showCloneRects();
 	view->setRepairFeather(repairFeather);
 	view->setSpotFill(
 			spotFromSpin ? spotFromSpin->value() : 1,
@@ -4145,7 +4426,14 @@ void FrameSnedeWindow::loadFrame(int nextIndex)
 		nextIndex = 0;
 	if(nextIndex >= frames.size())
 		nextIndex = frames.size() - 1;
+	holdingFix = false;
 	index = nextIndex;
+	if(cloneTarget != frames.value(index))
+	{
+		clonePatches = QJsonArray();
+		cloneTarget.clear();
+		cloneFrom.clear();
+	}
 	const int token = ++loadGeneration;
 	updateTransport();
 	selectFaultRow();
@@ -4194,7 +4482,7 @@ void FrameSnedeWindow::loadPreview(const QString &path, int token)
 
 void FrameSnedeWindow::updateTransport()
 {
-	const QString name = frames.value(index);
+	const QString name = holdingFix && !cloneTarget.isEmpty() ? cloneTarget : frames.value(index);
 	if(skippedOnly)
 	{
 		const QList<int> ids = faultIndexes();
@@ -4214,6 +4502,11 @@ void FrameSnedeWindow::updateTransport()
 				.arg(name));
 		prevButton->setEnabled(index > 0);
 		nextButton->setEnabled(!frames.isEmpty() && index < frames.size() - 1);
+	}
+	if(holdingFix && !cloneTarget.isEmpty())
+	{
+		prevButton->setEnabled(remainingIndex(cloneTarget, -1) >= 0);
+		nextButton->setEnabled(remainingIndex(cloneTarget, 1) >= 0);
 	}
 	if(frameSlider)
 	{
@@ -4302,6 +4595,13 @@ void FrameSnedeWindow::stepFrame(int direction)
 	{
 		for(int i = 0; i < frames.size(); ++i)
 			ids.append(i);
+	}
+	if(holdingFix && !cloneTarget.isEmpty())
+	{
+		const int next = remainingIndex(cloneTarget, direction);
+		if(next >= 0)
+			loadFrame(next);
+		return;
 	}
 	if(ids.isEmpty())
 		return;
@@ -6800,6 +7100,291 @@ void FrameSnedeWindow::clearFillSource()
 	setStatus(tr("Het opvuldeel is gewist. De perforatie gebruikt weer een stuk van dezelfde grootte ernaast."), false);
 }
 
+void FrameSnedeWindow::adjustFillSource(const QString &corner, int x0, int y0, int x1, int y1)
+{
+	const bool tied = anchorModeHole && (realPerf || haveManual);
+	const int ax = tied ? anchorX : 0;
+	const int ay = tied ? anchorY : 0;
+	const int left = qMin(x0, x1) - ax;
+	const int right = qMax(x0, x1) - ax;
+	const int top = qMin(y0, y1) - ay;
+	const int bottom = qMax(y0, y1) - ay;
+	if(right - left < 4 || bottom - top < 4)
+		return;
+	if(!editGesture)
+		rememberEdit();
+	const QRect source(QPoint(left, top), QPoint(right - 1, bottom - 1));
+	if(corner == QLatin1String("left-bottom"))
+	{
+		fillLeftBottom = source;
+		fillLeftBottomSet = true;
+	}
+	else if(corner == QLatin1String("right-top"))
+	{
+		fillRightTop = source;
+		fillRightTopSet = true;
+	}
+	else if(corner == QLatin1String("right-bottom"))
+	{
+		fillRightBottom = source;
+		fillRightBottomSet = true;
+	}
+	else
+	{
+		fillLeftTop = source;
+		fillLeftTopSet = true;
+	}
+	syncView();
+	setStatus(tr("Het opvuldeel is verplaatst of van grootte veranderd."), false);
+}
+
+void FrameSnedeWindow::adjustSpot(int spotIndex, int x0, int y0, int x1, int y1)
+{
+	if(spotIndex < 0 || spotIndex >= spotPatches.size())
+		return;
+	const bool tied = anchorModeHole && (realPerf || haveManual);
+	const int ax = tied ? anchorX : 0;
+	const int ay = tied ? anchorY : 0;
+	const int left = qMin(x0, x1) - ax;
+	const int right = qMax(x0, x1) - ax;
+	const int top = qMin(y0, y1) - ay;
+	const int bottom = qMax(y0, y1) - ay;
+	if(right - left < 4 || bottom - top < 4)
+		return;
+	if(!editGesture)
+		rememberEdit();
+	QJsonObject spot = spotPatches.at(spotIndex).toObject();
+	spot.insert("left", left);
+	spot.insert("right", right);
+	spot.insert("top", top);
+	spot.insert("bottom", bottom);
+	spotPatches.replace(spotIndex, spot);
+	syncView();
+	setStatus(tr("Het vulvlak is verplaatst of van grootte veranderd."), false);
+}
+
+void FrameSnedeWindow::takeFrameOrder(const QJsonObject &result)
+{
+	const QJsonArray order = result.value("order").toArray();
+	sequenceNames.clear();
+	if(order.isEmpty())
+	{
+		sequenceNames = frames;
+		return;
+	}
+	for(int i = 0; i < order.size(); ++i)
+		sequenceNames.append(order.at(i).toString());
+}
+
+QString FrameSnedeWindow::neighborName(const QString &name, int direction) const
+{
+	const QStringList &order = sequenceNames.isEmpty() ? frames : sequenceNames;
+	const int pos = order.indexOf(name);
+	const int next = pos + direction;
+	if(pos < 0 || next < 0 || next >= order.size())
+		return QString();
+	return order.at(next);
+}
+
+int FrameSnedeWindow::remainingIndex(const QString &name, int direction) const
+{
+	const QStringList &order = sequenceNames.isEmpty() ? frames : sequenceNames;
+	const int pos = order.indexOf(name);
+	if(pos < 0 || direction == 0)
+		return -1;
+	for(int i = pos + direction; i >= 0 && i < order.size(); i += direction)
+	{
+		const int found = frames.indexOf(order.at(i));
+		if(found < 0)
+			continue;
+		if(skippedOnly && !faults.contains(order.at(i)))
+			continue;
+		return found;
+	}
+	return -1;
+}
+
+void FrameSnedeWindow::toggleClone(const QString &which)
+{
+	if(jobActive || (frames.isEmpty() && !holdingFix))
+	{
+		setStatus(tr("Open eerst een bronmap."), true);
+		return;
+	}
+	if(cloneFrom == which)
+		cloneFrom.clear();
+	else
+		cloneFrom = which;
+	if(!cloneFrom.isEmpty())
+	{
+		repairMode = false;
+		spotMode = false;
+		fillDrawMode = false;
+		drawFrameMode = false;
+		const QString target = holdingFix && !cloneTarget.isEmpty() ? cloneTarget : frames.value(index);
+		const QString neighbor = neighborName(target, cloneFrom == QLatin1String("prev") ? -1 : 1);
+		if(target.isEmpty() || neighbor.isEmpty())
+		{
+			cloneFrom.clear();
+			setStatus(which == QLatin1String("prev")
+					? tr("Er is geen vorig frame.")
+					: tr("Er is geen volgend frame."), true);
+			syncView();
+			paintButtons();
+			return;
+		}
+		cloneNeighbor = neighbor;
+		cloneTarget = target;
+	}
+	setStatus(cloneFrom.isEmpty()
+			? tr("Het kopiëren staat uit.")
+			: tr("Sleep het vlak dat van het andere frame moet komen."), false);
+	syncView();
+	paintButtons();
+}
+
+void FrameSnedeWindow::addClonePatch(int x0, int y0, int x1, int y1)
+{
+	if(cloneFrom.isEmpty() || cloneNeighbor.isEmpty() || cloneTarget.isEmpty())
+		return;
+	const int left = qMin(x0, x1);
+	const int right = qMax(x0, x1);
+	const int top = qMin(y0, y1);
+	const int bottom = qMax(y0, y1);
+	if(right - left < 4 || bottom - top < 4)
+	{
+		setStatus(tr("Teken een groter vlak om te kopiëren."), true);
+		return;
+	}
+	QJsonObject patch;
+	patch.insert("neighbor", cloneNeighbor);
+	patch.insert("left", left);
+	patch.insert("top", top);
+	patch.insert("right", right);
+	patch.insert("bottom", bottom);
+	clonePatches.append(patch);
+	saveClone();
+}
+
+void FrameSnedeWindow::adjustClone(int patchIndex, int x0, int y0, int x1, int y1)
+{
+	if(patchIndex < 0 || patchIndex >= clonePatches.size())
+		return;
+	const int left = qMin(x0, x1);
+	const int right = qMax(x0, x1);
+	const int top = qMin(y0, y1);
+	const int bottom = qMax(y0, y1);
+	if(right - left < 4 || bottom - top < 4)
+		return;
+	QJsonObject patch = clonePatches.at(patchIndex).toObject();
+	patch.insert("left", left);
+	patch.insert("top", top);
+	patch.insert("right", right);
+	patch.insert("bottom", bottom);
+	clonePatches.replace(patchIndex, patch);
+	saveClone();
+}
+
+void FrameSnedeWindow::showCloneRects()
+{
+	QList<QRect> shown;
+	for(int i = 0; i < clonePatches.size(); ++i)
+	{
+		const QJsonObject patch = clonePatches.at(i).toObject();
+		shown.append(QRect(QPoint(patch.value("left").toInt(), patch.value("top").toInt()),
+				QPoint(patch.value("right").toInt() - 1, patch.value("bottom").toInt() - 1)));
+	}
+	if(view)
+		view->setCloneRects(shown);
+}
+
+void FrameSnedeWindow::saveClone()
+{
+	if(cloneTarget.isEmpty() || clonePatches.isEmpty() || inputDir.isEmpty())
+		return;
+	QJsonObject body;
+	body.insert("name", cloneTarget);
+	body.insert("patches", clonePatches);
+	send("POST", "/api/frame/fix", QJsonDocument(body).toJson(QJsonDocument::Compact),
+			[this](const QJsonObject &result) {
+		frames.clear();
+		const QJsonArray arr = result.value("frames").toArray();
+		for(int i = 0; i < arr.size(); ++i)
+			frames.append(arr.at(i).toString());
+		takeFrameOrder(result);
+		if(index >= frames.size())
+			index = qMax(0, frames.size() - 1);
+		const int fixedCount = result.value("fixed").toArray().size();
+		const int damagedCount = result.value("damaged").toArray().size();
+		if(fixSummary)
+			fixSummary->setText(tr("%1 herstelde frames, %2 beschadigde frames.").arg(fixedCount).arg(damagedCount));
+		setStatus(result.value("message").toString(), false);
+		const QString preview = result.value("preview_url").toString();
+		const int token = ++loadGeneration;
+		if(!preview.isEmpty())
+			loadPreview(preview, token);
+		holdingFix = true;
+		showCloneRects();
+		paintButtons();
+		updateTransport();
+	},
+			[this](const QString &message) { setStatus(message, true); });
+}
+
+void FrameSnedeWindow::restoreFixedFrames()
+{
+	if(jobActive || inputDir.isEmpty())
+		return;
+	send("POST", "/api/frame/restore-fixed", QByteArray("{}"),
+			[this](const QJsonObject &result) {
+		frames.clear();
+		const QJsonArray arr = result.value("frames").toArray();
+		for(int i = 0; i < arr.size(); ++i)
+			frames.append(arr.at(i).toString());
+		takeFrameOrder(result);
+		clonePatches = QJsonArray();
+		cloneTarget.clear();
+		cloneFrom.clear();
+		holdingFix = false;
+		if(fixSummary)
+			fixSummary->setText(tr("%1 herstelde frames, %2 beschadigde frames.")
+					.arg(result.value("fixed").toArray().size())
+					.arg(result.value("damaged").toArray().size()));
+		setStatus(result.value("message").toString(), false);
+		if(!frames.isEmpty())
+			loadFrame(qBound(0, index, frames.size() - 1));
+		paintButtons();
+	},
+			[this](const QString &message) { setStatus(message, true); });
+}
+
+void FrameSnedeWindow::restoreDamagedFrames()
+{
+	if(jobActive || inputDir.isEmpty())
+		return;
+	send("POST", "/api/frame/restore-damaged", QByteArray("{}"),
+			[this](const QJsonObject &result) {
+		frames.clear();
+		const QJsonArray arr = result.value("frames").toArray();
+		for(int i = 0; i < arr.size(); ++i)
+			frames.append(arr.at(i).toString());
+		takeFrameOrder(result);
+		clonePatches = QJsonArray();
+		cloneTarget.clear();
+		cloneFrom.clear();
+		holdingFix = false;
+		if(fixSummary)
+			fixSummary->setText(tr("%1 herstelde frames, %2 beschadigde frames.")
+					.arg(result.value("fixed").toArray().size())
+					.arg(result.value("damaged").toArray().size()));
+		setStatus(result.value("message").toString(), false);
+		if(!frames.isEmpty())
+			loadFrame(qBound(0, index, frames.size() - 1));
+		paintButtons();
+	},
+			[this](const QString &message) { setStatus(message, true); });
+}
+
 void FrameSnedeWindow::showRepairs()
 {
 	const bool tied = anchorModeHole && (realPerf || haveManual);
@@ -7743,6 +8328,15 @@ void FrameSnedeWindow::openSource(const QString &path)
 		const QJsonArray arr = result.value("frames").toArray();
 		for(int i = 0; i < arr.size(); ++i)
 			frames.append(arr.at(i).toString());
+		takeFrameOrder(result);
+		holdingFix = false;
+		cloneTarget.clear();
+		cloneFrom.clear();
+		clonePatches = QJsonArray();
+		if(fixSummary)
+			fixSummary->setText(tr("%1 herstelde frames, %2 beschadigde frames.")
+					.arg(result.value("fixed").toArray().size())
+					.arg(result.value("damaged").toArray().size()));
 		faults.clear();
 		kept.clear();
 		haveOffsets = false;

@@ -131,7 +131,8 @@ EN = {
             "Repair, fill and filters",
             [
                 "Draw repair rectangle is orange. First drag the size in a corner of the crop, then drag the piece of picture that fills that corner. This works in all four corners, up to four at once. Soft edge fades that join too.",
-                "Draw fill area places a rectangle anywhere inside the crop, up to eight areas. The area is filled with the picture next to it, only from the first fill-range frame through the last. Soft edge of the fill area has its own value.",
+                "Draw fill area places a rectangle anywhere inside the crop, up to eight areas. The area is filled with the picture next to it, only from the first fill-range frame through the last. Soft edge of the fill area has its own value. A drawn fill piece or fill area can be dragged, and its edges change the size.",
+                "Copy from previous frame or Copy from next frame copies a dragged area onto exactly the same place. The restored frame is saved under the same name in fixed frames. The original goes to Beschadigde frames. Put restored frames back returns the restored frames to the film. Put damaged frames back returns the old frames.",
                 "The Filters tab applies a chain to every cropped frame. The chain can include crop, size, rotate, mirror, greyscale, brightness, contrast, gamma, saturation, sharpen, blur, denoise, invert and Color YUV. Automatic sets brightness, contrast and gamma from the picture. Show filters on the picture shows the result in the crop.",
             ],
             [],
@@ -214,7 +215,8 @@ NL = {
             "Herstel, vulling en filters",
             [
                 "Teken herstelvak is oranje. Sleep eerst de grootte in een hoek van het kader, daarna het stuk beeld dat die hoek vult. Dat kan in de vier hoeken, tot vier tegelijk. Zachte rand vervaagt ook die overgang.",
-                "Teken vulvlak zet een rechthoek op een vrije plaats in het kader, tot acht vlakken. Het vlak wordt gevuld met het beeld ernaast, alleen van het eerste frame van het vulbereik tot en met het laatste. Zachte rand vulvlak heeft een eigen waarde.",
+                "Teken vulvlak zet een rechthoek op een vrije plaats in het kader, tot acht vlakken. Het vlak wordt gevuld met het beeld ernaast, alleen van het eerste frame van het vulbereik tot en met het laatste. Zachte rand vulvlak heeft een eigen waarde. Een getekend opvuldeel of vulvlak kun je verslepen en aan de randen groter of kleiner maken.",
+                "Kopieer van vorig frame of Kopieer van volgend frame zet een gesleept vlak op precies dezelfde plaats. Het herstelde frame wordt onder dezelfde naam bewaard in fixed frames. Het origineel gaat naar Beschadigde frames. Zet herstelde frames terug zet de herstelde frames terug bij de film. Zet beschadigde frames terug zet de oude frames terug.",
                 "Het tabblad Filters past een keten toe op elk uitgesneden frame. De keten kan uitsnede, formaat, draaien, spiegelen, grijswaarden, helderheid, contrast, gamma, verzadiging, verscherpen, vervagen, ruisonderdrukking, omkeren en Color YUV bevatten. Automatisch zet helderheid, contrast en gamma vanuit het beeld. Toon filters op het beeld laat het resultaat in het kader zien.",
             ],
             [],

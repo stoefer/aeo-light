@@ -42,6 +42,7 @@ from .watermark import clean_watermark
 from .pair import choose_reference, clean_pair, pitch_partner
 from .filters import clean_filters
 from .repair import clean_repair
+from .framefix import apply_fix, damaged_names, find_frame, fixed_names, restore_damaged, restore_fixed, sequence_names
 from .sequence import insert_frame, name_between, remove_frame
 from .tween import frames_between
 from .picker import pick_folder, windows_drives
@@ -156,6 +157,9 @@ class Handler(BaseHTTPRequestHandler):
                     200,
                     _frame(index, side, band, sensitivity, edge, _pair_from_query(query), second),
                 )
+            elif path == "/api/fixed-preview":
+                name = query.get("name", [""])[0]
+                self._send_bytes(200, _fixed_preview(name), "image/jpeg")
             elif path.startswith("/api/preview/"):
                 index = int(path.removeprefix("/api/preview/").removesuffix(".jpg"))
                 side = query.get("side", ["auto"])[0]
@@ -201,6 +205,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(200, _extract_duplicates(payload))
             elif parsed.path == "/api/frame/remove":
                 self._send_json(200, _remove_frame(payload))
+            elif parsed.path == "/api/frame/fix":
+                self._send_json(200, _fix_frame(payload))
+            elif parsed.path == "/api/frame/restore-fixed":
+                self._send_json(200, _restore_fixed())
+            elif parsed.path == "/api/frame/restore-damaged":
+                self._send_json(200, _restore_damaged())
             elif parsed.path == "/api/frame/insert":
                 self._send_json(200, _insert_frame(payload))
             elif parsed.path == "/api/frame/tween":
@@ -436,7 +446,7 @@ def _open_folder(raw: str) -> dict:
         raise FileNotFoundError("Die map bestaat niet.")
     path = path.resolve()
     frames = list_frames(path)
-    if not frames:
+    if not frames and not fixed_names(path) and not damaged_names(path):
         raise ValueError("Die map bevat geen JPG, PNG, TIFF, BMP of WebP.")
     with STATE.lock:
         STATE.token += 1
@@ -449,6 +459,9 @@ def _open_folder(raw: str) -> dict:
         "token": token,
         "count": len(frames),
         "frames": [frame.name for frame in frames],
+        "fixed": fixed_names(path),
+        "damaged": damaged_names(path),
+        "order": sequence_names(path),
     }
 
 
@@ -1512,6 +1525,16 @@ def _start_duplicates(payload: dict) -> dict:
     return {"ok": True}
 
 
+def _require_open_folder() -> Path:
+    with STATE.lock:
+        if STATE.job["running"]:
+            raise ValueError("Wacht tot de lopende verwerking klaar is.")
+        folder = STATE.input_dir
+    if folder is None:
+        raise ValueError("Open eerst een bronmap.")
+    return folder
+
+
 def _open_frames() -> tuple[Path, list[Path]]:
     with STATE.lock:
         if STATE.job["running"]:
@@ -1547,6 +1570,39 @@ def _collect_skipped(payload: dict) -> dict:
     moved = collect_skipped(input_dir, output_dir) if output_dir.is_dir() else []
     frames = _replace_open_frames(input_dir)
     return {"moved": moved, "frames": [path.name for path in frames], "folder": "overgeslagen"}
+
+
+def _fix_frame(payload: dict) -> dict:
+    folder = _require_open_folder()
+    name = str(payload.get("name") or "")
+    patches = payload.get("patches")
+    if not isinstance(patches, list):
+        patches = []
+    result = apply_fix(folder, name, patches)
+    _replace_open_frames(folder)
+    result["preview_url"] = f"/api/fixed-preview?name={name}"
+    return result
+
+
+def _restore_fixed() -> dict:
+    folder = _require_open_folder()
+    result = restore_fixed(folder)
+    _replace_open_frames(folder)
+    return result
+
+
+def _restore_damaged() -> dict:
+    folder = _require_open_folder()
+    result = restore_damaged(folder)
+    _replace_open_frames(folder)
+    return result
+
+
+def _fixed_preview(name: str) -> bytes:
+    folder = _require_open_folder()
+    path = find_frame(folder, name)
+    preview, _width, _height = _jpeg_preview(load_frame(path))
+    return preview
 
 
 def _remove_frame(payload: dict) -> dict:
