@@ -138,7 +138,16 @@ def _fill_sources(raw) -> dict:
     fills = {}
     if not isinstance(raw, dict):
         return fills
-    for side in ("left", "right", "top", "bottom"):
+    for side in (
+        "left",
+        "right",
+        "top",
+        "bottom",
+        "left_top",
+        "left_bottom",
+        "right_top",
+        "right_bottom",
+    ):
         rect = _clean_rect(raw.get(f"fill_{side}"))
         if rect is not None:
             fills[f"fill_{side}"] = rect
@@ -310,6 +319,26 @@ def _hole_box(hole) -> tuple[int, int, int, int, str] | None:
     return left, top, left + width, top + height, side
 
 
+def _hole_corner(
+    side: str,
+    left: int,
+    top: int,
+    right: int,
+    bottom: int,
+    mid_x: float,
+    mid_y: float,
+) -> str:
+    """Wijs een gat toe aan links-boven, links-onder, rechts-boven of rechts-onder."""
+
+    center_x = (left + right) / 2.0
+    center_y = (top + bottom) / 2.0
+    if side in ("left", "right"):
+        vertical = "top" if center_y < mid_y else "bottom"
+        return f"{side}-{vertical}"
+    horizontal = "left" if center_x < mid_x else "right"
+    return f"{horizontal}-{side}"
+
+
 def _same_size_source(
     dest: tuple[int, int, int, int],
     side: str,
@@ -410,7 +439,18 @@ def cover_holes(
         )
         manual = None
         if isinstance(sources, dict):
-            manual = sources.get(side)
+            corner = _hole_corner(
+                side,
+                hole_left,
+                hole_top,
+                hole_right,
+                hole_bottom,
+                (int(box.left) + int(box.right)) / 2.0,
+                (int(box.top) + int(box.bottom)) / 2.0,
+            )
+            manual = sources.get(corner)
+            if not isinstance(manual, dict):
+                manual = sources.get(side)
         if isinstance(manual, dict):
             source = (
                 anchor_x + int(manual["left"]) - origin_x,

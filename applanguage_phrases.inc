@@ -756,5 +756,18 @@ static const Phrase kPhrases[] = {
 	{ "Vervang opvuldeel", "Replace fill piece", "" },
 	{ "Sleep opnieuw om het te vervangen.", "Drag again to replace it.", "" },
 	{ "Sleep een nieuw vlak. Dat vlak vervangt het vorige opvuldeel van deze kant.", "Drag a new area. That area replaces the previous fill piece on this side.", "" },
+	{ "Links-boven", "Left-top", "" },
+	{ "Links-onder", "Left-bottom", "" },
+	{ "Rechts-boven", "Right-top", "" },
+	{ "Rechts-onder", "Right-bottom", "" },
+	{ "Sleep het opvuldeel voor de perforatie links-boven.", "Drag the fill piece for the left-top perforation.", "" },
+	{ "Sleep het opvuldeel voor de perforatie links-onder.", "Drag the fill piece for the left-bottom perforation.", "" },
+	{ "Sleep het opvuldeel voor de perforatie rechts-boven.", "Drag the fill piece for the right-top perforation.", "" },
+	{ "Sleep het opvuldeel voor de perforatie rechts-onder.", "Drag the fill piece for the right-bottom perforation.", "" },
+	{ "Het opvuldeel links-boven vult de perforatie links-boven.", "The left-top fill piece fills the left-top perforation.", "" },
+	{ "Het opvuldeel links-onder vult de perforatie links-onder.", "The left-bottom fill piece fills the left-bottom perforation.", "" },
+	{ "Het opvuldeel rechts-boven vult de perforatie rechts-boven.", "The right-top fill piece fills the right-top perforation.", "" },
+	{ "Het opvuldeel rechts-onder vult de perforatie rechts-onder.", "The right-bottom fill piece fills the right-bottom perforation.", "" },
+	{ "Teken herstelvak zet eerst de grootte in een hoek van het kader. Daarna sleep je de uitsnede die die hoek vult. Dat kan in de vier hoeken, tegelijk. Zachte rand vervaagt de overgang. 0 houdt een harde lijn. Perforatie opvullen vult elk gat met een stuk van ongeveer dezelfde grootte. Kies links-boven, links-onder, rechts-boven of rechts-onder en teken zelf het opvuldeel. Zachte rand vervaagt ook die overgang.", "Draw repair area first sets the size in a corner of the frame. Then you drag the crop that fills that corner. This works in the four corners, at the same time. Soft edge fades the join. 0 keeps a hard line. Fill perforation fills each hole with a piece of about the same size. Choose left-top, left-bottom, right-top or right-bottom and draw the fill piece yourself. Soft edge fades that join too.", "" },
 };
-static const int kPhraseCount = 757;
+static const int kPhraseCount = 770;

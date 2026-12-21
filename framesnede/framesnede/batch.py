@@ -495,6 +495,10 @@ def _finish_crop(
             source = repair.get(f"fill_{side}")
             if isinstance(source, dict):
                 sources[side] = source
+        for corner in ("left_top", "left_bottom", "right_top", "right_bottom"):
+            source = repair.get(f"fill_{corner}")
+            if isinstance(source, dict):
+                sources[corner.replace("_", "-")] = source
     fill_holes = []
     if fill_on:
         for hole in list(holes or ()) + list(opposite or ()) + ([perf] if perf is not None else []):
