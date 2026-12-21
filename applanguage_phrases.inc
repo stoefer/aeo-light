@@ -753,5 +753,8 @@ static const Phrase kPhrases[] = {
 	{ "Het opvuldeel boven vult de perforatie boven.", "The top fill piece fills the top perforation.", "" },
 	{ "Het opvuldeel onder vult de perforatie onder.", "The bottom fill piece fills the bottom perforation.", "" },
 	{ "Teken herstelvak zet eerst de grootte in een hoek van het kader. Daarna sleep je de uitsnede die die hoek vult. Dat kan in de vier hoeken, tegelijk. Zachte rand vervaagt de overgang. 0 houdt een harde lijn. Perforatie opvullen vult elk gat met een stuk van ongeveer dezelfde grootte. Kies boven, onder, links of rechts en teken zelf het opvuldeel. Zachte rand vervaagt ook die overgang.", "Draw repair area first sets the size in a corner of the frame. Then you drag the crop that fills that corner. This works in the four corners, at the same time. Soft edge fades the join. 0 keeps a hard line. Fill perforation fills each hole with a piece of about the same size. Choose top, bottom, left or right and draw the fill piece yourself. Soft edge fades that join too.", "" },
+	{ "Vervang opvuldeel", "Replace fill piece", "" },
+	{ "Sleep opnieuw om het te vervangen.", "Drag again to replace it.", "" },
+	{ "Sleep een nieuw vlak. Dat vlak vervangt het vorige opvuldeel van deze kant.", "Drag a new area. That area replaces the previous fill piece on this side.", "" },
 };
-static const int kPhraseCount = 754;
+static const int kPhraseCount = 757;

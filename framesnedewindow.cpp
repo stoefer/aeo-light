@@ -2693,6 +2693,8 @@ void FrameSnedeWindow::buildUi()
 		syncView();
 	});
 	connect(fillDrawButton, &QPushButton::clicked, this, [this]() { toggleFillDraw(); });
+	connect(fillSideBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
+			this, [this](int) { paintButtons(); });
 	connect(fillClearButton, &QPushButton::clicked, this, [this]() { clearFillSource(); });
 	connect(repairButton, &QPushButton::clicked, this, [this]() { toggleRepair(); });
 	connect(repairFeatherSpin, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
@@ -3525,7 +3527,17 @@ void FrameSnedeWindow::paintButtons()
 	if(fillDrawButton)
 	{
 		fillDrawButton->setEnabled(!jobActive && fillOn && !frames.isEmpty());
-		fillDrawButton->setText(fillDrawMode ? tr("Sleep het opvuldeel") : tr("Teken opvuldeel"));
+		const QString side = fillSideBox ? fillSideBox->currentData().toString() : QString("left");
+		const bool sideSet = (side == QLatin1String("right") && fillRightSet)
+				|| (side == QLatin1String("top") && fillTopSet)
+				|| (side == QLatin1String("bottom") && fillBottomSet)
+				|| (side != QLatin1String("right") && side != QLatin1String("top")
+						&& side != QLatin1String("bottom") && fillLeftSet);
+		fillDrawButton->setText(fillDrawMode ? tr("Sleep het opvuldeel")
+				: (sideSet ? tr("Vervang opvuldeel") : tr("Teken opvuldeel")));
+		fillDrawButton->setToolTip(!fillDrawMode && sideSet
+				? tr("Sleep een nieuw vlak. Dat vlak vervangt het vorige opvuldeel van deze kant.")
+				: tr("Sleep het stuk beeld dat de gekozen perforatie vult."));
 	}
 	if(fillClearButton)
 		fillClearButton->setEnabled(!jobActive && (fillLeftSet || fillRightSet || fillTopSet || fillBottomSet));
@@ -3612,7 +3624,7 @@ void FrameSnedeWindow::syncView()
 	}
 	view->setSecond(secondOn && !secondRect.isNull(), secondRect);
 	view->setDrawFrame(drawFrameMode && !jobActive);
-	view->setHoleDraggable(!jobActive && !drawFrameMode && !repairMode && (realPerf || haveManual));
+	view->setHoleDraggable(!jobActive && !drawFrameMode && !repairMode && !fillDrawMode && !spotMode && (realPerf || haveManual));
 	const bool tied = anchorModeHole && (realPerf || haveManual);
 	const int ax = tied ? anchorX : 0;
 	const int ay = tied ? anchorY : 0;
@@ -6459,7 +6471,7 @@ void FrameSnedeWindow::setFillSource(int x0, int y0, int x1, int y1)
 		fillLeft = source;
 		fillLeftSet = true;
 	}
-	fillDrawMode = false;
+	fillDrawMode = true;
 	fillOn = true;
 	if(fillBox)
 	{
@@ -6475,7 +6487,7 @@ void FrameSnedeWindow::setFillSource(int x0, int y0, int x1, int y1)
 		kept = tr("Het opvuldeel boven vult de perforatie boven.");
 	else if(side == QLatin1String("bottom"))
 		kept = tr("Het opvuldeel onder vult de perforatie onder.");
-	setStatus(kept, false);
+	setStatus(kept + QString(" ") + tr("Sleep opnieuw om het te vervangen."), false);
 }
 
 void FrameSnedeWindow::clearFillSource()
