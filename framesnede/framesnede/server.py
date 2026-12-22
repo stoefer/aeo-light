@@ -920,6 +920,10 @@ def _save_project(payload: dict) -> dict:
         watermark = clean_watermark(payload.get("watermark"))
     else:
         watermark = clean_watermark(previous.get("watermark"))
+    if "crop_selections" in payload:
+        crop_selections = _clean_selections(payload.get("crop_selections"))
+    else:
+        crop_selections = _clean_selections(previous.get("crop_selections"))
     if "repair" in payload:
         repair = clean_repair(payload.get("repair"))
     else:
@@ -969,6 +973,7 @@ def _save_project(payload: dict) -> dict:
         "imprints": imprints,
         "filters": filters,
         "watermark": watermark,
+        "crop_selections": crop_selections,
         "repair": repair,
         "pair": pair,
         "aeo_project": aeo_project,
@@ -996,6 +1001,34 @@ def _save_project(payload: dict) -> dict:
         "imprints": imprints,
         "message": message,
     }
+
+
+def _clean_selections(raw) -> list[dict]:
+    """Bewaar elk selectiebereik en het tijdstip waarop het verwerkt is."""
+    if not isinstance(raw, list):
+        return []
+    cleaned: list[dict] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        try:
+            start = int(item.get("from"))
+            end = int(item.get("to"))
+        except (TypeError, ValueError):
+            continue
+        if start < 1 or end < 1:
+            continue
+        if end < start:
+            start, end = end, start
+        processed = item.get("processed")
+        cleaned.append(
+            {
+                "from": start,
+                "to": end,
+                "processed": processed if isinstance(processed, str) else "",
+            }
+        )
+    return cleaned
 
 
 def _clean_faults(names, present: set[str]) -> list[str]:
@@ -1046,6 +1079,7 @@ def _project_view(data: dict) -> dict:
     view["imprints"] = clean_imprints(data.get("imprints"))
     view["filters"] = clean_filters(data.get("filters"))
     view["watermark"] = clean_watermark(data.get("watermark"))
+    view["crop_selections"] = _clean_selections(data.get("crop_selections"))
     return view
 
 

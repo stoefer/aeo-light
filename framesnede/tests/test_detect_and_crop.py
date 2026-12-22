@@ -554,6 +554,32 @@ def test_visible_picture_is_the_crop_for_a_range(tmp_path: Path):
     assert measured.succeeded == 2
 
 
+def test_selected_frames_are_cropped_in_one_run(tmp_path: Path):
+    source = tmp_path / "scans"
+    output = tmp_path / "out"
+    source.mkdir()
+    empty, _ = make_scan(hole=None)
+    for name in ("een.png", "twee.png", "drie.png"):
+        Image.fromarray(empty, mode="RGB").save(source / name)
+    fixed = {
+        "crop": {"left": 100, "top": 80, "right": 500, "bottom": 400},
+        "perforation": {"x": 20, "y": 200, "width": 40, "height": 80, "side": "left"},
+    }
+    offsets = CropOffsets(left=10, right=200, top=10, bottom=200)
+    result = process_folder(
+        source,
+        output,
+        offsets,
+        side="left",
+        fixed=fixed,
+        range_names={"een.png", "drie.png"},
+    )
+    assert result.succeeded == 2
+    assert (output / "een.png").is_file()
+    assert (output / "drie.png").is_file()
+    assert not (output / "twee.png").exists()
+
+
 def test_rescan_keeps_a_frame_it_did_not_reach(tmp_path: Path):
     source = tmp_path / "scans"
     source.mkdir()
