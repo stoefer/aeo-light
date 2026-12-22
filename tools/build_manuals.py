@@ -113,7 +113,7 @@ EN = {
         (
             "Frame crop: folders and project",
             [
-                "On Project, choose the source folder and the output folder. Save project stores the folders, the lines and the faulty frames. Open project reads them back. Close project closes the project and leaves the folders until you choose a new source.",
+                "Frame crop opens on Project. On Export, choose the source folder and the output folder. Save project stores the folders, the lines and the faulty frames. Open project reads them back. Close project closes the project and leaves the folders until you choose a new source. The same kinds of controls sit together in a framed group. Buttons share one size, set by the longest label.",
             ],
             [],
         ),
@@ -200,7 +200,7 @@ NL = {
         (
             "Frame crop: mappen en project",
             [
-                "Kies op Project de bronmap en de doelmap. Bewaar project legt de mappen, de lijnen en de foute frames vast. Open project leest ze terug. Project sluiten sluit het project. De mappen blijven staan tot je een nieuwe bron kiest.",
+                "Frame crop opent op Project. Kies op Exporteren de bronmap en de doelmap. Bewaar project legt de mappen, de lijnen en de foute frames vast. Open project leest ze terug. Project sluiten sluit het project. De mappen blijven staan tot je een nieuwe bron kiest. Gelijke functies staan samen in een kader. De knoppen zijn allemaal even groot, naar de langste tekst.",
             ],
             [],
         ),
