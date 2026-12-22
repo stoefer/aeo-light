@@ -808,5 +808,12 @@ static const Phrase kPhrases[] = {
 	{ "Zet de oude beschadigde frames terug bij de andere filmframes.", "Put the old damaged frames back with the other film frames.", "" },
 	{ "Verberg maskers", "Hide masks", "" },
 	{ "Verberg de lijnen en vlakken op het frame. Het vlak van de gekozen optie blijft zichtbaar. De opvullingen blijven staan.", "Hide the lines and areas on the frame. The area of the chosen option stays visible. The fills stay.", "" },
+	{ "Stap 1: snijd het perforatievlak uit voor links-boven.", "Step 1: cut out the perforation area for left-top.", "" },
+	{ "Stap 1: snijd het perforatievlak uit voor links-onder.", "Step 1: cut out the perforation area for left-bottom.", "" },
+	{ "Stap 1: snijd het perforatievlak uit voor rechts-boven.", "Step 1: cut out the perforation area for right-top.", "" },
+	{ "Stap 1: snijd het perforatievlak uit voor rechts-onder.", "Step 1: cut out the perforation area for right-bottom.", "" },
+	{ "Stap 2: plaats het vlak over de perforatie. Verslepen en de randen aanpassen mag. Stap 3: klik links om te bevestigen. Rechts gaat een stap terug.", "Step 2: place the area over the perforation. Dragging and resizing the edges is allowed. Step 3: left-click to confirm. Right-click goes one step back.", "" },
+	{ "Stap 1: snijd het perforatievlak opnieuw uit. Rechts gaat nog een stap terug.", "Step 1: cut out the perforation area again. Right-click goes one more step back.", "" },
+	{ "De perforatievlakken staan vast.", "The perforation areas are fixed.", "" },
 };
-static const int kPhraseCount = 809;
+static const int kPhraseCount = 816;

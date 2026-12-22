@@ -172,6 +172,9 @@ private:
 	void setRepairRect(int x0, int y0, int x1, int y1);
 	void toggleFillDraw();
 	void setFillSource(int x0, int y0, int x1, int y1);
+	void confirmFill();
+	void backFill();
+	QString activeFillCorner() const;
 	void adjustFillSource(const QString &corner, int x0, int y0, int x1, int y1);
 	void adjustSpot(int spotIndex, int x0, int y0, int x1, int y1);
 	void toggleClone(const QString &which);
@@ -566,6 +569,8 @@ private:
 	bool haveRepair = false;
 	bool fillOn = true;
 	bool fillDrawMode = false;
+	int fillStep = 0;
+	QString fillCorner;
 	bool fillLeftTopSet = false;
 	bool fillLeftBottomSet = false;
 	bool fillRightTopSet = false;

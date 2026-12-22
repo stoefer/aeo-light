@@ -686,6 +686,8 @@ public:
 	std::function<void()> onEditStart;
 	std::function<void()> onEditEnd;
 	std::function<void(const QString &, int, int, int, int)> onFillAdjust;
+	std::function<void()> onFillConfirm;
+	std::function<void()> onFillBack;
 	std::function<void(int, int, int, int, int)> onSpotAdjust;
 	std::function<void(int, int, int, int, int)> onCloneAdjust;
 
@@ -856,6 +858,13 @@ public:
 		update();
 	}
 
+	void setFillGuide(int step, const QString &corner)
+	{
+		fillStep = step;
+		fillActiveCorner = corner;
+		update();
+	}
+
 	void setMaskView(bool hide, const QString &focus)
 	{
 		hideMasks = hide;
@@ -1005,12 +1014,17 @@ protected:
 		{
 			const QRect sources[4] = { fillLeftTop, fillLeftBottom, fillRightTop, fillRightBottom };
 			const bool set[4] = { fillLeftTopSet, fillLeftBottomSet, fillRightTopSet, fillRightBottomSet };
-			painter.setPen(QPen(QColor("#9ad7ff"), 2, Qt::DashLine));
 			painter.setBrush(Qt::NoBrush);
+			const QString corners[4] = {
+				QString("left-top"), QString("left-bottom"), QString("right-top"), QString("right-bottom")
+			};
 			for(int i = 0; i < 4; ++i)
 			{
 				if(!set[i])
 					continue;
+				const bool active = fillStep > 0 && corners[i] == fillActiveCorner;
+				painter.setPen(QPen(active ? QColor("#e23b3b") : QColor("#9ad7ff"), active ? 3 : 2,
+						active ? Qt::SolidLine : Qt::DashLine));
 				painter.drawRect(fullToWidget(sources[i].left(), sources[i].top(),
 						sources[i].right() + 1, sources[i].bottom() + 1));
 			}
@@ -1047,6 +1061,12 @@ protected:
 
 	void mousePressEvent(QMouseEvent *event)
 	{
+		if(event->button() == Qt::RightButton)
+		{
+			if(onFillBack)
+				onFillBack();
+			return;
+		}
 		if(event->button() != Qt::LeftButton)
 			return;
 		if(drawFrame)
@@ -1060,12 +1080,15 @@ protected:
 			update();
 			return;
 		}
-		if(beginAdjust(event->pos()))
+		if(fillStep != 1 && beginAdjust(event->pos()))
 		{
 			if(onEditStart)
 				onEditStart();
+			adjustMoved = false;
 			return;
 		}
+		if(fillStep == 2)
+			return;
 		if(repairMode)
 		{
 			if(onEditStart)
@@ -1127,6 +1150,7 @@ protected:
 	{
 		if(adjustingRect)
 		{
+			adjustMoved = true;
 			moveAdjust(widgetToFull(event->pos()));
 			return;
 		}
@@ -1188,12 +1212,22 @@ protected:
 
 	void mouseReleaseEvent(QMouseEvent *event)
 	{
+		if(event->button() != Qt::LeftButton)
+			return;
 		if(adjustingRect)
 		{
+			const bool moved = adjustMoved;
 			finishAdjust();
 			if(onEditEnd)
 				onEditEnd();
 			update();
+			if(fillStep == 2 && !moved && onFillConfirm)
+				onFillConfirm();
+			return;
+		}
+		if(fillStep == 2 && event->button() == Qt::LeftButton && onFillConfirm)
+		{
+			onFillConfirm();
 			return;
 		}
 		if(draggingFrame || draggingRepair)
@@ -1366,11 +1400,13 @@ private:
 		};
 		const QRect sources[4] = { fillLeftTop, fillLeftBottom, fillRightTop, fillRightBottom };
 		const bool set[4] = { fillLeftTopSet, fillLeftBottomSet, fillRightTopSet, fillRightBottomSet };
-		if(fillOn)
+		if(fillOn && fillStep != 1)
 		{
 			for(int i = 0; i < 4; ++i)
 			{
 				if(!set[i])
+					continue;
+				if(fillStep == 2 && corners[i] != fillActiveCorner)
 					continue;
 				const int hit = hitBox(pos, sources[i]);
 				if(hit == 0)
@@ -2089,6 +2125,9 @@ private:
 	QList<QRect> cloneRects;
 	bool hideMasks = false;
 	QString maskFocus;
+	int fillStep = 0;
+	QString fillActiveCorner;
+	bool adjustMoved = false;
 	bool adjustingRect = false;
 	int adjustDrag = 0;
 	int adjustKind = 0;
@@ -2231,6 +2270,8 @@ void FrameSnedeWindow::buildUi()
 	view->onFillAdjust = [this](const QString &corner, int x0, int y0, int x1, int y1) {
 		adjustFillSource(corner, x0, y0, x1, y1);
 	};
+	view->onFillConfirm = [this]() { confirmFill(); };
+	view->onFillBack = [this]() { backFill(); };
 	view->onSpotAdjust = [this](int spotIndex, int x0, int y0, int x1, int y1) {
 		adjustSpot(spotIndex, x0, y0, x1, y1);
 	};
@@ -2942,6 +2983,7 @@ void FrameSnedeWindow::buildUi()
 	addI18nItem(fillSideBox, "Links-onder", QString("left-bottom"));
 	addI18nItem(fillSideBox, "Rechts-boven", QString("right-top"));
 	addI18nItem(fillSideBox, "Rechts-onder", QString("right-bottom"));
+	addI18nItem(fillSideBox, "Automatisch", QString("auto"));
 	fillDrawButton = i18n(new QPushButton(this), "Teken opvuldeel");
 	fillClearButton = i18n(new QPushButton(this), "Wis opvuldeel");
 	QHBoxLayout *fillRow = new QHBoxLayout();
@@ -4086,7 +4128,7 @@ void FrameSnedeWindow::paintButtons()
 	if(fillDrawButton)
 	{
 		fillDrawButton->setEnabled(!jobActive && fillOn && !frames.isEmpty());
-		const QString corner = fillSideBox ? fillSideBox->currentData().toString() : QString("left-top");
+		const QString corner = activeFillCorner();
 		const bool sideSet = (corner == QLatin1String("left-bottom") && fillLeftBottomSet)
 				|| (corner == QLatin1String("right-top") && fillRightTopSet)
 				|| (corner == QLatin1String("right-bottom") && fillRightBottomSet)
@@ -4184,8 +4226,8 @@ void FrameSnedeWindow::paintButtons()
 void FrameSnedeWindow::syncView()
 {
 	const bool hold = skippedOnly && !cropLocked;
-	const bool canResize = haveOffsets && !hold && !cropLocked && !jobActive && !drawFrameMode;
-	const bool canMove = haveOffsets && !hold && !jobActive && !drawFrameMode;
+	const bool canResize = haveOffsets && !hold && !cropLocked && !jobActive && !drawFrameMode && !fillDrawMode;
+	const bool canMove = haveOffsets && !hold && !jobActive && !drawFrameMode && !fillDrawMode;
 	if(realPerf)
 		view->setPerforation(true, perfRect);
 	else
@@ -4201,7 +4243,8 @@ void FrameSnedeWindow::syncView()
 	const int ax = tied ? anchorX : 0;
 	const int ay = tied ? anchorY : 0;
 	view->setCrop(haveOffsets, ax, ay, offLeft, offRight, offTop, offBottom, canResize, canMove);
-	view->setRepairMode((repairMode || spotMode || fillDrawMode || !cloneFrom.isEmpty()) && !jobActive);
+	view->setRepairMode((repairMode || spotMode || (fillDrawMode && fillStep == 1) || !cloneFrom.isEmpty()) && !jobActive);
+	view->setFillGuide(fillDrawMode ? fillStep : 0, activeFillCorner());
 	{
 		QString focus = QString("crop");
 		if(!cloneFrom.isEmpty())
@@ -7032,6 +7075,7 @@ void FrameSnedeWindow::toggleFillDraw()
 		return;
 	}
 	fillDrawMode = !fillDrawMode;
+	fillStep = fillDrawMode ? 1 : 0;
 	if(fillDrawMode)
 	{
 		repairMode = false;
@@ -7044,15 +7088,19 @@ void FrameSnedeWindow::toggleFillDraw()
 			QSignalBlocker block(fillBox);
 			fillBox->setChecked(true);
 		}
+		if(fillSideBox && fillSideBox->currentData().toString() == QLatin1String("auto"))
+			fillCorner = QString("left-top");
+		else
+			fillCorner = activeFillCorner();
 	}
-	const QString corner = fillSideBox ? fillSideBox->currentData().toString() : QString("left-top");
-	QString dragText = tr("Sleep het opvuldeel voor de perforatie links-boven.");
+	const QString corner = activeFillCorner();
+	QString dragText = tr("Stap 1: snijd het perforatievlak uit voor links-boven.");
 	if(corner == QLatin1String("left-bottom"))
-		dragText = tr("Sleep het opvuldeel voor de perforatie links-onder.");
+		dragText = tr("Stap 1: snijd het perforatievlak uit voor links-onder.");
 	else if(corner == QLatin1String("right-top"))
-		dragText = tr("Sleep het opvuldeel voor de perforatie rechts-boven.");
+		dragText = tr("Stap 1: snijd het perforatievlak uit voor rechts-boven.");
 	else if(corner == QLatin1String("right-bottom"))
-		dragText = tr("Sleep het opvuldeel voor de perforatie rechts-onder.");
+		dragText = tr("Stap 1: snijd het perforatievlak uit voor rechts-onder.");
 	setStatus(fillDrawMode ? dragText : tr("Het opvuldeel blijft staan."), false);
 	syncView();
 	paintButtons();
@@ -7074,7 +7122,7 @@ void FrameSnedeWindow::setFillSource(int x0, int y0, int x1, int y1)
 	}
 	if(!editGesture)
 		rememberEdit();
-	const QString corner = fillSideBox ? fillSideBox->currentData().toString() : QString("left-top");
+	const QString corner = activeFillCorner();
 	const QRect source(QPoint(left, top), QPoint(right - 1, bottom - 1));
 	if(corner == QLatin1String("left-bottom"))
 	{
@@ -7097,6 +7145,8 @@ void FrameSnedeWindow::setFillSource(int x0, int y0, int x1, int y1)
 		fillLeftTopSet = true;
 	}
 	fillDrawMode = true;
+	fillStep = 2;
+	fillCorner = corner;
 	fillOn = true;
 	if(fillBox)
 	{
@@ -7105,20 +7155,95 @@ void FrameSnedeWindow::setFillSource(int x0, int y0, int x1, int y1)
 	}
 	syncView();
 	paintButtons();
-	QString kept = tr("Het opvuldeel links-boven vult de perforatie links-boven.");
-	if(corner == QLatin1String("left-bottom"))
-		kept = tr("Het opvuldeel links-onder vult de perforatie links-onder.");
-	else if(corner == QLatin1String("right-top"))
-		kept = tr("Het opvuldeel rechts-boven vult de perforatie rechts-boven.");
-	else if(corner == QLatin1String("right-bottom"))
-		kept = tr("Het opvuldeel rechts-onder vult de perforatie rechts-onder.");
-	setStatus(kept + QString(" ") + tr("Sleep opnieuw om het te vervangen."), false);
+	setStatus(tr("Stap 2: plaats het vlak over de perforatie. Verslepen en de randen aanpassen mag. Stap 3: klik links om te bevestigen. Rechts gaat een stap terug."), false);
+}
+
+QString FrameSnedeWindow::activeFillCorner() const
+{
+	const QString chosen = fillSideBox ? fillSideBox->currentData().toString() : QString("left-top");
+	if(chosen != QLatin1String("auto"))
+		return chosen.isEmpty() ? QString("left-top") : chosen;
+	if(fillCorner == QLatin1String("left-bottom") || fillCorner == QLatin1String("right-top")
+			|| fillCorner == QLatin1String("right-bottom"))
+		return fillCorner;
+	return QString("left-top");
+}
+
+void FrameSnedeWindow::confirmFill()
+{
+	if(!fillDrawMode || fillStep < 2)
+		return;
+	const bool automatic = fillSideBox && fillSideBox->currentData().toString() == QLatin1String("auto");
+	const QString corner = activeFillCorner();
+	QString next;
+	if(automatic && corner == QLatin1String("left-top"))
+		next = QString("left-bottom");
+	else if(automatic && corner == QLatin1String("left-bottom"))
+		next = QString("right-top");
+	else if(automatic && corner == QLatin1String("right-top"))
+		next = QString("right-bottom");
+	if(next.isEmpty())
+	{
+		fillDrawMode = false;
+		fillStep = 0;
+		syncView();
+		paintButtons();
+		setStatus(tr("De perforatievlakken staan vast."), false);
+		return;
+	}
+	fillCorner = next;
+	fillStep = 1;
+	syncView();
+	paintButtons();
+	QString dragText = tr("Stap 1: snijd het perforatievlak uit voor links-onder.");
+	if(next == QLatin1String("right-top"))
+		dragText = tr("Stap 1: snijd het perforatievlak uit voor rechts-boven.");
+	else if(next == QLatin1String("right-bottom"))
+		dragText = tr("Stap 1: snijd het perforatievlak uit voor rechts-onder.");
+	setStatus(dragText, false);
+}
+
+void FrameSnedeWindow::backFill()
+{
+	if(!fillDrawMode)
+		return;
+	if(fillStep >= 2)
+	{
+		fillStep = 1;
+		syncView();
+		paintButtons();
+		setStatus(tr("Stap 1: snijd het perforatievlak opnieuw uit. Rechts gaat nog een stap terug."), false);
+		return;
+	}
+	const bool automatic = fillSideBox && fillSideBox->currentData().toString() == QLatin1String("auto");
+	const QString corner = activeFillCorner();
+	QString previous;
+	if(automatic && corner == QLatin1String("right-bottom"))
+		previous = QString("right-top");
+	else if(automatic && corner == QLatin1String("right-top"))
+		previous = QString("left-bottom");
+	else if(automatic && corner == QLatin1String("left-bottom"))
+		previous = QString("left-top");
+	if(previous.isEmpty())
+	{
+		fillDrawMode = false;
+		fillStep = 0;
+		syncView();
+		paintButtons();
+		setStatus(tr("Het opvuldeel blijft staan."), false);
+		return;
+	}
+	fillCorner = previous;
+	fillStep = 2;
+	syncView();
+	paintButtons();
+	setStatus(tr("Stap 2: plaats het vlak over de perforatie. Verslepen en de randen aanpassen mag. Stap 3: klik links om te bevestigen. Rechts gaat een stap terug."), false);
 }
 
 void FrameSnedeWindow::clearFillSource()
 {
 	rememberEdit();
-	const QString corner = fillSideBox ? fillSideBox->currentData().toString() : QString("left-top");
+	const QString corner = activeFillCorner();
 	if(corner == QLatin1String("left-bottom"))
 		fillLeftBottomSet = false;
 	else if(corner == QLatin1String("right-top"))
@@ -7128,6 +7253,7 @@ void FrameSnedeWindow::clearFillSource()
 	else
 		fillLeftTopSet = false;
 	fillDrawMode = false;
+	fillStep = 0;
 	syncView();
 	paintButtons();
 	setStatus(tr("Het opvuldeel is gewist. De perforatie gebruikt weer een stuk van dezelfde grootte ernaast."), false);
