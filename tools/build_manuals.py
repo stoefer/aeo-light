@@ -77,7 +77,7 @@ EN = {
         (
             "What this program does",
             [
-                "Film restoration has two tabs. AEO-Light extracts the optical soundtrack and can write a video. Frame crop cuts each scanned frame to the picture, using the perforation as the anchor.",
+                "Film restoration has two tabs. AEO-Light extracts the optical soundtrack and can write a video. Frame crop cuts each scanned frame to the picture, using the perforation as the anchor. F1 opens AEO-Light. F2 opens Frame crop.",
                 "The program file is still named AEO-Light.exe. The window title follows the language: Film restoration in English, and Film restauratie in Dutch.",
             ],
             [],
@@ -125,6 +125,7 @@ EN = {
                 "Edge chooses a dark edge, a clear edge, or Automatic. Automatic looks at each frame and switches between a dark edge and a clear edge while the frames are measured or cropped.",
                 "Second reference uses the other perforation when the chosen hole is missing or weak. The lines and both perforation boxes must stay locked together.",
                 "Second perforation area is optional. Tick it and choose left, right, top or bottom. Drag a side to place that second box.",
+                "On Frame crop, Tab moves to the next tab and Shift+Tab moves to the previous tab. The repair and fill controls sit on Perforation, under the perforation settings. The status line and Stop stay under the tabs.",
                 "Draw frame lets you drag the crop rectangle on the picture. The crop lines may take part of the perforation on the left and the right. Fill perforation is on by default and can be switched off. Each hole that falls inside the crop is filled with a piece of picture about the same size as that hole. Choose left-top, left-bottom, right-top, right-bottom, or Automatic. Automatic goes left-top, left-bottom, right-top, then right-bottom. Draw fill piece runs three steps: cut out the area, place it over the perforation, then left-click to confirm. Moving and resizing stay manual. The yellow crop stays fixed during these steps. The active area has a red edge. Right-click goes one step back. Soft edge fades the join.",
             ],
             [],
@@ -163,7 +164,7 @@ NL = {
         (
             "Wat dit programma doet",
             [
-                "Film restauratie heeft twee tabbladen. AEO-Light haalt het optische geluid uit de film en kan een video schrijven. Frame crop snijdt elk gescand frame uit tot het beeld, met de perforatie als anker.",
+                "Film restauratie heeft twee tabbladen. AEO-Light haalt het optische geluid uit de film en kan een video schrijven. Frame crop snijdt elk gescand frame uit tot het beeld, met de perforatie als anker. F1 opent AEO-Light. F2 opent Frame crop.",
                 "Het programmabestand heet nog AEO-Light.exe. De venstertitel volgt de taal: Film restauratie in het Nederlands, en Film restoration in het Engels.",
             ],
             [],
@@ -211,6 +212,7 @@ NL = {
                 "Rand kiest een donkere rand, een doorzichtige rand, of Automatisch. Automatisch bekijkt elk frame en wisselt tussen een donkere en een doorzichtige rand terwijl de frames gemeten of uitgesneden worden.",
                 "Tweede referentie gebruikt de andere perforatie als het gekozen gat ontbreekt of zwak is. De lijnen en beide perforatievlakken moeten aan elkaar vast blijven zitten.",
                 "Tweede perforatievlak is een optie. Vink het aan en kies links, rechts, boven of onder. Sleep een zijde om dat tweede vlak te zetten.",
+                "Op Frame crop gaat Tab naar het volgende tabblad en Shift+Tab naar het vorige. De herstel- en vulknoppen staan op Perforatie, onder de perforatie-instellingen. De statusregel en Stop blijven onder de tabbladen.",
                 "Teken frame laat je het kader als rechthoek op het beeld slepen. De uitsnedelijnen mogen links en rechts een deel van de perforatie meenemen. Perforatie opvullen staat aan en kan uit. Elk gat dat in het kader valt, wordt gevuld met een stuk beeld van ongeveer dezelfde grootte als dat gat. Kies links-boven, links-onder, rechts-boven, rechts-onder, of Automatisch. Automatisch gaat links-boven, links-onder, rechts-boven, dan rechts-onder. Teken opvuldeel loopt drie stappen: het vlak uitsnijden, het over de perforatie plaatsen, daarna links klikken om te bevestigen. Verplaatsen en aanpassen blijven handmatig. Het gele kader blijft vast tijdens deze stappen. Het actieve vlak heeft een rode rand. Rechts klikken gaat een stap terug. Zachte rand vervaagt de overgang.",
             ],
             [],

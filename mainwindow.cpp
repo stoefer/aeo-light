@@ -1623,6 +1623,15 @@ MainWindow::MainWindow(QWidget *parent) :
 	RestoreUiWindowSettings();
 	UpdateAdaptiveUiScale();
 	InstallAppTabs();
+	QShortcut *aeoTabKey = new QShortcut(QKeySequence(Qt::Key_F1), this);
+	aeoTabKey->setContext(Qt::WindowShortcut);
+	connect(aeoTabKey, &QShortcut::activated, this, [this]() {
+		if(appTabs)
+			appTabs->setCurrentIndex(0);
+	});
+	QShortcut *cropTabKey = new QShortcut(QKeySequence(Qt::Key_F2), this);
+	cropTabKey->setContext(Qt::WindowShortcut);
+	connect(cropTabKey, &QShortcut::activated, this, [this]() { EnsureFrameSnede(); });
 
 	sessionAutosaveTimer = new QTimer(this);
 	sessionAutosaveTimer->setInterval(20000);
