@@ -220,6 +220,12 @@ def opposite_holes(
     """
 
     side = _OPPOSITE[perf.side]
+    if edge == "auto":
+        from .detect import resolve_edge
+
+        edge = resolve_edge(
+            rgb, side=perf.side, band_fraction=band_fraction, sensitivity=sensitivity
+        )
     holes = find_perforations(
         rgb, side=side, band_fraction=band_fraction, sensitivity=sensitivity, edge=edge
     )

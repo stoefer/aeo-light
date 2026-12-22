@@ -482,6 +482,8 @@ def _edge_name(value) -> str:
         return "dark"
     if text == "clear":
         return "clear"
+    if text == "auto":
+        return "auto"
     raise ValueError("Onbekende rand.")
 
 
@@ -587,6 +589,11 @@ def _inspect(
     width, height = image.size
     preview_bytes, preview_width, preview_height = _jpeg_preview(image)
     rgb = to_rgb8(image)
+    asked = edge
+    if edge == "auto":
+        from .detect import resolve_edge
+
+        edge = resolve_edge(rgb, side=side, band_fraction=band, sensitivity=sensitivity)
     holes = find_perforations(
         rgb, side=side, band_fraction=band, sensitivity=sensitivity, edge=edge
     )
@@ -606,7 +613,9 @@ def _inspect(
     opposite = []
     if perforation is None:
         message = (
-            "Geen perforatie in de doorzichtige rand gevonden."
+            "Geen perforatie op een donkere of doorzichtige rand gevonden."
+            if asked == "auto"
+            else "Geen perforatie in de doorzichtige rand gevonden."
             if edge == "clear"
             else "Geen lichte perforatie in een donkere rand gevonden."
         )

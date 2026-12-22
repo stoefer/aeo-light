@@ -121,6 +121,7 @@ EN = {
             "Perforation and crop lines",
             [
                 "The green box covers the perforation out to its edge. Drag a side of that box, or use the green edge values. The crop follows that corner.",
+                "Edge chooses a dark edge, a clear edge, or Automatic. Automatic looks at each frame and switches between a dark edge and a clear edge while the frames are measured or cropped.",
                 "Second reference uses the other perforation when the chosen hole is missing or weak. The lines and both perforation boxes must stay locked together.",
                 "Second perforation area is optional. Tick it and choose left, right, top or bottom. Drag a side to place that second box.",
                 "Draw frame lets you drag the crop rectangle on the picture. The crop lines may take part of the perforation on the left and the right. Fill perforation is on by default and can be switched off. Each hole that falls inside the crop is filled with a piece of picture about the same size as that hole. Choose left-top, left-bottom, right-top or right-bottom and use Draw fill piece to drag the piece yourself. Each corner keeps its own piece. A new drag replaces the previous piece of that corner. Soft edge fades the join.",
@@ -205,6 +206,7 @@ NL = {
             "Perforatie en uitsnedelijnen",
             [
                 "Het groene vlak dekt de perforatie tot de rand. Sleep een zijde van dat vlak, of gebruik de groene randwaarden. Het kader volgt die hoek.",
+                "Rand kiest een donkere rand, een doorzichtige rand, of Automatisch. Automatisch bekijkt elk frame en wisselt tussen een donkere en een doorzichtige rand terwijl de frames gemeten of uitgesneden worden.",
                 "Tweede referentie gebruikt de andere perforatie als het gekozen gat ontbreekt of zwak is. De lijnen en beide perforatievlakken moeten aan elkaar vast blijven zitten.",
                 "Tweede perforatievlak is een optie. Vink het aan en kies links, rechts, boven of onder. Sleep een zijde om dat tweede vlak te zetten.",
                 "Teken frame laat je het kader als rechthoek op het beeld slepen. De uitsnedelijnen mogen links en rechts een deel van de perforatie meenemen. Perforatie opvullen staat aan en kan uit. Elk gat dat in het kader valt, wordt gevuld met een stuk beeld van ongeveer dezelfde grootte als dat gat. Kies links-boven, links-onder, rechts-boven of rechts-onder en sleep met Teken opvuldeel zelf het stuk. Elke hoek houdt haar eigen vlak. Een nieuw vlak vervangt het vorige vlak van die hoek. Zachte rand vervaagt de overgang.",

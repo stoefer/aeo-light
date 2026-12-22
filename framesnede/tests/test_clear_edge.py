@@ -45,6 +45,18 @@ def test_auto_prefers_the_clear_edge_over_the_soundtrack():
     assert find_perforations(image, side="left") == []
 
 
+def test_auto_edge_follows_a_dark_frame_and_a_clear_frame():
+    from framesnede.detect import resolve_edge
+    from framesnede.synthetic import make_scan
+
+    dark, _truth = make_scan()
+    clear = _frame(base=(101, 156, 128), hole=(102, 181, 177))
+    assert resolve_edge(dark, side="left") == "dark"
+    assert resolve_edge(clear, side="left") == "clear"
+    assert find_perforations(dark, side="left", edge="auto")
+    assert find_perforations(clear, side="left", edge="auto")
+
+
 def test_orange_film_base_uses_the_same_rule():
     image = _frame(base=(176, 108, 58), hole=(214, 198, 186))
     holes = find_clear_perforations(image, side="left")

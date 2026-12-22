@@ -2483,6 +2483,7 @@ void FrameSnedeWindow::buildUi()
 	edgeBox = new QComboBox(this);
 	addI18nItem(edgeBox, "Donkere rand, licht gat", QString("dark"));
 	addI18nItem(edgeBox, "Doorzichtige rand", QString("clear"));
+	addI18nItem(edgeBox, "Automatisch", QString("auto"));
 	sideBox = new QComboBox(this);
 	addI18nItem(sideBox, "Automatisch", QString("auto"));
 	addI18nItem(sideBox, "Links", QString("left"));
@@ -4689,7 +4690,11 @@ void FrameSnedeWindow::ensureCropReady()
 QString FrameSnedeWindow::edgeName() const
 {
 	const QString value = edgeBox ? edgeBox->currentData().toString() : QString("dark");
-	return value == QLatin1String("clear") ? QString("clear") : QString("dark");
+	if(value == QLatin1String("clear"))
+		return QString("clear");
+	if(value == QLatin1String("auto"))
+		return QString("auto");
+	return QString("dark");
 }
 
 QString FrameSnedeWindow::jobSide() const

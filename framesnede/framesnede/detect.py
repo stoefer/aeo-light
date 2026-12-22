@@ -109,8 +109,13 @@ def find_perforations(
     en het best in de rand ligt. De rest staat op volgorde langs de film.
     edge="dark" zoekt een licht gat in een zwarte rand.
     edge="clear" zoekt een gat dat helderder is dan een doorzichtige filmrand.
+    edge="auto" kiest per beeld de rand die de perforatie vindt.
     """
 
+    if edge == "auto":
+        edge = resolve_edge(
+            rgb, side=side, band_fraction=band_fraction, sensitivity=sensitivity
+        )
     if edge == "clear":
         from .clear_edge import find_clear_perforations
 
@@ -151,6 +156,40 @@ def find_perforations(
     rest = holes[1:]
     rest.sort(key=lambda hole: hole.y if anchor.side in ("left", "right") else hole.x)
     return [anchor, *rest]
+
+
+def resolve_edge(
+    rgb: np.ndarray,
+    side: str = "auto",
+    band_fraction: float = DEFAULT_BAND,
+    sensitivity: float = DEFAULT_SENSITIVITY,
+) -> str:
+    """Kies de donkere of de doorzichtige rand voor dit ene beeld.
+
+    Een gemonteerde film kan beide randen hebben. De rand die een gat vindt
+    wint. Vinden beide een gat, dan wint het paar op de juiste afstand, en
+    daarna de hogere zekerheid.
+    """
+
+    dark = find_perforations(
+        rgb, side=side, band_fraction=band_fraction, sensitivity=sensitivity, edge="dark"
+    )
+    clear = find_perforations(
+        rgb, side=side, band_fraction=band_fraction, sensitivity=sensitivity, edge="clear"
+    )
+    if dark and not clear:
+        return "dark"
+    if clear and not dark:
+        return "clear"
+    if not dark and not clear:
+        return "dark"
+    dark_pair = len(dark) >= 2
+    clear_pair = len(clear) >= 2
+    if dark_pair != clear_pair:
+        return "dark" if dark_pair else "clear"
+    if clear[0].confidence > dark[0].confidence + 0.05:
+        return "clear"
+    return "dark"
 
 
 def measure_edges(

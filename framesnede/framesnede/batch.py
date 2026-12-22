@@ -760,6 +760,13 @@ def _process_one(
             f"Andere afmeting ({width}×{height}) dan het referentieframe "
             f"({reference_size[0]}×{reference_size[1]}).",
         )
+    asked = edge
+    if edge == "auto":
+        from .detect import resolve_edge
+
+        edge = resolve_edge(
+            to_rgb8(image), side=side, band_fraction=band_fraction, sensitivity=sensitivity
+        )
     if fixed:
         return _apply_fixed_reference(
             source,
@@ -806,7 +813,9 @@ def _process_one(
             return FrameResult(
                 source.name,
                 False,
-                "Geen perforatie in de doorzichtige rand gevonden."
+                "Geen perforatie op een donkere of doorzichtige rand gevonden."
+                if asked == "auto"
+                else "Geen perforatie in de doorzichtige rand gevonden."
                 if edge == "clear"
                 else "Geen lichte perforatie in de donkere rand gevonden.",
             )
