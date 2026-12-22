@@ -45,6 +45,7 @@
 #include <QFrame>
 #include <QFontMetrics>
 #include <QFormLayout>
+#include <QBoxLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QImage>
@@ -2357,8 +2358,58 @@ QGroupBox *i18nGroup(QWidget *parent, const char *source)
 	box->setStyleSheet(
 			"QGroupBox { border: 1px solid #8a8a8a;"
 			" margin-top: 12px; padding: 8px 4px 4px 4px; }"
-			"QGroupBox::title { subcontrol-origin: margin; left: 8px; padding: 0 4px; color: #f2d48a; }");
+			"QGroupBox::title { subcontrol-origin: margin; left: 8px; padding: 0 4px; color: #f2d48a; }"
+			"QGroupBox::indicator { width: 12px; height: 12px; }"
+			"QGroupBox::indicator:checked { background: #f2d48a; border: 1px solid #8a8a8a; }"
+			"QGroupBox::indicator:unchecked { background: transparent; border: 1px solid #8a8a8a; }");
 	return box;
+}
+
+void makeCollapsible(QGroupBox *group)
+{
+	if(!group || group->property("collapsible").toBool() || !group->layout())
+		return;
+	QLayout *oldLayout = group->layout();
+	QWidget *body = new QWidget();
+	body->setObjectName(QStringLiteral("groupBody"));
+	body->setLayout(oldLayout);
+	QVBoxLayout *outer = new QVBoxLayout(group);
+	outer->setContentsMargins(4, 6, 4, 4);
+	outer->addWidget(body);
+	group->setCheckable(true);
+	group->setChecked(true);
+	group->setProperty("collapsible", true);
+	group->setToolTip(QCoreApplication::translate("QDialog", "Samenklappen"));
+	int stretch = 0;
+	if(group->parentWidget())
+	{
+		if(QBoxLayout *parentBox = qobject_cast<QBoxLayout *>(group->parentWidget()->layout()))
+		{
+			const int index = parentBox->indexOf(group);
+			if(index >= 0)
+				stretch = parentBox->stretch(index);
+		}
+	}
+	if(stretch == 0)
+		group->setSizePolicy(group->sizePolicy().horizontalPolicy(), QSizePolicy::Maximum);
+	group->setProperty("openVPolicy", int(group->sizePolicy().verticalPolicy()));
+	QObject::connect(group, &QGroupBox::toggled, group, [group, body](bool on) {
+		body->setVisible(on);
+		if(on)
+			group->setSizePolicy(group->sizePolicy().horizontalPolicy(),
+					QSizePolicy::Policy(group->property("openVPolicy").toInt()));
+		else
+			group->setSizePolicy(group->sizePolicy().horizontalPolicy(), QSizePolicy::Maximum);
+		group->updateGeometry();
+		QWidget *parent = group->parentWidget();
+		while(parent)
+		{
+			if(parent->layout())
+				parent->layout()->activate();
+			parent->updateGeometry();
+			parent = parent->parentWidget();
+		}
+	});
 }
 
 void markPlaceholder(QLineEdit *edit, const char *source)
@@ -3098,7 +3149,8 @@ void FrameSnedeWindow::buildUi()
 	moveRow->addStretch(1);
 	moveLayout->addLayout(moveRow);
 	moveLayout->addWidget(faultList, 1);
-	faultLayout->addWidget(moveGroup, 1);
+	faultLayout->addWidget(moveGroup, 100);
+	faultLayout->addStretch(1);
 
 	QWidget *filterTab = new QWidget(this);
 	QVBoxLayout *filterLayout = new QVBoxLayout(filterTab);
@@ -3146,7 +3198,7 @@ void FrameSnedeWindow::buildUi()
 	filterMoveButtons->addWidget(filterDownButton);
 	filterMoveButtons->addStretch(1);
 	filterListLayout->addLayout(filterMoveButtons);
-	filterLayout->addWidget(filterListGroup, 1);
+	filterLayout->addWidget(filterListGroup, 100);
 	filterValueLabel = i18n(new QLabel(this), "Waarde");
 	filterValueSpin = new QSpinBox(this);
 	filterValueSpin->setRange(-100, 100);
@@ -3267,6 +3319,7 @@ void FrameSnedeWindow::buildUi()
 	QVBoxLayout *filterValueLayout = new QVBoxLayout(filterValueGroup);
 	filterValueLayout->addLayout(filterForm);
 	filterLayout->addWidget(filterValueGroup);
+	filterLayout->addStretch(1);
 	const char *filterIds[] = {
 		"crop", "resize", "rotate", "flip_h", "flip_v", "greyscale",
 		"brightness", "contrast", "gamma", "saturation", "sharpen", "blur", "denoise", "invert",
@@ -3284,7 +3337,7 @@ void FrameSnedeWindow::buildUi()
 	tabs->addTab(scrollPage(projectTab), tr("Project"));
 	tabs->addTab(scrollPage(sourceTab), tr("Exporteren"));
 	tabs->addTab(scrollPage(perfTab), tr("Perforatie"));
-	tabs->addTab(scrollPage(lineTab), tr("Lijnen"));
+	tabs->addTab(scrollPage(lineTab), tr("Frames"));
 	QWidget *imprintTab = new QWidget(this);
 	QVBoxLayout *imprintLayout = new QVBoxLayout(imprintTab);
 	QGroupBox *textGroup = i18nGroup(imprintTab, "Tekst");
@@ -3939,6 +3992,9 @@ void FrameSnedeWindow::buildUi()
 	paintOpen(watermarkLogoButton);
 	paintButtons();
 	applyFieldTheme();
+	const QList<QGroupBox *> groups = findChildren<QGroupBox *>();
+	for(int i = 0; i < groups.size(); ++i)
+		makeCollapsible(groups.at(i));
 	syncView();
 	ButtonHelp::apply(this);
 }
@@ -3972,7 +4028,11 @@ void FrameSnedeWindow::retranslate()
 		else if(QCheckBox *box = qobject_cast<QCheckBox *>(widget))
 			box->setText(text);
 		else if(QGroupBox *group = qobject_cast<QGroupBox *>(widget))
+		{
 			group->setTitle(text);
+			if(group->property("collapsible").toBool())
+				group->setToolTip(tr("Samenklappen"));
+		}
 	}
 	for(QLineEdit *edit : findChildren<QLineEdit *>())
 	{
@@ -4000,7 +4060,7 @@ void FrameSnedeWindow::retranslate()
 	if(tabs)
 	{
 		const char *names[] = {
-			"Project", "Exporteren", "Perforatie", "Lijnen", "Inprint", "Foute frames", "Filters"
+			"Project", "Exporteren", "Perforatie", "Frames", "Inprint", "Foute frames", "Filters"
 		};
 		for(int i = 0; i < 7 && i < tabs->count(); ++i)
 			tabs->setTabText(i, tr(names[i]));

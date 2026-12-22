@@ -838,5 +838,7 @@ static const Phrase kPhrases[] = {
 	{ "Verplaatsen", "Move", "" },
 	{ "Filterlijst", "Filter list", "" },
 	{ "Filterwaarden", "Filter values", "" },
+	{ "Frames", "Frames", "" },
+	{ "Samenklappen", "Collapse", "" },
 };
-static const int kPhraseCount = 839;
+static const int kPhraseCount = 841;
