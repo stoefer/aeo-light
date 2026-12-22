@@ -48,7 +48,7 @@ TEMPLATE = app
 
 # The version of AEO-Light
 APP_NAME = AEO-Light
-VERSION = 3.1.123
+VERSION = 3.1.124
 
 # nb: when updating the version number, be sure to update LICENSE.txt too
 

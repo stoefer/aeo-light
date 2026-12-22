@@ -113,7 +113,7 @@ EN = {
         (
             "Frame crop: folders and project",
             [
-                "Frame crop opens on Project. On Export, choose the source folder and the output folder. Save project stores the folders, the lines and the faulty frames. Open project reads them back. Close project closes the project and leaves the folders until you choose a new source. The same kinds of controls sit together in a framed group. Buttons share one size, set by the longest label.",
+                "Frame crop opens on Project. On Export, choose the source folder and the output folder. Save project stores the folders, the lines and the faulty frames. Open project reads them back. Close project closes the project and leaves the folders until you choose a new source. The same kinds of controls sit together in a framed group. Each button is a little wider than its own label. Buttons share one height and line up on the left. Buttons and displays have a flat edge. Stop is red. A button that starts an action is green. Pause stays green. The folder counts and the other counters and displays share one look, with bold text and no coloured fill. Remaining time has that same frame.",
             ],
             [],
         ),
@@ -133,7 +133,7 @@ EN = {
         (
             "Repair, fill and filters",
             [
-                "Draw repair rectangle is orange. First drag the size in a corner of the crop, then drag the piece of picture that fills that corner. This works in all four corners, up to four at once. Soft edge fades that join too.",
+                "Draw repair rectangle is green. First drag the size in a corner of the crop, then drag the piece of picture that fills that corner. This works in all four corners, up to four at once. Soft edge fades that join too.",
                 "Draw fill area places a rectangle anywhere inside the crop, up to eight areas. The area is filled with the picture next to it, in the same direction, only from the first fill-range frame through the last. Soft edge starts at 20. Soft edge of the fill area has its own value. A drawn fill piece or fill area can be dragged, and its edges change the size.",
                 "Copy from previous frame or Copy from next frame copies a dragged area onto exactly the same place. The restored frame is saved under the same name in fixed frames. The original goes to Beschadigde frames. Put restored frames back returns the restored frames to the film. Put damaged frames back returns the old frames.",
                 "The Filters tab applies a chain to every cropped frame. The chain can include crop, size, rotate, mirror, greyscale, brightness, contrast, gamma, saturation, sharpen, blur, denoise, invert and Color YUV. Automatic sets brightness, contrast and gamma from the picture. Show filters on the picture shows the result in the crop.",
@@ -143,7 +143,7 @@ EN = {
         (
             "Faults, duplicates and export",
             [
-                "Find faulty frames measures the folder. The count sits to the left of that button. Rescan faulty frames, Rescan the whole folder and Rescan this range measure again. The orange range button uses From and To. Pause and Continue stop and resume a long job. Stop ends it. The lines and the perforation box on the frame you are looking at stay where they were.",
+                "Find faulty frames measures the folder. The count sits to the left of that button. Rescan faulty frames, Rescan the whole folder and Rescan this range measure again. The range button uses From and To. Pause and Continue stop and resume a long job. Stop ends it. The lines and the perforation box on the frame you are looking at stay where they were.",
                 "Find identical frames looks for frames that look alike. Move to the duplicate folder puts those frames aside.",
                 "Crop writes the frames to the output folder. Reset inputs puts the values back, and keeps the source folder and the output folder.",
                 "Frames that the crop skips move to the overgeslagen folder inside the source folder. You can look at them there, correct them, and put them back to crop them again.",
@@ -200,7 +200,7 @@ NL = {
         (
             "Frame crop: mappen en project",
             [
-                "Frame crop opent op Project. Kies op Exporteren de bronmap en de doelmap. Bewaar project legt de mappen, de lijnen en de foute frames vast. Open project leest ze terug. Project sluiten sluit het project. De mappen blijven staan tot je een nieuwe bron kiest. Gelijke functies staan samen in een kader. De knoppen zijn allemaal even groot, naar de langste tekst.",
+                "Frame crop opent op Project. Kies op Exporteren de bronmap en de doelmap. Bewaar project legt de mappen, de lijnen en de foute frames vast. Open project leest ze terug. Project sluiten sluit het project. De mappen blijven staan tot je een nieuwe bron kiest. Gelijke functies staan samen in een kader. Elke knop is iets breder dan zijn eigen tekst. De knoppen hebben dezelfde hoogte en staan links op één lijn. Knoppen en displays hebben een vlakke rand. Stop is rood. Een knop die een actie start is groen. Pauze blijft groen. De mappentellers en de andere tellers en displays hebben hetzelfde kader, met vette tekst en zonder gekleurde vulling. De resterende tijd heeft datzelfde kader.",
             ],
             [],
         ),
@@ -220,7 +220,7 @@ NL = {
         (
             "Herstel, vulling en filters",
             [
-                "Teken herstelvak is oranje. Sleep eerst de grootte in een hoek van het kader, daarna het stuk beeld dat die hoek vult. Dat kan in de vier hoeken, tot vier tegelijk. Zachte rand vervaagt ook die overgang.",
+                "Teken herstelvak is groen. Sleep eerst de grootte in een hoek van het kader, daarna het stuk beeld dat die hoek vult. Dat kan in de vier hoeken, tot vier tegelijk. Zachte rand vervaagt ook die overgang.",
                 "Teken vulvlak zet een rechthoek op een vrije plaats in het kader, tot acht vlakken. Het vlak wordt gevuld met het beeld ernaast, in dezelfde stand, alleen van het eerste frame van het vulbereik tot en met het laatste. Zachte rand begint op 20. Zachte rand vulvlak heeft een eigen waarde. Een getekend opvuldeel of vulvlak kun je verslepen en aan de randen groter of kleiner maken.",
                 "Kopieer van vorig frame of Kopieer van volgend frame zet een gesleept vlak op precies dezelfde plaats. Het herstelde frame wordt onder dezelfde naam bewaard in fixed frames. Het origineel gaat naar Beschadigde frames. Zet herstelde frames terug zet de herstelde frames terug bij de film. Zet beschadigde frames terug zet de oude frames terug.",
                 "Het tabblad Filters past een keten toe op elk uitgesneden frame. De keten kan uitsnede, formaat, draaien, spiegelen, grijswaarden, helderheid, contrast, gamma, verzadiging, verscherpen, vervagen, ruisonderdrukking, omkeren en Color YUV bevatten. Automatisch zet helderheid, contrast en gamma vanuit het beeld. Toon filters op het beeld laat het resultaat in het kader zien.",
@@ -230,7 +230,7 @@ NL = {
         (
             "Fouten, dubbele frames en uitvoer",
             [
-                "Zoek foute frames meet de map. De teller staat links naast die knop. Her-scan foute frames, Her-scan de hele map en Her-scan dit bereik meten opnieuw. De oranje bereikknop gebruikt Van en Tot. Pauze en Ga verder stoppen en hervatten een lange taak. Stop beëindigt die taak. De lijnen en het perforatievlak van het frame dat je bekijkt blijven staan.",
+                "Zoek foute frames meet de map. De teller staat links naast die knop. Her-scan foute frames, Her-scan de hele map en Her-scan dit bereik meten opnieuw. De bereikknop gebruikt Van en Tot. Pauze en Ga verder stoppen en hervatten een lange taak. Stop beëindigt die taak. De lijnen en het perforatievlak van het frame dat je bekijkt blijven staan.",
                 "Zoek identieke frames zoekt frames die op elkaar lijken. Verplaats naar dubbel zet die frames apart.",
                 "Uitsnijden schrijft de frames naar de doelmap. Zet invoer terug zet de waarden terug en laat de bronmap en de doelmap staan.",
                 "Frames die het uitsnijden overslaat, gaan naar de map overgeslagen in de bronmap. Daar kun je ze bekijken, bijwerken en terugzetten om ze opnieuw uit te snijden.",
