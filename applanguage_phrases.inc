@@ -735,7 +735,7 @@ static const Phrase kPhrases[] = {
 	{ "De perforatie van dit frame is niet opnieuw gemeten. De lijnen en het perforatievlak blijven staan.", "The perforation of this frame was not measured again. The lines and the perforation window stay where they were.", "" },
 	{ "Perforatie opvullen", "Fill perforation", "" },
 	{ "Teken opvuldeel", "Draw fill piece", "" },
-	{ "Wis opvuldeel", "Clear fill piece", "" },
+	{ "Wissen", "Clear", "" },
 	{ "Sleep het opvuldeel", "Drag the fill piece", "" },
 	{ "Sleep het opvuldeel voor de perforatie links.", "Drag the fill piece for the left perforation.", "" },
 	{ "Sleep het opvuldeel voor de perforatie rechts.", "Drag the fill piece for the right perforation.", "" },
