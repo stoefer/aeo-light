@@ -2999,12 +2999,15 @@ void FrameSnedeWindow::buildUi()
 	undoButton = i18n(new QPushButton(this), "Ongedaan");
 	redoButton = i18n(new QPushButton(this), "Opnieuw");
 	QHBoxLayout *cropTools = new QHBoxLayout();
+	cropTools->addWidget(processButton);
+	cropTools->addWidget(processPauseButton);
+	cropTools->addWidget(processResumeButton);
 	cropTools->addWidget(sectionStopButton);
-	cropTools->addWidget(resetInputsButton);
 	cropTools->addStretch(1);
 	cropLayout->addLayout(cropTools);
 	QHBoxLayout *undoRow = new QHBoxLayout();
 	undoRow->addWidget(undoButton);
+	undoRow->addWidget(resetInputsButton);
 	undoRow->addWidget(redoButton);
 	undoRow->addStretch(1);
 	cropLayout->addLayout(undoRow);
@@ -3017,12 +3020,6 @@ void FrameSnedeWindow::buildUi()
 	QLabel *referenceHint = i18n(new QLabel(cropGroup), "De lijnen en de perforatie van het beeld in beeld gelden voor de gekozen frames.");
 	referenceHint->setWordWrap(true);
 	cropLayout->addWidget(referenceHint);
-	cropLayout->addWidget(processButton);
-	QHBoxLayout *processHold = new QHBoxLayout();
-	processHold->addWidget(processPauseButton);
-	processHold->addWidget(processResumeButton);
-	processHold->addStretch(1);
-	cropLayout->addLayout(processHold);
 	cropLayout->addWidget(processEta);
 	cropLayout->addWidget(processSummary);
 	sourceLayout->addWidget(cropGroup);
@@ -3699,24 +3696,34 @@ void FrameSnedeWindow::buildUi()
 	connect(gotoButton, &QPushButton::clicked, this, [this]() { goToFrame(); });
 	connect(gotoSpin, &QSpinBox::editingFinished, this, [this]() { goToFrame(); });
 	connect(frameSlider, &QSlider::valueChanged, this, [this](int value) { slideFrame(value); });
-	connect(filterAddButton, &QPushButton::clicked, this, [this]() {
-		QListWidgetItem *row = filterAvailable->currentItem();
+	auto addChosenFilter = [this](QListWidgetItem *row) {
+		if(!row)
+			row = filterAvailable->currentItem();
 		if(!row || frameFilters.size() >= 16)
 			return;
+		filterAvailable->setCurrentItem(row);
 		rememberEdit();
 		frameFilters.append(defaultFilter(row->data(Qt::UserRole).toString()));
 		refreshFilterLists();
 		filterActive->setCurrentRow(frameFilters.size() - 1);
 		syncView();
-	});
-	connect(filterRemoveButton, &QPushButton::clicked, this, [this]() {
-		const int row = filterActive->currentRow();
+	};
+	auto removeChosenFilter = [this](QListWidgetItem *item) {
+		const int row = item ? filterActive->row(item) : filterActive->currentRow();
 		if(row < 0 || row >= frameFilters.size())
 			return;
 		rememberEdit();
 		frameFilters.removeAt(row);
 		refreshFilterLists();
 		syncView();
+	};
+	connect(filterAddButton, &QPushButton::clicked, this, [addChosenFilter]() { addChosenFilter(0); });
+	connect(filterAvailable, &QListWidget::itemDoubleClicked, this, [addChosenFilter](QListWidgetItem *row) {
+		addChosenFilter(row);
+	});
+	connect(filterRemoveButton, &QPushButton::clicked, this, [removeChosenFilter]() { removeChosenFilter(0); });
+	connect(filterActive, &QListWidget::itemDoubleClicked, this, [removeChosenFilter](QListWidgetItem *row) {
+		removeChosenFilter(row);
 	});
 	connect(filterUpButton, &QPushButton::clicked, this, [this]() {
 		const int row = filterActive->currentRow();
