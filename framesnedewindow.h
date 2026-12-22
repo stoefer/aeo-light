@@ -90,6 +90,7 @@ private:
 	void buildUi();
 	void retranslate();
 	void changeEvent(QEvent *event) override;
+	void applyFieldTheme();
 	void showEvent(QShowEvent *event) override;
 	void fitSidePanel();
 	void setHintsOpen(bool open);
@@ -599,6 +600,7 @@ private:
 	bool engineReady = false;
 	bool embedded = false;
 	bool applying = false;
+	bool fieldThemeBusy = false;
 	bool pipTried = false;
 	bool outputExists = false;
 	QString jobKind;

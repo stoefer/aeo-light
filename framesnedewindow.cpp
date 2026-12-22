@@ -27,6 +27,7 @@
 #include <QSizePolicy>
 
 #include <QAbstractItemView>
+#include <QApplication>
 #include <QCheckBox>
 #include <QColor>
 #include <QColorDialog>
@@ -53,6 +54,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMouseEvent>
+#include <QPalette>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -141,6 +143,21 @@ void paintColorButton(QPushButton *button, const QString &fill)
 void paintDanger(QPushButton *button)
 {
 	paintButton(button, "#e15b4c", "#2a0906", "#c44738", "#6a4a44");
+}
+
+void paintDarkRed(QPushButton *button)
+{
+	paintButton(button, "#8e2f2f", "#f6e8e8", "#742424", "#5a3030");
+}
+
+void paintDeepBlue(QPushButton *button)
+{
+	paintButton(button, "#3d6cb3", "#f4f7ff", "#315892", "#3a4a66");
+}
+
+void paintSearch(QPushButton *button)
+{
+	paintButton(button, "#9be7b0", "#14301c", "#7fd496", "#4f6a58");
 }
 
 void paintGold(QPushButton *button)
@@ -239,15 +256,52 @@ void keepTabTextWhole(QTabWidget *tabs)
 	tabs->tabBar()->updateGeometry();
 }
 
+bool darkFrameTheme()
+{
+	QSettings settings;
+	settings.beginGroup("ui");
+	const QString theme = settings.value("theme", "light").toString().toLower();
+	settings.endGroup();
+	if(theme == "dark")
+		return true;
+	return qApp && qApp->styleSheet().contains(QLatin1String("#2b2b2b"));
+}
+
+QString fieldInk()
+{
+	return darkFrameTheme() ? QString("#f4f4f4") : QString("#1a1a1a");
+}
+
+void paintFieldPalette(QWidget *widget)
+{
+	const bool dark = darkFrameTheme();
+	QPalette palette = widget->palette();
+	const QColor ink = dark ? QColor("#f4f4f4") : QColor("#1a1a1a");
+	const QColor fill = dark ? QColor("#3f3f3f") : QColor("#ffffff");
+	const QColor dimFill = dark ? QColor("#4a4a4a") : QColor("#ececec");
+	const QColor dimInk = dark ? QColor("#f0f0f0") : QColor("#333333");
+	palette.setColor(QPalette::Text, ink);
+	palette.setColor(QPalette::WindowText, ink);
+	palette.setColor(QPalette::ButtonText, ink);
+	palette.setColor(QPalette::Base, fill);
+	palette.setColor(QPalette::Window, fill);
+	palette.setColor(QPalette::Disabled, QPalette::Text, dimInk);
+	palette.setColor(QPalette::Disabled, QPalette::WindowText, dimInk);
+	palette.setColor(QPalette::Disabled, QPalette::ButtonText, dimInk);
+	palette.setColor(QPalette::Disabled, QPalette::Base, dimFill);
+	palette.setColor(QPalette::Disabled, QPalette::Window, dimFill);
+	widget->setPalette(palette);
+}
+
 void paintDisplay(QLabel *label)
 {
 	QFont font = label->font();
 	font.setBold(true);
 	label->setFont(font);
 	label->setAlignment(Qt::AlignCenter);
-	label->setStyleSheet(
-			"QLabel { background: transparent; color: palette(window-text); font-weight: 700;"
-			" padding: 3px 6px; border: 1px solid #8a8a8a; }");
+	label->setStyleSheet(QString(
+			"QLabel { background: transparent; color: %1; font-weight: 700;"
+			" padding: 3px 6px; border: 1px solid #8a8a8a; }").arg(fieldInk()));
 }
 
 void paintCount(QLabel *label, bool large, const QString &fill, const QString &ink, const QString &border)
@@ -268,10 +322,12 @@ void paintRangeDisplay(QSpinBox *spin, const QString &caption)
 	spin->setPrefix(caption);
 	spin->setAlignment(Qt::AlignCenter);
 	spin->setButtonSymbols(QAbstractSpinBox::NoButtons);
-	spin->setStyleSheet(
-			"QSpinBox { background: transparent; color: palette(window-text); font-weight: 700;"
+	spin->setStyleSheet(QString(
+			"QSpinBox { background: transparent; color: %1; font-weight: 700;"
 			" padding: 3px 6px; border: 1px solid #8a8a8a; }"
-			"QSpinBox:disabled { color: #8a8a8a; }");
+			"QSpinBox:disabled { color: %1; }"
+			"QSpinBox QLineEdit { color: %1; background: transparent; }").arg(fieldInk()));
+	paintFieldPalette(spin);
 }
 
 void paintEta(QLabel *label)
@@ -2286,14 +2342,92 @@ void markPlaceholder(QLineEdit *edit, const char *source)
 
 }
 
+void FrameSnedeWindow::applyFieldTheme()
+{
+	if(fieldThemeBusy)
+		return;
+	fieldThemeBusy = true;
+	const bool dark = darkFrameTheme();
+	const QString fill = dark ? QString("#3f3f3f") : QString("#ffffff");
+	const QString ink = dark ? QString("#f4f4f4") : QString("#1a1a1a");
+	const QString dimFill = dark ? QString("#4a4a4a") : QString("#ececec");
+	const QString dimInk = dark ? QString("#f0f0f0") : QString("#333333");
+	setStyleSheet(QString(
+			"QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QListWidget {"
+			" background: %1; color: %2; padding: 2px 4px;"
+			" border: 1px solid #8a8a8a; }"
+			"QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled, QListWidget:disabled {"
+			" background: %3; color: %4; }"
+			"QComboBox QAbstractItemView { background: %1; color: %2;"
+			" selection-background-color: #4f8cc9; selection-color: #ffffff; }"
+			"QSpinBox QLineEdit, QDoubleSpinBox QLineEdit { background: transparent; color: %2; }"
+			"QSpinBox:disabled QLineEdit, QDoubleSpinBox:disabled QLineEdit { color: %4; }")
+			.arg(fill, ink, dimFill, dimInk));
+	const QList<QWidget *> fields = findChildren<QWidget *>();
+	for(int i = 0; i < fields.size(); ++i)
+	{
+		QWidget *field = fields.at(i);
+		if(qobject_cast<QLineEdit *>(field) || qobject_cast<QSpinBox *>(field)
+				|| qobject_cast<QDoubleSpinBox *>(field) || qobject_cast<QComboBox *>(field)
+				|| qobject_cast<QListWidget *>(field))
+			paintFieldPalette(field);
+	}
+	if(inputCountDisplay)
+		paintDisplay(inputCountDisplay);
+	if(outputCountDisplay)
+		paintDisplay(outputCountDisplay);
+	if(faultCountDisplay)
+		paintDisplay(faultCountDisplay);
+	if(dupCountDisplay)
+		paintDisplay(dupCountDisplay);
+	if(processEta)
+		paintDisplay(processEta);
+	if(scanEta)
+		paintDisplay(scanEta);
+	if(dupEta)
+		paintDisplay(dupEta);
+	if(statusEta)
+		paintDisplay(statusEta);
+	if(mp4Eta)
+		paintDisplay(mp4Eta);
+	if(statusLabel)
+		paintDisplay(statusLabel);
+	if(countLabel)
+		paintDisplay(countLabel);
+	if(frameLabel)
+		paintDisplay(frameLabel);
+	if(cropSize)
+		paintDisplay(cropSize);
+	if(fillCornerLabel)
+		paintDisplay(fillCornerLabel);
+	if(sensitivityLabel)
+		paintDisplay(sensitivityLabel);
+	if(pairLabel)
+		paintDisplay(pairLabel);
+	if(bandLabel)
+		paintDisplay(bandLabel);
+	if(rangeFromSpin)
+		paintRangeDisplay(rangeFromSpin, tr("Van: "));
+	if(rangeToSpin)
+		paintRangeDisplay(rangeToSpin, tr("Tot: "));
+	if(sourceRangeFrom)
+		paintRangeDisplay(sourceRangeFrom, tr("Van: "));
+	if(sourceRangeTo)
+		paintRangeDisplay(sourceRangeTo, tr("Tot: "));
+	if(referenceFrom)
+		paintRangeDisplay(referenceFrom, tr("Van: "));
+	if(referenceTo)
+		paintRangeDisplay(referenceTo, tr("Tot: "));
+	if(spotFromSpin)
+		paintRangeDisplay(spotFromSpin, tr("Van: "));
+	if(spotToSpin)
+		paintRangeDisplay(spotToSpin, tr("Tot: "));
+	fieldThemeBusy = false;
+}
+
 void FrameSnedeWindow::buildUi()
 {
-	setStyleSheet(
-			"QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QListWidget {"
-			" background: #3a3a3a; color: #f0f0f0; padding: 2px 4px;"
-			" border: 1px solid #8a8a8a; }"
-			"QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled {"
-			" background: #333333; color: #c8c0b0; }");
+	applyFieldTheme();
 	view = new FrameSnedeView(this);
 	view->onOffsets = [this](int l, int r, int t, int b) {
 		applyOffsets(l, r, t, b, true);
@@ -2383,11 +2517,12 @@ void FrameSnedeWindow::buildUi()
 	paintOpen(rescanButton);
 	paintOpen(restoreButton);
 	paintOpen(moveButton);
-	paintOpen(saveProjectButton);
+	paintDanger(saveProjectButton);
 	paintOpen(openProjectButton);
+	paintDarkRed(closeProjectButton);
 	findDupButton = i18n(new QPushButton(this), "Zoek identieke frames");
 	extractDupButton = i18n(new QPushButton(this), "Verplaats naar dubbel");
-	paintOpen(findDupButton);
+	paintSearch(findDupButton);
 	paintOpen(extractDupButton);
 	shiftSpin = new QSpinBox(this);
 	shiftSpin->setRange(0, 4000);
@@ -2448,14 +2583,14 @@ void FrameSnedeWindow::buildUi()
 	sourceRescanButton = i18n(new QPushButton(this), "Her-scan de hele map");
 	sourceRangeButton = i18n(new QPushButton(this), "Her-scan dit bereik");
 	paintOpen(rangeButton);
-	paintOpen(sourceScanButton);
+	paintSearch(sourceScanButton);
 	paintOpen(sourceRescanButton);
 	paintOpen(sourceRangeButton);
 	auto makeHold = [this](QPushButton *&pause, QPushButton *&resume) {
 		pause = i18n(new QPushButton(this), "Pauze");
 		resume = i18n(new QPushButton(this), "Ga verder");
-		paintOpen(pause);
-		paintOpen(resume);
+		paintOrange(pause);
+		paintFresh(resume);
 	};
 	makeHold(processPauseButton, processResumeButton);
 	makeHold(sourceScanPauseButton, sourceScanResumeButton);
@@ -3655,8 +3790,8 @@ void FrameSnedeWindow::buildUi()
 			paintPlain(plainButtons.at(i));
 	}
 	paintDisplay(statusLabel);
-	paintOpen(chooseSourceButton);
-	paintOpen(chooseOutputButton);
+	paintFresh(chooseSourceButton);
+	paintDeepBlue(chooseOutputButton);
 	paintOpen(fillDrawButton);
 	paintOpen(clonePrevButton);
 	paintOpen(cloneNextButton);
@@ -3664,6 +3799,7 @@ void FrameSnedeWindow::buildUi()
 	paintOpen(restoreDamagedButton);
 	paintOpen(watermarkLogoButton);
 	paintButtons();
+	applyFieldTheme();
 	syncView();
 	ButtonHelp::apply(this);
 }
@@ -3673,6 +3809,9 @@ void FrameSnedeWindow::changeEvent(QEvent *event)
 	if(event->type() == QEvent::LanguageChange)
 		retranslate();
 	QDialog::changeEvent(event);
+	if(event->type() == QEvent::StyleChange || event->type() == QEvent::PaletteChange
+			|| event->type() == QEvent::ApplicationPaletteChange)
+		applyFieldTheme();
 }
 
 void FrameSnedeWindow::retranslate()
