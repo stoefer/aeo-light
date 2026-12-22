@@ -142,42 +142,42 @@ void paintColorButton(QPushButton *button, const QString &fill)
 
 void paintDanger(QPushButton *button)
 {
-	paintButton(button, "#e15b4c", "#2a0906", "#c44738", "#6a4a44");
+	paintButton(button, "#8a5a54", "#f3ece8", "#734843", "#6a4a44");
 }
 
 void paintDarkRed(QPushButton *button)
 {
-	paintButton(button, "#8e2f2f", "#f6e8e8", "#742424", "#5a3030");
+	paintButton(button, "#6e3434", "#f6e8e8", "#5a2a2a", "#5a3030");
 }
 
 void paintDeepBlue(QPushButton *button)
 {
-	paintButton(button, "#3d6cb3", "#f4f7ff", "#315892", "#3a4a66");
+	paintButton(button, "#4d678c", "#f4f7ff", "#3c5270", "#3a4a66");
 }
 
 void paintSearch(QPushButton *button)
 {
-	paintButton(button, "#9be7b0", "#14301c", "#7fd496", "#4f6a58");
+	paintButton(button, "#6a8a74", "#f2f2f2", "#587564", "#4f6a58");
 }
 
 void paintGold(QPushButton *button)
 {
-	paintButton(button, "#f0c14a", "#2a2208", "#c99a28", "#6a6248");
+	paintButton(button, "#8a7848", "#f6f0dc", "#706038", "#6a6248");
 }
 
 void paintOrange(QPushButton *button)
 {
-	paintButton(button, "#e07a2f", "#2a1406", "#c4651c", "#6a5344");
+	paintButton(button, "#8a6848", "#f6efe8", "#745438", "#6a5344");
 }
 
 void paintOpen(QPushButton *button)
 {
-	paintButton(button, "#6fce8c", "#14281c", "#52b374", "#4a6a58");
+	paintButton(button, "#5a7d66", "#f2f2f2", "#4c6c56", "#4a6a58");
 }
 
 void paintFresh(QPushButton *button)
 {
-	paintButton(button, "#8eb6ff", "#1a2744", "#6d97e6", "#4a5670");
+	paintButton(button, "#667a96", "#f4f7ff", "#556880", "#4a5670");
 }
 
 void rememberPress(QPushButton *button)
@@ -2696,7 +2696,7 @@ void FrameSnedeWindow::buildUi()
 	imprintStart->setValue(1);
 	imprintEnd->setValue(1000000);
 	addImprintButton = i18n(new QPushButton(this), "Tekst toevoegen");
-	removeImprintButton = i18n(new QPushButton(this), "Weg");
+	removeImprintButton = i18n(new QPushButton(this), "Verwijder");
 	paintOpen(addImprintButton);
 	paintDanger(removeImprintButton);
 
@@ -3079,8 +3079,8 @@ void FrameSnedeWindow::buildUi()
 	QHBoxLayout *filterMoveButtons = new QHBoxLayout();
 	filterUpButton = i18n(new QPushButton(this), "Omhoog");
 	filterDownButton = i18n(new QPushButton(this), "Omlaag");
-	paintOrange(filterUpButton);
-	paintSearch(filterDownButton);
+	paintPlain(filterUpButton);
+	paintPlain(filterDownButton);
 	filterMoveButtons->addWidget(filterUpButton);
 	filterMoveButtons->addWidget(filterDownButton);
 	filterMoveButtons->addStretch(1);
