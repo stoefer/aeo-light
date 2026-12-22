@@ -88,6 +88,7 @@ const HelpRow kHelp[] = {
 	{ "Teken vulvlak", "Sleep een rechthoek op een vrije plaats. Dat vlak wordt gevuld met het beeld ernaast." },
 	{ "Wis vulvlak", "Wis de vrije vulvlakken." },
 	{ "Uitleg", "Toon of verberg de uitleg bij het herstelvak en het vulvlak." },
+	{ "Verberg maskers", "Verberg de lijnen en vlakken op het frame. Het vlak van de gekozen optie blijft zichtbaar. De opvullingen blijven staan." },
 	{ "Maak MP4", "Maak een MP4 van de uitgesneden frames in de doelmap. Tijdens het maken zie je de resterende tijd." },
 	{ "Ongedaan", "Maak de vorige bewerking ongedaan. Ctrl+Z doet hetzelfde." },
 	{ "Opnieuw", "Voer de ongedaan gemaakte bewerking opnieuw uit. Alt+Z doet hetzelfde." },

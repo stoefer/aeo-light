@@ -7,22 +7,26 @@ import numpy as np
 from framesnede.repair import clean_repair, cover_side_strips, fill_from_neighbor, fill_from_source, repair_crop
 
 
-def test_a_left_strip_is_mirrored_from_the_picture_on_its_right():
+def test_a_left_strip_keeps_the_picture_on_its_right_in_the_same_direction():
     image = np.zeros((12, 20, 3), dtype=np.uint8)
     image[:, 6:] = (10, 40, 80)
     image[:, :6] = (255, 255, 255)
+    image[:, 6] = (1, 2, 3)
+    image[:, 11] = (4, 5, 6)
     filled = fill_from_neighbor(image, (0, 0, 6, 12), (10, 6))
-    assert filled[4, 5].tolist() == [10, 40, 80]
-    assert filled[4, 0].tolist() == image[4, 11].tolist()
+    assert filled[4, 0].tolist() == [1, 2, 3]
+    assert filled[4, 5].tolist() == [4, 5, 6]
     assert filled[4, 8].tolist() == [10, 40, 80]
 
 
-def test_a_black_band_on_top_is_filled_from_the_picture_below():
+def test_a_black_band_on_top_keeps_the_picture_below_in_the_same_direction():
     image = np.zeros((16, 10, 3), dtype=np.uint8)
     image[5:, :] = (20, 30, 40)
+    image[5, :] = (1, 2, 3)
+    image[9, :] = (4, 5, 6)
     filled = fill_from_neighbor(image, (0, 0, 10, 5), (5, 10))
-    assert filled[4, 3].tolist() == [20, 30, 40]
-    assert filled[0, 3].tolist() == image[9, 3].tolist()
+    assert filled[0, 3].tolist() == [1, 2, 3]
+    assert filled[4, 3].tolist() == [4, 5, 6]
     assert filled[8, 3].tolist() == [20, 30, 40]
 
 

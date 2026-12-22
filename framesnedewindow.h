@@ -339,6 +339,7 @@ private:
 	QSpinBox *spinTop = 0;
 	QSpinBox *spinBottom = 0;
 	QCheckBox *lockBox = 0;
+	QCheckBox *maskBox = 0;
 	QCheckBox *skippedBox = 0;
 	QCheckBox *faultBrowseBox = 0;
 	QListWidget *faultList = 0;
@@ -513,8 +514,8 @@ private:
 	int repairRight = 0;
 	int repairTop = 0;
 	int repairBottom = 0;
-	int repairFeather = 0;
-	int spotFeather = 0;
+	int repairFeather = 20;
+	int spotFeather = 20;
 	int padLeft = 0;
 	int padTop = 0;
 	int padRight = 0;
@@ -530,6 +531,7 @@ private:
 	bool realPerf = false;
 	bool haveManual = false;
 	bool cropLocked = false;
+	bool hideMasks = false;
 	bool pairOn = false;
 	bool secondOn = false;
 	bool haveDetect = false;

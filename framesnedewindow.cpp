@@ -856,6 +856,18 @@ public:
 		update();
 	}
 
+	void setMaskView(bool hide, const QString &focus)
+	{
+		hideMasks = hide;
+		maskFocus = focus;
+		update();
+	}
+
+	bool maskShown(const QString &which) const
+	{
+		return !hideMasks || maskFocus == which;
+	}
+
 	void setCloneRects(const QList<QRect> &next)
 	{
 		cloneRects = next;
@@ -941,21 +953,21 @@ protected:
 			painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
 			painter.drawImage(dest, shown);
 		}
-		if(showPartner && !partner.isNull())
+		if(maskShown(QString("crop")) && showPartner && !partner.isNull())
 		{
 			painter.setPen(QPen(QColor("#8dcea0"), 2.0, Qt::DashLine));
 			painter.setBrush(QColor(141, 206, 160, 28));
 			painter.drawRect(fullToWidget(
 					partner.x(), partner.y(), partner.x() + partner.width(), partner.y() + partner.height()));
 		}
-		if(showSecond && !second.isNull())
+		if(maskShown(QString("crop")) && showSecond && !second.isNull())
 		{
 			painter.setPen(QPen(QColor("#b7f0c8"), 2.5));
 			painter.setBrush(QColor(183, 240, 200, 36));
 			painter.drawRect(fullToWidget(
 					second.x(), second.y(), second.x() + second.width(), second.y() + second.height()));
 		}
-		if(showHole && !hole.isNull())
+		if(maskShown(QString("crop")) && showHole && !hole.isNull())
 		{
 			painter.setPen(QPen(QColor("#6fce8c"), 2.5));
 			painter.setBrush(QColor(111, 206, 140, 48));
@@ -963,15 +975,18 @@ protected:
 		}
 		if(haveCrop)
 		{
-			painter.setPen(QPen(QColor("#f0c14a"), 2));
-			painter.setBrush(Qt::NoBrush);
 			const QRectF crop = fullToWidget(
 					anchorX + left, anchorY + top, anchorX + right, anchorY + bottom);
-			painter.drawRect(crop);
+			if(maskShown(QString("crop")))
+			{
+				painter.setPen(QPen(QColor("#f0c14a"), 2));
+				painter.setBrush(Qt::NoBrush);
+				painter.drawRect(crop);
+			}
 			paintStamps(painter, crop);
 			paintWatermark(painter, crop);
 		}
-		if(draggingFrame)
+		if(draggingFrame && maskShown(QString("frame")))
 		{
 			painter.setPen(QPen(QColor("#f0c14a"), 2, Qt::DashLine));
 			painter.setBrush(QColor(240, 193, 74, 36));
@@ -979,14 +994,14 @@ protected:
 					qMin(dragX0, dragX1), qMin(dragY0, dragY1),
 					qMax(dragX0, dragX1) + 1, qMax(dragY0, dragY1) + 1));
 		}
-		for(int i = 0; i < cloneRects.size(); ++i)
+		for(int i = 0; maskShown(QString("clone")) && i < cloneRects.size(); ++i)
 		{
 			const QRect &rect = cloneRects.at(i);
 			painter.setPen(QPen(QColor("#f0a0d0"), 2));
 			painter.setBrush(QColor(240, 160, 208, 40));
 			painter.drawRect(fullToWidget(rect.left(), rect.top(), rect.right() + 1, rect.bottom() + 1));
 		}
-		if(fillOn)
+		if(fillOn && maskShown(QString("fill")))
 		{
 			const QRect sources[4] = { fillLeftTop, fillLeftBottom, fillRightTop, fillRightBottom };
 			const bool set[4] = { fillLeftTopSet, fillLeftBottomSet, fillRightTopSet, fillRightBottomSet };
@@ -1003,6 +1018,8 @@ protected:
 		for(int i = 0; i < repairs.size(); ++i)
 		{
 			const RepairPatch &patch = repairs.at(i);
+			if(!maskShown(patch.spot ? QString("spot") : QString("repair")))
+				continue;
 			painter.setPen(QPen(QColor(patch.spot ? "#f2b36d" : "#7fd4ff"), 2));
 			painter.setBrush(Qt::NoBrush);
 			painter.drawRect(fullToWidget(patch.dest.left(), patch.dest.top(), patch.dest.right() + 1, patch.dest.bottom() + 1));
@@ -1012,13 +1029,13 @@ protected:
 				painter.drawRect(fullToWidget(patch.source.left(), patch.source.top(), patch.source.right() + 1, patch.source.bottom() + 1));
 			}
 		}
-		if(havePending)
+		if(havePending && maskShown(QString("repair")))
 		{
 			painter.setPen(QPen(QColor("#7fd4ff"), 2, Qt::DashLine));
 			painter.setBrush(Qt::NoBrush);
 			painter.drawRect(fullToWidget(pendingX0, pendingY0, pendingX1, pendingY1));
 		}
-		if(draggingRepair)
+		if(draggingRepair && (!hideMasks || maskFocus != QLatin1String("crop")))
 		{
 			painter.setPen(QPen(QColor("#7fd4ff"), 2));
 			painter.setBrush(Qt::NoBrush);
@@ -1642,7 +1659,7 @@ private:
 				return (edge == DragLeft || edge == DragRight) ? DragMoveX : DragMoveY;
 			return DragNone;
 		}
-		if(moveCrop && box.contains(pos))
+		if((moveCrop || resizeEdges) && box.contains(pos))
 			return DragMove;
 		return DragNone;
 	}
@@ -1862,23 +1879,17 @@ private:
 						for(int offset = 0; offset < spanX; ++offset)
 						{
 							const int source = qMin(original.width() - 1, x1 + offset);
-							const int dest = x1 - 1 - offset;
-							if(dest < x0)
-								break;
 							for(int y = y0; y < y1; ++y)
-								copy.setPixel(dest, y, original.pixel(source, y));
+								copy.setPixel(x0 + offset, y, original.pixel(source, y));
 						}
 					}
 					else
 					{
 						for(int offset = 0; offset < spanX; ++offset)
 						{
-							const int source = qMax(0, x0 - 1 - offset);
-							const int dest = x0 + offset;
-							if(dest >= x1)
-								break;
+							const int source = qMax(0, x0 - spanX + offset);
 							for(int y = y0; y < y1; ++y)
-								copy.setPixel(dest, y, original.pixel(source, y));
+								copy.setPixel(x0 + offset, y, original.pixel(source, y));
 						}
 					}
 				}
@@ -1887,23 +1898,17 @@ private:
 					for(int offset = 0; offset < spanY; ++offset)
 					{
 						const int source = qMin(original.height() - 1, y1 + offset);
-						const int dest = y1 - 1 - offset;
-						if(dest < y0)
-							break;
 						for(int x = x0; x < x1; ++x)
-							copy.setPixel(x, dest, original.pixel(x, source));
+							copy.setPixel(x, y0 + offset, original.pixel(x, source));
 					}
 				}
 				else
 				{
 					for(int offset = 0; offset < spanY; ++offset)
 					{
-						const int source = qMax(0, y0 - 1 - offset);
-						const int dest = y0 + offset;
-						if(dest >= y1)
-							break;
+						const int source = qMax(0, y0 - spanY + offset);
 						for(int x = x0; x < x1; ++x)
-							copy.setPixel(x, dest, original.pixel(x, source));
+							copy.setPixel(x, y0 + offset, original.pixel(x, source));
 					}
 				}
 			}
@@ -2082,6 +2087,8 @@ private:
 	bool draggingRepair = false;
 	QList<RepairPatch> repairs;
 	QList<QRect> cloneRects;
+	bool hideMasks = false;
+	QString maskFocus;
 	bool adjustingRect = false;
 	int adjustDrag = 0;
 	int adjustKind = 0;
@@ -2101,8 +2108,8 @@ private:
 	int pendingY0 = 0;
 	int pendingX1 = 0;
 	int pendingY1 = 0;
-	int repairFeather = 0;
-	int spotFeather = 0;
+	int repairFeather = 20;
+	int spotFeather = 20;
 	int spotFrom = 1;
 	int spotTo = 1;
 	int leftInner = -1;
@@ -2395,11 +2402,11 @@ void FrameSnedeWindow::buildUi()
 	paintDanger(clearRepairButton);
 	repairFeatherSpin = new QSpinBox(this);
 	repairFeatherSpin->setRange(0, 80);
-	repairFeatherSpin->setValue(0);
+	repairFeatherSpin->setValue(20);
 	repairFeatherSpin->setSuffix(tr(" px"));
 	spotFeatherSpin = new QSpinBox(this);
 	spotFeatherSpin->setRange(0, 80);
-	spotFeatherSpin->setValue(0);
+	spotFeatherSpin->setValue(20);
 	spotFeatherSpin->setSuffix(tr(" px"));
 	spotFromSpin = new QSpinBox(this);
 	spotToSpin = new QSpinBox(this);
@@ -2536,6 +2543,7 @@ void FrameSnedeWindow::buildUi()
 	spinRight->setRange(-20000, 20000);
 	spinTop->setRange(-20000, 20000);
 	spinBottom->setRange(-20000, 20000);
+	maskBox = i18n(new QCheckBox(this), "Verberg maskers");
 	lockBox = i18n(new QCheckBox(this), "Fixeer afmetingen");
 	lockBox->setStyleSheet(
 			"QCheckBox { color: #ffe7a3; font-size: 14px; font-weight: 600; padding: 8px 4px; spacing: 8px; }");
@@ -2714,6 +2722,7 @@ void FrameSnedeWindow::buildUi()
 	QVBoxLayout *lockLayout = new QVBoxLayout(lockFrame);
 	lockLayout->setContentsMargins(8, 4, 8, 4);
 	lockLayout->addWidget(lockBox);
+	lockLayout->addWidget(maskBox);
 	lineLayout->addWidget(lockFrame);
 	QFormLayout *lineForm = new QFormLayout();
 	addI18nRow(lineForm, "Links", spinLeft);
@@ -3301,6 +3310,10 @@ void FrameSnedeWindow::buildUi()
 			connect(button, &QPushButton::clicked, button, [button]() { rememberPress(button); });
 		}
 	}
+	connect(maskBox, &QCheckBox::toggled, this, [this](bool checked) {
+		hideMasks = checked;
+		syncView();
+	});
 	connect(lockBox, &QCheckBox::toggled, this, [this](bool checked) {
 		if(!applying && !restoringHistory)
 			rememberEdit();
@@ -4172,7 +4185,7 @@ void FrameSnedeWindow::syncView()
 {
 	const bool hold = skippedOnly && !cropLocked;
 	const bool canResize = haveOffsets && !hold && !cropLocked && !jobActive && !drawFrameMode;
-	const bool canMove = haveOffsets && !hold && cropLocked && !jobActive && !drawFrameMode;
+	const bool canMove = haveOffsets && !hold && !jobActive && !drawFrameMode;
 	if(realPerf)
 		view->setPerforation(true, perfRect);
 	else
@@ -4189,6 +4202,20 @@ void FrameSnedeWindow::syncView()
 	const int ay = tied ? anchorY : 0;
 	view->setCrop(haveOffsets, ax, ay, offLeft, offRight, offTop, offBottom, canResize, canMove);
 	view->setRepairMode((repairMode || spotMode || fillDrawMode || !cloneFrom.isEmpty()) && !jobActive);
+	{
+		QString focus = QString("crop");
+		if(!cloneFrom.isEmpty())
+			focus = QString("clone");
+		else if(fillDrawMode)
+			focus = QString("fill");
+		else if(spotMode)
+			focus = QString("spot");
+		else if(repairMode)
+			focus = QString("repair");
+		else if(drawFrameMode)
+			focus = QString("frame");
+		view->setMaskView(hideMasks, focus);
+	}
 	showCloneRects();
 	view->setRepairFeather(repairFeather);
 	view->setSpotFill(
@@ -5278,7 +5305,8 @@ void FrameSnedeWindow::resetInputs()
 		shiftSpin->setValue(0);
 	heldShift = 0;
 	if(repairFeatherSpin)
-		repairFeatherSpin->setValue(0);
+		repairFeatherSpin->setValue(20);
+	repairFeather = 20;
 	haveRepair = false;
 	repairMode = false;
 	repairStep = 0;
@@ -5296,9 +5324,9 @@ void FrameSnedeWindow::resetInputs()
 	}
 	spotMode = false;
 	spotPatches = QJsonArray();
-	spotFeather = 0;
+	spotFeather = 20;
 	if(spotFeatherSpin)
-		spotFeatherSpin->setValue(0);
+		spotFeatherSpin->setValue(20);
 	drawFrameMode = false;
 	manualWindow = false;
 	haveOffsets = false;
@@ -8110,14 +8138,14 @@ void FrameSnedeWindow::applyEditSnapshot(const QJsonObject &snap)
 	const QJsonObject repair = snap.value("repair").toObject();
 	repairPatches = repair.value("patches").toArray();
 	haveRepair = !repairPatches.isEmpty();
-	repairFeather = qBound(0, repair.value("feather").toInt(), 80);
+	repairFeather = repair.contains("feather") ? qBound(0, repair.value("feather").toInt(), 80) : 20;
 	if(repairFeatherSpin)
 	{
 		QSignalBlocker block(repairFeatherSpin);
 		repairFeatherSpin->setValue(repairFeather);
 	}
 	spotPatches = repair.value("spots").toArray();
-	spotFeather = qBound(0, repair.value("spot_feather").toInt(), 80);
+	spotFeather = repair.contains("spot_feather") ? qBound(0, repair.value("spot_feather").toInt(), 80) : 20;
 	if(spotFeatherSpin)
 	{
 		QSignalBlocker block(spotFeatherSpin);
@@ -8656,7 +8684,7 @@ void FrameSnedeWindow::applyRestore(const QJsonObject &project)
 	haveRepair = !repairPatches.isEmpty();
 	if(haveRepair)
 	{
-		repairFeather = qBound(0, repair.value("feather").toInt(), 80);
+		repairFeather = repair.contains("feather") ? qBound(0, repair.value("feather").toInt(), 80) : 20;
 		if(repairFeatherSpin)
 		{
 			QSignalBlocker block(repairFeatherSpin);
@@ -8665,11 +8693,11 @@ void FrameSnedeWindow::applyRestore(const QJsonObject &project)
 	}
 	else
 	{
-		repairFeather = 0;
+		repairFeather = 20;
 		if(repairFeatherSpin)
 		{
 			QSignalBlocker block(repairFeatherSpin);
-			repairFeatherSpin->setValue(0);
+			repairFeatherSpin->setValue(20);
 		}
 	}
 	repairMode = false;
@@ -8725,7 +8753,7 @@ void FrameSnedeWindow::applyRestore(const QJsonObject &project)
 				&& item.value("bottom").toInt() - item.value("top").toInt() >= 2)
 			spotPatches.append(item);
 	}
-	spotFeather = qBound(0, repair.value("spot_feather").toInt(), 80);
+	spotFeather = repair.contains("spot_feather") ? qBound(0, repair.value("spot_feather").toInt(), 80) : 20;
 	if(spotFeatherSpin)
 	{
 		QSignalBlocker block(spotFeatherSpin);
@@ -8968,19 +8996,19 @@ void FrameSnedeWindow::closeLinkedProject()
 		repairMode = false;
 		repairStep = 0;
 		repairPatches = QJsonArray();
-		repairFeather = 0;
+		repairFeather = 20;
 		spotMode = false;
 		spotPatches = QJsonArray();
-		spotFeather = 0;
+		spotFeather = 20;
 		if(repairFeatherSpin)
 		{
 			QSignalBlocker block(repairFeatherSpin);
-			repairFeatherSpin->setValue(0);
+			repairFeatherSpin->setValue(20);
 		}
 		if(spotFeatherSpin)
 		{
 			QSignalBlocker block(spotFeatherSpin);
-			spotFeatherSpin->setValue(0);
+			spotFeatherSpin->setValue(20);
 		}
 		drawFrameMode = false;
 		clearPair(false);

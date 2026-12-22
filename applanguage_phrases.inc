@@ -806,5 +806,7 @@ static const Phrase kPhrases[] = {
 	{ "Kopieer een vlak van het volgende frame naar dezelfde plaats.", "Copy an area from the next frame onto the same place.", "" },
 	{ "Zet de herstelde frames terug bij de andere filmframes.", "Put the restored frames back with the other film frames.", "" },
 	{ "Zet de oude beschadigde frames terug bij de andere filmframes.", "Put the old damaged frames back with the other film frames.", "" },
+	{ "Verberg maskers", "Hide masks", "" },
+	{ "Verberg de lijnen en vlakken op het frame. Het vlak van de gekozen optie blijft zichtbaar. De opvullingen blijven staan.", "Hide the lines and areas on the frame. The area of the chosen option stays visible. The fills stay.", "" },
 };
-static const int kPhraseCount = 807;
+static const int kPhraseCount = 809;

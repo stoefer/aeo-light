@@ -162,6 +162,7 @@ def fill_from_neighbor(
 ) -> np.ndarray:
     """Vervang de rechthoek door de strook beeld aan de kant van het midden.
 
+    De strook houdt dezelfde stand. Links blijft links, boven blijft boven.
     box is links, boven, rechts, onder. Rechts en onder zijn exclusief.
     center is het midden van de uitsnede, in dezelfde pixels.
     """
@@ -187,18 +188,18 @@ def fill_from_neighbor(
         if toward_x >= 0:
             for offset in range(span_x):
                 source = min(width - 1, right + offset)
-                out[top:bottom, right - 1 - offset] = image[top:bottom, source]
+                out[top:bottom, left + offset] = image[top:bottom, source]
         else:
             for offset in range(span_x):
-                source = max(0, left - 1 - offset)
+                source = max(0, left - span_x + offset)
                 out[top:bottom, left + offset] = image[top:bottom, source]
     elif toward_y >= 0:
         for offset in range(span_y):
             source = min(height - 1, bottom + offset)
-            out[bottom - 1 - offset, left:right] = image[source, left:right]
+            out[top + offset, left:right] = image[source, left:right]
     else:
         for offset in range(span_y):
-            source = max(0, top - 1 - offset)
+            source = max(0, top - span_y + offset)
             out[top + offset, left:right] = image[source, left:right]
     return _soften_edges(image, out, left, top, right, bottom, int(feather))
 
