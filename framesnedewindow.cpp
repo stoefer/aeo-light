@@ -459,6 +459,92 @@ static int mapRange(int value, int low, int high, int outLow, int outHigh)
 	return outLow + qRound((value - low) * (outHigh - outLow) / double(qMax(1, high - low)));
 }
 
+static QImage autoContrast(const QImage &image)
+{
+	// Zelfde rekensom als het uitgesneden bestand: 1 procent van de
+	// donkerste en lichtste pixels telt niet mee. Anders houden een witte
+	// inprint of een paar stofjes het beeld vlak.
+	int histogram[3][256];
+	for(int channel = 0; channel < 3; ++channel)
+	{
+		for(int value = 0; value < 256; ++value)
+			histogram[channel][value] = 0;
+	}
+	for(int y = 0; y < image.height(); ++y)
+	{
+		const QRgb *line = reinterpret_cast<const QRgb *>(image.constScanLine(y));
+		for(int x = 0; x < image.width(); ++x)
+		{
+			++histogram[0][qRed(line[x])];
+			++histogram[1][qGreen(line[x])];
+			++histogram[2][qBlue(line[x])];
+		}
+	}
+	const int pixels = image.width() * image.height();
+	int lut[3][256];
+	for(int channel = 0; channel < 3; ++channel)
+	{
+		int cut = pixels * 1 / 100;
+		for(int low = 0; low < 256 && cut > 0; ++low)
+		{
+			if(cut > histogram[channel][low])
+			{
+				cut -= histogram[channel][low];
+				histogram[channel][low] = 0;
+			}
+			else
+			{
+				histogram[channel][low] -= cut;
+				cut = 0;
+			}
+		}
+		cut = pixels * 1 / 100;
+		for(int high = 255; high >= 0 && cut > 0; --high)
+		{
+			if(cut > histogram[channel][high])
+			{
+				cut -= histogram[channel][high];
+				histogram[channel][high] = 0;
+			}
+			else
+			{
+				histogram[channel][high] -= cut;
+				cut = 0;
+			}
+		}
+		int low = 0;
+		int high = 255;
+		while(low < 256 && histogram[channel][low] == 0)
+			++low;
+		while(high >= 0 && histogram[channel][high] == 0)
+			--high;
+		if(low >= 256 || high < 0 || high <= low)
+		{
+			for(int value = 0; value < 256; ++value)
+				lut[channel][value] = value;
+			continue;
+		}
+		const double scale = 255.0 / double(high - low);
+		const double offset = -low * scale;
+		for(int value = 0; value < 256; ++value)
+			lut[channel][value] = clampByte(int(value * scale + offset));
+	}
+	QImage stretched = image;
+	for(int y = 0; y < image.height(); ++y)
+	{
+		const QRgb *src = reinterpret_cast<const QRgb *>(image.constScanLine(y));
+		QRgb *dst = reinterpret_cast<QRgb *>(stretched.scanLine(y));
+		for(int x = 0; x < image.width(); ++x)
+		{
+			dst[x] = qRgb(
+					lut[0][qRed(src[x])],
+					lut[1][qGreen(src[x])],
+					lut[2][qBlue(src[x])]);
+		}
+	}
+	return stretched;
+}
+
 static QImage applyColorYuv(const QImage &image, const QJsonObject &item)
 {
 	const bool useY = item.value("y").toBool(true);
@@ -605,35 +691,7 @@ static QImage applyFrameFilters(QImage image, const QJsonArray &filters)
 				value = (128.0 - meanLuma(current)) * 100.0 / 255.0;
 			else if(item.value("auto").toBool() && kind == QLatin1String("contrast"))
 			{
-				int lows[3] = {255, 255, 255};
-				int highs[3] = {0, 0, 0};
-				for(int y = 0; y < current.height(); ++y)
-				{
-					const QRgb *line = reinterpret_cast<const QRgb *>(current.constScanLine(y));
-					for(int x = 0; x < current.width(); ++x)
-					{
-						const int parts[3] = {qRed(line[x]), qGreen(line[x]), qBlue(line[x])};
-						for(int channel = 0; channel < 3; ++channel)
-						{
-							lows[channel] = qMin(lows[channel], parts[channel]);
-							highs[channel] = qMax(highs[channel], parts[channel]);
-						}
-					}
-				}
-				QImage stretched = current;
-				for(int y = 0; y < current.height(); ++y)
-				{
-					const QRgb *src = reinterpret_cast<const QRgb *>(current.constScanLine(y));
-					QRgb *dst = reinterpret_cast<QRgb *>(stretched.scanLine(y));
-					for(int x = 0; x < current.width(); ++x)
-					{
-						dst[x] = qRgb(
-								mapRange(qRed(src[x]), lows[0], highs[0], 0, 255),
-								mapRange(qGreen(src[x]), lows[1], highs[1], 0, 255),
-								mapRange(qBlue(src[x]), lows[2], highs[2], 0, 255));
-					}
-				}
-				current = stretched;
+				current = autoContrast(current);
 				continue;
 			}
 			else if(item.value("auto").toBool() && kind == QLatin1String("gamma"))

@@ -226,7 +226,9 @@ def apply_filters(image: Image.Image, filters: list[dict] | None) -> Image.Image
                 current = _enhance(current, 1.0 + int(item.get("value") or 0) / 100.0, "brightness")
         elif kind == "contrast":
             if item.get("auto"):
-                current = ImageOps.autocontrast(current)
+                # Een witte inprint of een paar stofjes zetten anders het
+                # minimum en maximum vast, en dan blijft het beeld vlak.
+                current = ImageOps.autocontrast(current, cutoff=1)
             else:
                 current = _enhance(current, 1.0 + int(item.get("value") or 0) / 100.0, "contrast")
         elif kind == "saturation":

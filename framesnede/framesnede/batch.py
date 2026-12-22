@@ -694,10 +694,10 @@ def _apply_fixed_reference(
             height=height,
         ),
     )
-    if imprints:
-        cropped = apply_imprints(cropped, imprints, frame_number)
     if filters:
         cropped = apply_filters(cropped, filters)
+    if imprints:
+        cropped = apply_imprints(cropped, imprints, frame_number)
     if watermark:
         cropped = apply_watermark(cropped, watermark)
     sound = None
@@ -924,10 +924,10 @@ def _process_one(
         frame_number,
         holes=[*fill_holes, *opposite, *([second] if second is not None else [])],
     )
-    if imprints:
-        cropped = apply_imprints(cropped, imprints, frame_number)
     if filters:
         cropped = apply_filters(cropped, filters)
+    if imprints:
+        cropped = apply_imprints(cropped, imprints, frame_number)
     if watermark:
         cropped = apply_watermark(cropped, watermark)
     sound = None
