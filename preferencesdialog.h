@@ -41,6 +41,7 @@ class preferencesdialog : public QDialog
 public:
 	explicit preferencesdialog(QWidget *parent = 0);
 	~preferencesdialog();
+	void changeEvent(QEvent *event) override;
 
 private slots:
     void BrowseForFolder(QLineEdit *lineEdit, QString title, QString dflt);

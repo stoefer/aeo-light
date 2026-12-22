@@ -25,6 +25,8 @@
 #include <array>
 
 #include <QApplication>
+#include <QCoreApplication>
+#include <QUrl>
 #include <QClipboard>
 #include <QByteArray>
 #include <QProcess>
@@ -115,6 +117,8 @@
 #include "savesampledialog.h"
 #include "preferencesdialog.h"
 #include "extractdialog.h"
+#include "applanguage.h"
+#include "buttonhelp.h"
 #include "framesnedewindow.h"
 
 #include <QPointer>
@@ -1327,6 +1331,7 @@ MainWindow::MainWindow(QWidget *parent) :
 	ui(new Ui::MainWindow)
 {
 	ui->setupUi(this);
+	setWindowTitle(tr("Film restoration"));
 	InstallFrameSnedeProjectMenu();
 	ApplyThemeFromSettings();
 
@@ -1757,6 +1762,22 @@ MainWindow::MainWindow(QWidget *parent) :
 	}
 	UpdateVideoStabilizationControls();
 	UpdateHorizontalPictureStabilizationControls();
+	if(ui->menuHelp)
+	{
+		QAction *manualAction = new QAction(tr("Handleiding"), this);
+		manualAction->setObjectName("manualAction");
+		connect(manualAction, &QAction::triggered, this, [this]() {
+			const QString name = AppLanguage::isDutch()
+					? QString("Film-restauratie-handleiding.pdf")
+					: QString("Film-restoration-manual.pdf");
+			const QString path = QDir(QCoreApplication::applicationDirPath()).filePath(name);
+			if(!QFileInfo::exists(path) || !QDesktopServices::openUrl(QUrl::fromLocalFile(path)))
+				QMessageBox::information(this, tr("Handleiding"),
+						tr("De handleiding staat niet naast het programma."));
+		});
+		ui->menuHelp->insertAction(ui->actionAcknowledgements, manualAction);
+	}
+	ButtonHelp::apply(this);
 }
 
 MainWindow::~MainWindow()
@@ -1808,8 +1829,8 @@ void MainWindow::closeEvent(QCloseEvent *event)
 
 	int answer = QMessageBox::question(
 			this,
-			tr("AEO-Light afsluiten"),
-			tr("Wil je AEO-Light echt afsluiten?"),
+			tr("Film restauratie afsluiten"),
+			tr("Wil je Film restauratie echt afsluiten?"),
 			QMessageBox::Yes | QMessageBox::No,
 			QMessageBox::No);
 	if(answer == QMessageBox::Yes)
@@ -4505,7 +4526,7 @@ void MainWindow::LicenseAgreement()
 
     QDialog msg(this);
     QLabel *label;
-    msg.setWindowTitle("License Agreement");
+    msg.setWindowTitle(tr("License Agreement"));
     msg.setStyleSheet(
             "QDialog { background-color: #d0d0d0; color: #1f1f1f; }"
             "QTextEdit { background-color: #ececec; color: #1f1f1f; "
@@ -5232,6 +5253,9 @@ bool MainWindow::NewSource(QString filename, SourceFormat ft)
 //********************* Project Load and Save *********************************
 bool MainWindow::saveproject(QString fn)
 {
+	currentProjectFile = QFileInfo(fn).absoluteFilePath();
+	if(!framesnedeWindow.isNull())
+		framesnedeWindow->setLinkedAeoProject(currentProjectFile);
 	if(!framesnedeWindow.isNull() && framesnedeWindow->hasOpenFolder())
 		framesnedeWindow->saveLinkedProject();
 
@@ -6358,7 +6382,13 @@ bool MainWindow::OpenProject(QString fn)
 	{
 		const bool ok = LoadProjectSettings(fn);
 		if(ok)
-			OpenLinkedFrameSnede();
+		{
+			currentProjectFile = QFileInfo(fn).absoluteFilePath();
+			if(!framesnedeWindow.isNull())
+				framesnedeWindow->setLinkedAeoProject(currentProjectFile);
+			if(!suppressFrameSnedeLink)
+				OpenLinkedFrameSnede();
+		}
 		return ok;
 	}
 	return false;
@@ -8947,7 +8977,7 @@ void MainWindow::on_testRunExportButton_clicked()
 	if(maxFrame < minFrame) return;
 
 	QDialog dialog(this);
-	dialog.setWindowTitle("Test Run - framebereik");
+	dialog.setWindowTitle(tr("Test Run - framebereik"));
 
 	QVBoxLayout layout(&dialog);
 	QLabel help(
@@ -9650,7 +9680,7 @@ void MainWindow::on_playSampleButton_clicked()
 		sample.sound->play();
 
 		SaveSampleDialog *save = new SaveSampleDialog(this);
-		save->setWindowTitle("Save Sample Audio");
+		save->setWindowTitle(tr("Save Sample Audio"));
 		save->exec();
 
 		if(save->result() == QDialog::Accepted)
@@ -11774,7 +11804,7 @@ void MainWindow::on_CalBtn_clicked()
 		this->frame_window->is_caling=true;
 
 		QProgressDialog progress("Calibrating...", "Cancel", 0, 50);
-		progress.setWindowTitle("Calibrating");
+		progress.setWindowTitle(tr("Calibrating"));
 		progress.setMinimumDuration(0);
 		bool canceled = false;
 		progress.setWindowModality(Qt::WindowModal);
@@ -11836,7 +11866,7 @@ void MainWindow::on_actionAcknowledgements_triggered()
 void MainWindow::on_actionAbout_triggered()
 {
 	QMessageBox::information(NULL,
-			QString("AEO-Light v")+QString(APP_VERSION_STR),
+			AppLanguage::appName() + QString(" v") + QString(APP_VERSION_STR),
 			"AEO-Light is an open-source software that extracts audio "
 			"from optical sound tracks of motion picture film. AEO-Light is "
 			"produced at the University of South Carolina by a team comprised "
@@ -12074,7 +12104,7 @@ void MainWindow::InstallAppTabs()
 	bar->setElideMode(Qt::ElideNone);
 	bar->setStyleSheet(
 			"QTabBar::tab { font-size: 14px; min-height: 28px; "
-			"min-width: 180px; padding: 8px 24px; }");
+			"min-width: 200px; padding: 8px 24px; }");
 	appTabs->addTab(aeoPage, tr("AEO-Light"));
 	framesnedePage = new QWidget(appTabs);
 	QVBoxLayout *hold = new QVBoxLayout(framesnedePage);
@@ -12086,11 +12116,34 @@ void MainWindow::InstallAppTabs()
 	waiting->setAlignment(Qt::AlignCenter);
 	waiting->setWordWrap(true);
 	hold->addWidget(waiting);
-	appTabs->addTab(framesnedePage, tr("FrameSnede"));
+	appTabs->addTab(framesnedePage, tr("Frame crop"));
 	setCentralWidget(appTabs);
+	installLanguageChoice();
 	connect(appTabs, &QTabWidget::currentChanged, this, [this](int index) {
-		if(appTabs && appTabs->widget(index) == framesnedePage)
+		const bool crop = appTabs && appTabs->widget(index) == framesnedePage;
+		if(crop)
 			EnsureFrameSnede();
+		if(crop)
+		{
+			if(previewDockWidget && previewDockWidget->isVisible())
+			{
+				previewHiddenForCrop = true;
+				previewDockWidget->hide();
+			}
+			else if(!previewDockWidget && frame_window && frame_window->isVisible())
+			{
+				previewHiddenForCrop = true;
+				frame_window->hide();
+			}
+		}
+		else if(previewHiddenForCrop)
+		{
+			previewHiddenForCrop = false;
+			if(previewDockWidget)
+				previewDockWidget->show();
+			else if(frame_window)
+				frame_window->show();
+		}
 	});
 }
 
@@ -12110,6 +12163,7 @@ FrameSnedeWindow *MainWindow::EnsureFrameSnede()
 	{
 		QWidget *parent = framesnedePage ? framesnedePage : this;
 		framesnedeWindow = new FrameSnedeWindow(folder, parent, framesnedePage != 0);
+		BindFrameSnedeLink();
 		if(framesnedePage && framesnedePage->layout())
 		{
 			QLayout *layout = framesnedePage->layout();
@@ -12123,6 +12177,7 @@ FrameSnedeWindow *MainWindow::EnsureFrameSnede()
 		}
 	}
 	framesnedeWindow->show();
+	ButtonHelp::apply(framesnedeWindow);
 	return framesnedeWindow;
 }
 
@@ -12131,16 +12186,99 @@ void MainWindow::OpenLinkedFrameSnede()
 	if(pendingFrameSnedeProject.isEmpty())
 		return;
 	FrameSnedeWindow *window = EnsureFrameSnede();
-	if(window)
-		window->openNamedProject(pendingFrameSnedeProject);
+	if(!window)
+		return;
+	window->setLinkedAeoProject(currentProjectFile);
+	window->setSuppressAeoLink(true);
+	window->openNamedProject(pendingFrameSnedeProject);
+}
+
+void MainWindow::OpenLinkedAeoProject(const QString &path)
+{
+	const QString clean = QFileInfo(path).absoluteFilePath();
+	if(clean.isEmpty() || !QFileInfo(clean).isFile())
+	{
+		QMessageBox::information(this, tr("AEO-Light"),
+				tr("Het gekoppelde AEO-Light-project is niet gevonden:\n%1")
+						.arg(QDir::toNativeSeparators(path)));
+		return;
+	}
+	if(!currentProjectFile.isEmpty()
+			&& QFileInfo(currentProjectFile).absoluteFilePath() == clean)
+		return;
+	suppressFrameSnedeLink = true;
+	const bool ok = OpenProject(clean);
+	suppressFrameSnedeLink = false;
+	if(ok)
+	{
+		currentProjectFile = clean;
+		prevProjectDir = QFileInfo(clean).absolutePath();
+	}
+}
+
+void MainWindow::WriteFrameSnedeLink(const QString &name)
+{
+	const QString clean = name.trimmed();
+	if(clean.isEmpty() || currentProjectFile.isEmpty())
+		return;
+	QFile file(currentProjectFile);
+	if(!file.exists() || !file.open(QIODevice::ReadOnly))
+		return;
+	const QString text = QString::fromUtf8(file.readAll());
+	file.close();
+	if(!text.startsWith("AEO-Light Project Settings"))
+		return;
+	const QString line = QString("FrameSnede Project = %1").arg(clean);
+	QStringList lines = text.split('\n');
+	bool found = false;
+	for(int i = 0; i < lines.size(); ++i)
+	{
+		if(lines.at(i).trimmed().startsWith("FrameSnede Project ="))
+		{
+			lines[i] = line;
+			found = true;
+			break;
+		}
+	}
+	if(!found)
+	{
+		if(!lines.isEmpty() && lines.last().isEmpty())
+			lines.insert(lines.size() - 1, line);
+		else
+			lines.append(line);
+	}
+	if(!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+		return;
+	QString written = lines.join("\n");
+	if(text.endsWith('\n') && !written.endsWith('\n'))
+		written += '\n';
+	QTextStream out(&file);
+	out << written;
+}
+
+void MainWindow::BindFrameSnedeLink()
+{
+	if(framesnedeWindow.isNull())
+		return;
+	framesnedeWindow->setOpenAeoHandler([this](const QString &path) {
+		OpenLinkedAeoProject(path);
+	});
+	framesnedeWindow->setRememberLinkHandler([this](const QString &name) {
+		WriteFrameSnedeLink(name);
+	});
+	if(!currentProjectFile.isEmpty())
+		framesnedeWindow->setLinkedAeoProject(currentProjectFile);
 }
 
 void MainWindow::InstallFrameSnedeProjectMenu()
 {
 	ui->menuFrameSnede->addSeparator();
-	QAction *save = ui->menuFrameSnede->addAction(tr("Bewaar project"));
-	QAction *open = ui->menuFrameSnede->addAction(tr("Open project"));
-	QAction *close = ui->menuFrameSnede->addAction(tr("Close project"));
+	frameSaveAction = ui->menuFrameSnede->addAction(tr("Bewaar project"));
+	frameOpenAction = ui->menuFrameSnede->addAction(tr("Open project"));
+	frameCloseAction = ui->menuFrameSnede->addAction(tr("Close project"));
+	QAction *save = frameSaveAction;
+	QAction *open = frameOpenAction;
+	QAction *close = frameCloseAction;
 	connect(save, &QAction::triggered, this, [this]() {
 		FrameSnedeWindow *window = EnsureFrameSnede();
 		if(!window)
@@ -12158,6 +12296,102 @@ void MainWindow::InstallFrameSnedeProjectMenu()
 		if(window)
 			window->closeLinkedProject();
 	});
+}
+
+void MainWindow::installLanguageChoice()
+{
+	if(!appTabs || languageBox)
+		return;
+	QWidget *corner = new QWidget(appTabs);
+	QHBoxLayout *cornerLayout = new QHBoxLayout(corner);
+	cornerLayout->setContentsMargins(0, 0, 4, 0);
+	cornerLayout->setSpacing(8);
+	helpBox = new QCheckBox(tr("Help"), corner);
+	helpBox->setObjectName("helpBox");
+	helpBox->setChecked(ButtonHelp::enabled());
+	helpBox->setToolTip(tr("Toon een korte uitleg als je de muis op een knop houdt."));
+	languageBox = new QComboBox(corner);
+	languageBox->setObjectName("languageBox");
+	languageBox->setMinimumWidth(148);
+	languageBox->addItem(QString("English"), QString("en"));
+	languageBox->addItem(QString("Nederlands"), QString("nl"));
+	const int index = languageBox->findData(AppLanguage::code());
+	languageBox->setCurrentIndex(index < 0 ? 0 : index);
+	cornerLayout->addWidget(helpBox);
+	cornerLayout->addWidget(languageBox);
+	appTabs->setCornerWidget(corner, Qt::TopRightCorner);
+	connect(helpBox, &QCheckBox::toggled, this, [](bool on) {
+		ButtonHelp::setEnabled(on);
+	});
+	connect(languageBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
+			this, [this](int row) {
+		if(!languageBox || row < 0)
+			return;
+		AppLanguage::setCode(languageBox->itemData(row).toString());
+	});
+}
+
+void MainWindow::retranslateChrome()
+{
+	setWindowTitle(tr("Film restoration"));
+	if(appTabs && framesnedePage)
+	{
+		const int aeo = appTabs->indexOf(appTabs->widget(0));
+		if(aeo >= 0)
+			appTabs->setTabText(0, tr("AEO-Light"));
+		const int crop = appTabs->indexOf(framesnedePage);
+		if(crop >= 0)
+			appTabs->setTabText(crop, tr("Frame crop"));
+	}
+	if(QLabel *waiting = framesnedePage
+			? framesnedePage->findChild<QLabel*>("framesnedeWaiting") : 0)
+	{
+		if(framesnedeWindow.isNull())
+			waiting->setText(tr("FrameSnede wordt geladen wanneer je dit tabblad opent."));
+	}
+	if(frameSaveAction)
+		frameSaveAction->setText(tr("Bewaar project"));
+	if(frameOpenAction)
+		frameOpenAction->setText(tr("Open project"));
+	if(frameCloseAction)
+		frameCloseAction->setText(tr("Close project"));
+	if(languageBox)
+	{
+		const QSignalBlocker block(languageBox);
+		const int index = languageBox->findData(AppLanguage::code());
+		if(index >= 0)
+			languageBox->setCurrentIndex(index);
+	}
+	if(helpBox)
+	{
+		helpBox->setText(tr("Help"));
+		helpBox->setToolTip(tr("Toon een korte uitleg als je de muis op een knop houdt."));
+	}
+	if(QAction *manual = findChild<QAction *>(QString("manualAction")))
+		manual->setText(tr("Handleiding"));
+	ButtonHelp::apply(this);
+	if(!framesnedeWindow.isNull())
+		ButtonHelp::apply(framesnedeWindow);
+}
+
+void MainWindow::changeEvent(QEvent *event)
+{
+	if(event->type() == QEvent::LanguageChange && ui)
+	{
+		ui->retranslateUi(this);
+		retranslateChrome();
+		UpdateVideoCropLabels();
+		UpdateVideoStabilizationControls();
+		UpdateHorizontalPictureStabilizationControls();
+		UpdateExtractOutputControls();
+		UpdateVideoExportControls();
+		UpdateAutoOptimizationControls();
+		UpdateQueueWidgets();
+		ButtonHelp::apply(this);
+		if(!framesnedeWindow.isNull())
+			ButtonHelp::apply(framesnedeWindow);
+	}
+	QMainWindow::changeEvent(event);
 }
 
 void MainWindow::on_frame_numberSpinBox_editingFinished()
@@ -13772,7 +14006,7 @@ void MainWindow::on_actionPreferences_triggered()
 {
 	const bool wasEmbeddedPreviewEnabled = IsEmbeddedPreviewEnabled();
 	preferencesdialog *pref = new preferencesdialog(this);
-	pref->setWindowTitle("Preferences");
+	pref->setWindowTitle(tr("Preferences"));
 	const int result = pref->exec();
 
 	// the dialog itself modifies the app's preferences if accepted,

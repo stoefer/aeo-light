@@ -77,7 +77,7 @@ def insert_frame(folder: Path, names: list[str], index: int, where: str, source:
     if target.exists():
         raise ValueError("Die naam is intussen in gebruik.")
     try:
-        if source.parent in {folder / "verwijderd", folder / "Foute frames"}:
+        if source.parent in {folder / "verwijderd", folder / "Foute frames", folder / "overgeslagen"}:
             source.rename(target)
         else:
             shutil.copy2(source, target)

@@ -3976,7 +3976,7 @@ QPushButton:disabled {
    </property>
    <widget class="QMenu" name="menuFrameSnede">
     <property name="title">
-     <string>FrameSnede</string>
+     <string>Frame crop</string>
     </property>
     <addaction name="actionStartFrameSnede"/>
    </widget>
@@ -4040,10 +4040,10 @@ QPushButton:disabled {
   </action>
   <action name="actionStartFrameSnede">
    <property name="text">
-    <string>Toon FrameSnede</string>
+    <string>Toon Frame crop</string>
    </property>
    <property name="toolTip">
-    <string>Schakel naar het tabblad FrameSnede om 16mm-scans uit te snijden.</string>
+    <string>Schakel naar het tabblad Frame crop om 16mm-scans uit te snijden.</string>
    </property>
   </action>
   <action name="actionOpen_Source">

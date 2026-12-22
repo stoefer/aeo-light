@@ -12,15 +12,18 @@ from urllib.parse import parse_qs, urlparse
 
 from . import __version__
 from . import project as project_store
-from .batch import process_folder, report_skipped, scan_folder
+from .batch import collect_skipped, process_folder, report_skipped, restore_skipped, scan_folder
 from .crop import (
     ANCHOR_TEXT,
     SIDE_NL,
     CropBox,
     CropOffsets,
     attach_picture_to_soundtrack,
+    _aligned_opposite,
     clamp_box,
     nominal_picture_box,
+    opposite_holes,
+    second_hole,
     separate_picture_from_soundtrack,
     suggest_soundtrack_box,
 )
@@ -35,7 +38,11 @@ from .detect import (
 from .duplicates import find_duplicate_frames, move_duplicates
 from .images import IMAGE_EXTENSIONS, entry_kind, list_frames, load_frame, natural_key, save_frame, to_rgb8
 from .imprint import clean_imprints
+from .watermark import clean_watermark
+from .pair import choose_reference, clean_pair, pitch_partner
+from .filters import clean_filters
 from .repair import clean_repair
+from .framefix import apply_fix, damaged_names, find_frame, fixed_names, restore_damaged, restore_fixed, sequence_names
 from .sequence import insert_frame, name_between, remove_frame
 from .tween import frames_between
 from .picker import pick_folder, windows_drives
@@ -85,6 +92,8 @@ class State:
         self.job = _idle_job()
         self.cancel = threading.Event()
         self.pause_request: dict | None = None
+        self.request: dict | None = None
+        self.held: dict | None = None
 
 
 STATE = State()
@@ -142,13 +151,22 @@ class Handler(BaseHTTPRequestHandler):
                 side = query.get("side", ["auto"])[0]
                 band = float(query.get("band", [str(DEFAULT_BAND)])[0])
                 sensitivity = float(query.get("sensitivity", [str(DEFAULT_SENSITIVITY)])[0])
-                self._send_json(200, _frame(index, side, band, sensitivity))
+                edge = _edge_name(query.get("edge", ["dark"])[0])
+                second = query.get("second", [""])[0]
+                self._send_json(
+                    200,
+                    _frame(index, side, band, sensitivity, edge, _pair_from_query(query), second),
+                )
+            elif path == "/api/fixed-preview":
+                name = query.get("name", [""])[0]
+                self._send_bytes(200, _fixed_preview(name), "image/jpeg")
             elif path.startswith("/api/preview/"):
                 index = int(path.removeprefix("/api/preview/").removesuffix(".jpg"))
                 side = query.get("side", ["auto"])[0]
                 band = float(query.get("band", [str(DEFAULT_BAND)])[0])
                 sensitivity = float(query.get("sensitivity", [str(DEFAULT_SENSITIVITY)])[0])
-                self._send_bytes(200, _preview(index, side, band, sensitivity), "image/jpeg")
+                edge = _edge_name(query.get("edge", ["dark"])[0])
+                self._send_bytes(200, _preview(index, side, band, sensitivity, edge), "image/jpeg")
             elif path == "/api/job":
                 self._send_json(200, _job_payload())
             elif path == "/api/projects":
@@ -175,6 +193,8 @@ class Handler(BaseHTTPRequestHandler):
                 folder = Path.home() / ".cache" / "framesnede" / "voorbeeld"
                 write_demo(folder)
                 self._send_json(200, _open_folder(str(folder)))
+            elif parsed.path == "/api/collect-skipped":
+                self._send_json(200, _collect_skipped(payload))
             elif parsed.path == "/api/process":
                 self._send_json(200, _start_job(payload))
             elif parsed.path == "/api/scan":
@@ -185,6 +205,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(200, _extract_duplicates(payload))
             elif parsed.path == "/api/frame/remove":
                 self._send_json(200, _remove_frame(payload))
+            elif parsed.path == "/api/frame/fix":
+                self._send_json(200, _fix_frame(payload))
+            elif parsed.path == "/api/frame/restore-fixed":
+                self._send_json(200, _restore_fixed())
+            elif parsed.path == "/api/frame/restore-damaged":
+                self._send_json(200, _restore_damaged())
             elif parsed.path == "/api/frame/insert":
                 self._send_json(200, _insert_frame(payload))
             elif parsed.path == "/api/frame/tween":
@@ -199,6 +225,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(200, {"ok": True})
             elif parsed.path == "/api/pause":
                 self._send_json(200, _pause_job(payload))
+            elif parsed.path == "/api/resume":
+                self._send_json(200, _resume_job())
             elif parsed.path == "/api/project":
                 self._send_json(200, _save_project(payload))
             else:
@@ -418,7 +446,7 @@ def _open_folder(raw: str) -> dict:
         raise FileNotFoundError("Die map bestaat niet.")
     path = path.resolve()
     frames = list_frames(path)
-    if not frames:
+    if not frames and not fixed_names(path) and not damaged_names(path):
         raise ValueError("Die map bevat geen JPG, PNG, TIFF, BMP of WebP.")
     with STATE.lock:
         STATE.token += 1
@@ -431,6 +459,9 @@ def _open_folder(raw: str) -> dict:
         "token": token,
         "count": len(frames),
         "frames": [frame.name for frame in frames],
+        "fixed": fixed_names(path),
+        "damaged": damaged_names(path),
+        "order": sequence_names(path),
     }
 
 
@@ -445,26 +476,97 @@ def _close_folder() -> dict:
     return {"ok": True}
 
 
-def _frame(index: int, side: str, band: float, sensitivity: float) -> dict:
-    record = _record(index, side, band, sensitivity)
+def _edge_name(value) -> str:
+    text = str(value or "dark").strip().lower()
+    if text in ("", "dark"):
+        return "dark"
+    if text == "clear":
+        return "clear"
+    if text == "auto":
+        return "auto"
+    raise ValueError("Onbekende rand.")
+
+
+def _pair_from_query(query) -> dict | None:
+    flag = query.get("pair", ["0"])[0]
+    if flag not in ("1", "true", "yes"):
+        return None
+    return clean_pair(
+        {
+            "enabled": True,
+            "dx": query.get("pdx", ["0"])[0],
+            "dy": query.get("pdy", ["0"])[0],
+            "primary_x": query.get("px", ["0"])[0],
+            "primary_y": query.get("py", ["0"])[0],
+            "primary_w": query.get("pw", ["0"])[0],
+            "primary_h": query.get("ph", ["0"])[0],
+            "side": query.get("pside", ["left"])[0],
+            "sensitivity": query.get("psens", ["40"])[0],
+        }
+    )
+
+
+def _frame(
+    index: int,
+    side: str,
+    band: float,
+    sensitivity: float,
+    edge: str = "dark",
+    pair: dict | None = None,
+    second: str = "",
+) -> dict:
+    record = _record(index, side, band, sensitivity, edge, pair, second)
     return {key: value for key, value in record.items() if key != "preview_bytes"}
 
 
-def _preview(index: int, side: str, band: float, sensitivity: float) -> bytes:
-    return _record(index, side, band, sensitivity)["preview_bytes"]
+def _preview(index: int, side: str, band: float, sensitivity: float, edge: str = "dark") -> bytes:
+    return _record(index, side, band, sensitivity, edge)["preview_bytes"]
 
 
-def _record(index: int, side: str, band: float, sensitivity: float) -> dict:
+def _record(
+    index: int,
+    side: str,
+    band: float,
+    sensitivity: float,
+    edge: str = "dark",
+    pair: dict | None = None,
+    second: str = "",
+) -> dict:
     if side not in ("auto",) + SIDES:
         raise ValueError("Onbekende kant.")
+    edge = _edge_name(edge)
     band = float(min(0.5, max(0.08, band)))
     sensitivity = float(min(100.0, max(0.0, sensitivity)))
     path, token = _frame_path(index)
-    key = (token, index, side, round(band, 3), round(sensitivity), path.stat().st_mtime_ns)
+    pair_key = None
+    if pair:
+        pair_key = (
+            pair["dx"],
+            pair["dy"],
+            round(pair["primary_x"], 5),
+            round(pair["primary_y"], 5),
+            pair["primary_w"],
+            pair["primary_h"],
+            pair["side"],
+            round(pair["sensitivity"]),
+        )
+    if second not in SIDES:
+        second = ""
+    key = (
+        token,
+        index,
+        side,
+        edge,
+        round(band, 3),
+        round(sensitivity),
+        path.stat().st_mtime_ns,
+        pair_key,
+        second,
+    )
     with STATE.lock:
         cached = STATE.cache.get(key)
     if cached is None:
-        cached = _inspect(path, side, band, sensitivity, token, index)
+        cached = _inspect(path, side, band, sensitivity, edge, token, index, pair, second)
         with STATE.lock:
             if len(STATE.cache) > 32:
                 STATE.cache.clear()
@@ -473,23 +575,50 @@ def _record(index: int, side: str, band: float, sensitivity: float) -> dict:
 
 
 def _inspect(
-    path: Path, side: str, band: float, sensitivity: float, token: int, index: int
+    path: Path,
+    side: str,
+    band: float,
+    sensitivity: float,
+    edge: str,
+    token: int,
+    index: int,
+    pair: dict | None = None,
+    second_side: str = "",
 ) -> dict:
     image = load_frame(path)
     width, height = image.size
     preview_bytes, preview_width, preview_height = _jpeg_preview(image)
     rgb = to_rgb8(image)
+    asked = edge
+    if edge == "auto":
+        from .detect import resolve_edge
+
+        edge = resolve_edge(rgb, side=side, band_fraction=band, sensitivity=sensitivity)
     holes = find_perforations(
-        rgb, side=side, band_fraction=band, sensitivity=sensitivity
+        rgb, side=side, band_fraction=band, sensitivity=sensitivity, edge=edge
     )
-    perforation = holes[0] if holes else None
+    partner = pitch_partner(holes[0], holes) if holes else None
+    role = "off"
+    if pair:
+        perforation, role = choose_reference(holes, pair, width, height)
+    else:
+        perforation = holes[0] if holes else None
     suggestion = None
     soundtrack = None
     attached_suggestion = None
     manual = None
     manual_suggestion = None
+    other = None
+    second = None
+    opposite = []
     if perforation is None:
-        message = "Geen lichte perforatie in een donkere rand gevonden."
+        message = (
+            "Geen perforatie op een donkere of doorzichtige rand gevonden."
+            if asked == "auto"
+            else "Geen perforatie in de doorzichtige rand gevonden."
+            if edge == "clear"
+            else "Geen lichte perforatie in een donkere rand gevonden."
+        )
         anchor_text = (
             "Zet het groene venster op het zichtbare stuk van het gat. "
             "Je kunt het over het hele beeld schuiven."
@@ -500,13 +629,21 @@ def _inspect(
         manual = manual_hole.to_dict()
         manual_suggestion = clamp_box(nominal_picture_box(manual_hole), width, height).to_dict()
     else:
-        opposite_side = {"left": "right", "right": "left", "top": "bottom", "bottom": "top"}[
-            perforation.side
-        ]
-        opposite = find_perforations(
-            rgb, side=opposite_side, band_fraction=band, sensitivity=sensitivity
+        opposite = opposite_holes(
+            rgb, perforation, band_fraction=band, sensitivity=sensitivity, edge=edge
         )
+        other = _aligned_opposite(perforation, opposite)
         picture = nominal_picture_box(perforation, holes, opposite)
+        second = None
+        if second_side in SIDES:
+            second = second_hole(
+                rgb,
+                perforation,
+                second_side,
+                band_fraction=band,
+                sensitivity=sensitivity,
+                edge=edge,
+            )
         soundtrack_box = suggest_soundtrack_box(rgb, perforation)
         if perforation.side in ("left", "right"):
             soundtrack_box = CropBox(
@@ -527,7 +664,8 @@ def _inspect(
         soundtrack = soundtrack_box.to_dict()
         attached_suggestion = attached.to_dict()
         found = perforation.to_dict()
-        message = f"Perforatie gevonden, {SIDE_NL[perforation.side]}."
+        where = "op de doorzichtige rand, " if edge == "clear" else ""
+        message = f"Perforatie gevonden, {where}{SIDE_NL[perforation.side]}."
         anchor_text = ANCHOR_TEXT[perforation.side]
     return {
         "index": index,
@@ -539,7 +677,7 @@ def _inspect(
         "preview_height": preview_height,
         "preview_url": (
             f"/api/preview/{index}.jpg?s={token}&side={side}&band={band}"
-            f"&sensitivity={sensitivity}"
+            f"&sensitivity={sensitivity}&edge={edge}"
         ),
         "perforation": found,
         "manual_perforation": manual,
@@ -548,7 +686,17 @@ def _inspect(
         "attached": attached_suggestion,
         "soundtrack": soundtrack,
         "anchor_text": anchor_text,
-        "message": message,
+        "message": (
+            "De gekozen perforatie is te zwak. De andere perforatie houdt het kader op zijn plek."
+            if role == "second"
+            else message
+        ),
+        "perforations": [hole.to_dict() for hole in holes],
+        "opposite": None if perforation is None or other is None else other.to_dict(),
+        "opposites": [] if perforation is None else [hole.to_dict() for hole in opposite],
+        "second": None if perforation is None or second is None else second.to_dict(),
+        "partner": None if partner is None else partner.to_dict(),
+        "pair_role": role,
         "preview_bytes": preview_bytes,
     }
 
@@ -580,16 +728,130 @@ def _frame_path(index: int) -> tuple[Path, int]:
 
 def _pause_job(payload: dict) -> dict:
     with STATE.lock:
-        if not STATE.job["running"] or STATE.job.get("kind") != "process":
-            raise ValueError("Er loopt geen verwerking om te pauzeren.")
+        if not STATE.job["running"] or STATE.job.get("kind") not in ("process", "scan", "duplicates"):
+            raise ValueError("Er loopt geen taak om te pauzeren.")
         request = dict(payload)
         if STATE.job.get("output_dir"):
             request["output_dir"] = STATE.job["output_dir"]
+        original = STATE.request or {}
+        for key in ("fixed_reference", "range_names", "second_side", "second_pad"):
+            if key not in request and original.get(key) is not None:
+                request[key] = original[key]
         STATE.pause_request = request
         STATE.job["stopping"] = True
         STATE.job["pausing"] = True
     STATE.cancel.set()
     return {"ok": True, "pausing": True}
+
+
+def _remember_job(payload: dict) -> None:
+    """Bewaar het verzoek. Een nieuwe taak laat een pauze los."""
+
+    if not payload.get("continuing"):
+        STATE.held = None
+    STATE.request = dict(payload)
+    STATE.pause_request = None
+
+
+def _fixed_reference(payload: dict) -> dict | None:
+    raw = payload.get("fixed_reference")
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("Het zichtbare beeld heeft nog geen lijnen en perforatie.")
+    crop = raw.get("crop") or {}
+    hole = raw.get("perforation") or {}
+    try:
+        box = {
+            "left": int(crop["left"]),
+            "top": int(crop["top"]),
+            "right": int(crop["right"]),
+            "bottom": int(crop["bottom"]),
+        }
+        perf = {
+            "x": int(hole["x"]),
+            "y": int(hole["y"]),
+            "width": int(hole["width"]),
+            "height": int(hole["height"]),
+            "side": str(hole.get("side") or ""),
+        }
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("Het zichtbare beeld heeft nog geen lijnen en perforatie.")
+    if perf["side"] not in SIDES or perf["width"] < 4 or perf["height"] < 4:
+        raise ValueError("Het zichtbare beeld heeft nog geen lijnen en perforatie.")
+    if box["right"] - box["left"] < 8 or box["bottom"] - box["top"] < 8:
+        raise ValueError("De uitsnede is te klein.")
+    fixed = {"crop": box, "perforation": perf}
+    for key in ("left_inner", "right_inner"):
+        if raw.get(key) is None:
+            continue
+        try:
+            fixed[key] = int(raw[key])
+        except (TypeError, ValueError):
+            raise ValueError("Het zichtbare beeld heeft nog geen lijnen en perforatie.")
+    return fixed
+
+
+def _range_names(payload: dict) -> set[str] | None:
+    raw = payload.get("range_names")
+    if raw is None:
+        return None
+    if not isinstance(raw, list):
+        raise ValueError("Er zijn geen frames in dit bereik.")
+    names = {name for name in raw if isinstance(name, str) and name}
+    if not names:
+        raise ValueError("Er zijn geen frames in dit bereik.")
+    return names
+
+
+def _skip_names(raw) -> set[str]:
+    if not isinstance(raw, list):
+        return set()
+    return {name for name in raw if isinstance(name, str) and name}
+
+
+def _position_list(raw) -> list[int | None] | None:
+    if not isinstance(raw, list) or not raw:
+        return None
+    positions: list[int | None] = []
+    for item in raw:
+        if item is None:
+            positions.append(None)
+            continue
+        try:
+            positions.append(int(item))
+        except (TypeError, ValueError):
+            positions.append(None)
+    return positions
+
+
+def _resume_job() -> dict:
+    with STATE.lock:
+        if STATE.job["running"]:
+            raise ValueError("Er loopt al een verwerking.")
+        held = STATE.held
+    if not held:
+        raise ValueError("Er is niets om verder te zetten.")
+    payload = dict(held.get("payload") or {})
+    payload["continuing"] = True
+    kind = held.get("kind")
+    try:
+        if kind == "process":
+            payload["resume"] = True
+            if not str(payload.get("project") or "").strip():
+                payload["project"] = str(payload.get("name") or "").strip()
+            return _start_job(payload)
+        if kind == "scan":
+            payload["skip"] = list(held.get("checked") or [])
+            return _start_scan(payload)
+        if kind == "duplicates":
+            payload["positions"] = list(held.get("positions") or [])
+            return _start_duplicates(payload)
+    except Exception:
+        with STATE.lock:
+            STATE.held = held
+        raise
+    raise ValueError("Er is niets om verder te zetten.")
 
 
 def _save_project(payload: dict) -> dict:
@@ -616,6 +878,7 @@ def _save_project(payload: dict) -> dict:
     name = project_store.safe_name(name)
     band = float(payload.get("band", DEFAULT_BAND))
     sensitivity = float(payload.get("sensitivity", DEFAULT_SENSITIVITY))
+    edge = _edge_name(payload.get("edge", "dark"))
     size = payload.get("reference_size") or None
     reference = None
     if isinstance(size, dict) and size.get("width") and size.get("height"):
@@ -630,6 +893,8 @@ def _save_project(payload: dict) -> dict:
         previous = project_store.load_project(name)
     except ValueError:
         previous = {}
+    if "edge" not in payload:
+        edge = _edge_name(previous.get("edge", "dark"))
     skipped = _clean_skipped(payload.get("skipped"), set(completed))
     if "skipped" not in payload:
         skipped = _clean_skipped(previous.get("skipped"), set(completed))
@@ -647,10 +912,26 @@ def _save_project(payload: dict) -> dict:
         imprints = clean_imprints(payload.get("imprints"))
     else:
         imprints = clean_imprints(previous.get("imprints"))
+    if "filters" in payload:
+        filters = clean_filters(payload.get("filters"))
+    else:
+        filters = clean_filters(previous.get("filters"))
+    if "watermark" in payload:
+        watermark = clean_watermark(payload.get("watermark"))
+    else:
+        watermark = clean_watermark(previous.get("watermark"))
     if "repair" in payload:
         repair = clean_repair(payload.get("repair"))
     else:
         repair = clean_repair(previous.get("repair"))
+    if "pair" in payload:
+        pair = clean_pair(payload.get("pair"))
+    else:
+        pair = clean_pair(previous.get("pair"))
+    if "aeo_project" in payload:
+        aeo_project = project_store.clean_aeo_project(payload.get("aeo_project"))
+    else:
+        aeo_project = project_store.clean_aeo_project(previous.get("aeo_project"))
     stored = {
         "version": 1,
         "name": name,
@@ -660,6 +941,7 @@ def _save_project(payload: dict) -> dict:
         "side": side,
         "band": band,
         "sensitivity": sensitivity,
+        "edge": edge,
         "shift_pixels": _shift_pixels(payload),
         "manual_window": bool(payload.get("manual_window")),
         "offsets": offsets.to_dict(),
@@ -672,13 +954,24 @@ def _save_project(payload: dict) -> dict:
             "right": pad_values(payload.get("perf_pad"))[2],
             "bottom": pad_values(payload.get("perf_pad"))[3],
         },
+        "second_side": str(payload.get("second_side") or ""),
+        "second_pad": {
+            "left": pad_values(payload.get("second_pad"))[0],
+            "top": pad_values(payload.get("second_pad"))[1],
+            "right": pad_values(payload.get("second_pad"))[2],
+            "bottom": pad_values(payload.get("second_pad"))[3],
+        },
         "reference_size": reference,
         "completed": completed,
         "skipped": skipped,
         "faults": faults,
         "kept_faults": kept_faults,
         "imprints": imprints,
+        "filters": filters,
+        "watermark": watermark,
         "repair": repair,
+        "pair": pair,
+        "aeo_project": aeo_project,
         "done": done,
         "total": total,
         "remaining": remaining,
@@ -751,6 +1044,8 @@ def _project_view(data: dict) -> dict:
     view["faults"] = _clean_faults(data.get("faults"), present if present is not None else set())
     view["kept_faults"] = _clean_faults(data.get("kept_faults"), present if present is not None else set())
     view["imprints"] = clean_imprints(data.get("imprints"))
+    view["filters"] = clean_filters(data.get("filters"))
+    view["watermark"] = clean_watermark(data.get("watermark"))
     return view
 
 
@@ -797,6 +1092,7 @@ def _start_job(payload: dict) -> dict:
         raise ValueError("De geluidstrack is te smal.")
     band = float(payload.get("band", DEFAULT_BAND))
     sensitivity = float(payload.get("sensitivity", DEFAULT_SENSITIVITY))
+    edge = _edge_name(payload.get("edge", "dark"))
     size = payload.get("reference_size") or {}
     reference = None
     if size:
@@ -821,6 +1117,7 @@ def _start_job(payload: dict) -> dict:
                     names = []
         if not names:
             raise ValueError("Er zijn geen overgeslagen frames om toe te voegen.")
+        restore_skipped(input_dir, names)
         only_names = set(names)
     elif payload.get("resume"):
         project_name = str(payload.get("project") or "").strip()
@@ -843,6 +1140,7 @@ def _start_job(payload: dict) -> dict:
         "side": side,
         "band": band,
         "sensitivity": sensitivity,
+        "edge": edge,
         "shift_pixels": _shift_pixels(payload),
         "manual_window": manual_window,
         "offsets": offsets.to_dict(),
@@ -855,9 +1153,17 @@ def _start_job(payload: dict) -> dict:
             "right": pad_values(payload.get("perf_pad"))[2],
             "bottom": pad_values(payload.get("perf_pad"))[3],
         },
+        "second_side": str(payload.get("second_side") or ""),
+        "second_pad": {
+            "left": pad_values(payload.get("second_pad"))[0],
+            "top": pad_values(payload.get("second_pad"))[1],
+            "right": pad_values(payload.get("second_pad"))[2],
+            "bottom": pad_values(payload.get("second_pad"))[3],
+        },
         "reference_size": (
             {"width": reference[0], "height": reference[1]} if reference else None
         ),
+        "pair": clean_pair(payload.get("pair")),
     }
     if "faults" in payload:
         resume_settings["faults"] = payload.get("faults")
@@ -865,9 +1171,13 @@ def _start_job(payload: dict) -> dict:
         resume_settings["kept_faults"] = payload.get("kept_faults")
     if "imprints" in payload:
         resume_settings["imprints"] = payload.get("imprints")
+    if "watermark" in payload:
+        resume_settings["watermark"] = payload.get("watermark")
+    fixed = _fixed_reference(payload)
+    range_names = _range_names(payload)
     STATE.cancel.clear()
-    STATE.pause_request = None
     with STATE.lock:
+        _remember_job(payload)
         STATE.job = _idle_job()
         STATE.job["running"] = True
         STATE.job["kind"] = "process"
@@ -904,6 +1214,7 @@ def _start_job(payload: dict) -> dict:
                 side=side,
                 band_fraction=band,
                 sensitivity=sensitivity,
+                edge=edge,
                 reference_size=reference,
                 on_progress=on_progress,
                 on_result=on_result,
@@ -911,9 +1222,16 @@ def _start_job(payload: dict) -> dict:
                 skip_names=skip,
                 only_names=only_names,
                 perf_pad=perf_pad,
+                second_side=str(payload.get("second_side") or ""),
+                second_pad=pad_values(payload.get("second_pad")),
                 manual_window=manual_window,
                 imprints=clean_imprints(payload.get("imprints")),
                 repair=clean_repair(payload.get("repair")),
+                pair=clean_pair(payload.get("pair")),
+                fixed=fixed,
+                range_names=range_names,
+                filters=clean_filters(payload.get("filters")),
+                watermark=clean_watermark(payload.get("watermark")),
             )
             with STATE.lock:
                 pause_payload = STATE.pause_request
@@ -922,6 +1240,9 @@ def _start_job(payload: dict) -> dict:
             if output_dir.is_dir():
                 present = set(project_store.image_names(output_dir))
                 skipped = [name for name in skipped if name not in present]
+            if input_dir is not None and not outcome.cancelled:
+                collect_skipped(input_dir, output_dir)
+                _replace_open_frames(input_dir)
             saved = None
             save_error = None
             settings_name = str((pause_payload or resume_settings).get("name") or "").strip()
@@ -957,6 +1278,14 @@ def _start_job(payload: dict) -> dict:
                     STATE.job["project_name"] = saved["name"]
                     STATE.job["remaining"] = saved["remaining"]
                     STATE.job["completed"] = saved["completed"]
+                STATE.job["pausing"] = False
+                if STATE.job.get("paused"):
+                    remembered = dict(pause_payload or {})
+                    remembered["name"] = saved["name"]
+                    remembered["project"] = saved["name"]
+                    STATE.held = {"kind": "process", "payload": remembered}
+                else:
+                    STATE.held = None
                 if save_error:
                     STATE.job["error"] = save_error
             STATE.pause_request = None
@@ -965,6 +1294,9 @@ def _start_job(payload: dict) -> dict:
                 STATE.job["running"] = False
                 STATE.job["done"] = True
                 STATE.job["error"] = str(error)
+                STATE.job["pausing"] = False
+                if not payload.get("continuing"):
+                    STATE.held = None
             STATE.pause_request = None
 
     threading.Thread(target=run, daemon=True).start()
@@ -1009,14 +1341,20 @@ def _start_scan(payload: dict) -> dict:
         raise ValueError("De geluidstrack is te smal.")
     band = float(payload.get("band", DEFAULT_BAND))
     sensitivity = float(payload.get("sensitivity", DEFAULT_SENSITIVITY))
+    edge = _edge_name(payload.get("edge", "dark"))
     size = payload.get("reference_size") or {}
     reference = None
     if size:
         reference = (int(size["width"]), int(size["height"]))
     perf_pad = pad_values(payload.get("perf_pad"))
+    second_side = str(payload.get("second_side") or "")
+    second_pad = pad_values(payload.get("second_pad"))
     only_names = _scan_only(payload.get("only"), input_dir)
+    skip_names = _skip_names(payload.get("skip"))
+    fixed = _fixed_reference(payload)
     STATE.cancel.clear()
     with STATE.lock:
+        _remember_job(payload)
         STATE.job = _idle_job()
         STATE.job["running"] = True
         STATE.job["kind"] = "scan"
@@ -1051,14 +1389,23 @@ def _start_scan(payload: dict) -> dict:
                 side=side,
                 band_fraction=band,
                 sensitivity=sensitivity,
+                edge=edge,
                 reference_size=reference,
                 on_progress=on_progress,
                 on_result=on_result,
                 should_cancel=STATE.cancel.is_set,
                 perf_pad=perf_pad,
+                second_side=second_side,
+                second_pad=second_pad,
                 only_names=only_names,
+                skip_names=skip_names or None,
+                pair=clean_pair(payload.get("pair")),
+                fixed=fixed,
             )
+            prior = [name for name in (payload.get("skip") or []) if isinstance(name, str)]
+            checked = list(dict.fromkeys([*prior, *outcome.checked]))
             with STATE.lock:
+                pause_payload = STATE.pause_request
                 STATE.job["running"] = False
                 STATE.job["done"] = True
                 STATE.job["cancelled"] = outcome.cancelled
@@ -1069,11 +1416,27 @@ def _start_scan(payload: dict) -> dict:
                 STATE.job["failures"] = outcome.to_dict()["failures"]
                 STATE.job["sensitivity"] = outcome.sensitivity
                 STATE.job["band_fraction"] = outcome.band_fraction
+                STATE.job["pausing"] = False
+                paused = bool(outcome.cancelled and pause_payload is not None)
+                STATE.job["paused"] = paused
+                if paused:
+                    STATE.held = {
+                        "kind": "scan",
+                        "payload": dict(STATE.request or payload),
+                        "checked": checked,
+                    }
+                else:
+                    STATE.held = None
+                STATE.pause_request = None
         except Exception as error:
             with STATE.lock:
                 STATE.job["running"] = False
                 STATE.job["done"] = True
                 STATE.job["error"] = str(error)
+                STATE.job["pausing"] = False
+                if not payload.get("continuing"):
+                    STATE.held = None
+            STATE.pause_request = None
 
     threading.Thread(target=run, daemon=True).start()
     return {"ok": True}
@@ -1104,9 +1467,12 @@ def _start_duplicates(payload: dict) -> dict:
         raise ValueError("Zet eerst de kant van de perforatie vast.")
     band = float(payload.get("band", DEFAULT_BAND))
     sensitivity = float(payload.get("sensitivity", DEFAULT_SENSITIVITY))
+    edge = _edge_name(payload.get("edge", "dark"))
     shift_pixels = _shift_pixels(payload)
+    positions = _position_list(payload.get("positions"))
     STATE.cancel.clear()
     with STATE.lock:
+        _remember_job(payload)
         STATE.job = _idle_job()
         STATE.job["running"] = True
         STATE.job["kind"] = "duplicates"
@@ -1127,11 +1493,14 @@ def _start_duplicates(payload: dict) -> dict:
                 side=side,
                 band_fraction=band,
                 sensitivity=sensitivity,
+                edge=edge,
                 shift_pixels=shift_pixels,
                 on_progress=on_progress,
                 should_cancel=STATE.cancel.is_set,
+                start_positions=positions,
             )
             with STATE.lock:
+                pause_payload = STATE.pause_request
                 STATE.job["running"] = False
                 STATE.job["done"] = True
                 STATE.job["cancelled"] = outcome.cancelled
@@ -1139,14 +1508,40 @@ def _start_duplicates(payload: dict) -> dict:
                 STATE.job["current"] = outcome.total
                 STATE.job["duplicates"] = [item.to_dict() for item in outcome.duplicates]
                 STATE.job["failed"] = len(outcome.duplicates)
+                STATE.job["pausing"] = False
+                paused = bool(outcome.cancelled and pause_payload is not None)
+                STATE.job["paused"] = paused
+                if paused:
+                    STATE.held = {
+                        "kind": "duplicates",
+                        "payload": dict(STATE.request or payload),
+                        "positions": [None if value is None else int(value) for value in outcome.positions],
+                    }
+                else:
+                    STATE.held = None
+                STATE.pause_request = None
         except Exception as error:
             with STATE.lock:
                 STATE.job["running"] = False
                 STATE.job["done"] = True
                 STATE.job["error"] = str(error)
+                STATE.job["pausing"] = False
+                if not payload.get("continuing"):
+                    STATE.held = None
+            STATE.pause_request = None
 
     threading.Thread(target=run, daemon=True).start()
     return {"ok": True}
+
+
+def _require_open_folder() -> Path:
+    with STATE.lock:
+        if STATE.job["running"]:
+            raise ValueError("Wacht tot de lopende verwerking klaar is.")
+        folder = STATE.input_dir
+    if folder is None:
+        raise ValueError("Open eerst een bronmap.")
+    return folder
 
 
 def _open_frames() -> tuple[Path, list[Path]]:
@@ -1168,6 +1563,55 @@ def _replace_open_frames(folder: Path) -> list[Path]:
             STATE.frames = frames
             STATE.cache.clear()
     return frames
+
+
+def _collect_skipped(payload: dict) -> dict:
+    with STATE.lock:
+        if STATE.job["running"]:
+            raise ValueError("Wacht tot het uitsnijden klaar is.")
+        input_dir = STATE.input_dir
+    if input_dir is None:
+        raise ValueError("Open eerst een bronmap.")
+    output_raw = str(payload.get("output_dir") or "").strip()
+    if not output_raw:
+        raise ValueError("Kies een doelmap.")
+    output_dir = Path(output_raw).expanduser()
+    moved = collect_skipped(input_dir, output_dir) if output_dir.is_dir() else []
+    frames = _replace_open_frames(input_dir)
+    return {"moved": moved, "frames": [path.name for path in frames], "folder": "overgeslagen"}
+
+
+def _fix_frame(payload: dict) -> dict:
+    folder = _require_open_folder()
+    name = str(payload.get("name") or "")
+    patches = payload.get("patches")
+    if not isinstance(patches, list):
+        patches = []
+    result = apply_fix(folder, name, patches)
+    _replace_open_frames(folder)
+    result["preview_url"] = f"/api/fixed-preview?name={name}"
+    return result
+
+
+def _restore_fixed() -> dict:
+    folder = _require_open_folder()
+    result = restore_fixed(folder)
+    _replace_open_frames(folder)
+    return result
+
+
+def _restore_damaged() -> dict:
+    folder = _require_open_folder()
+    result = restore_damaged(folder)
+    _replace_open_frames(folder)
+    return result
+
+
+def _fixed_preview(name: str) -> bytes:
+    folder = _require_open_folder()
+    path = find_frame(folder, name)
+    preview, _width, _height = _jpeg_preview(load_frame(path))
+    return preview
 
 
 def _remove_frame(payload: dict) -> dict:

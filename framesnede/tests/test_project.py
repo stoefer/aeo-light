@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from framesnede.project import (
+    clean_aeo_project,
     default_project_name,
     list_projects,
     load_project,
@@ -49,3 +50,22 @@ def test_project_roundtrip(tmp_path: Path, monkeypatch):
     listed = list_projects()
     assert listed[0]["name"] == "JMD16MM002"
     assert listed[0]["done"] == 1
+
+
+def test_an_aeo_light_path_is_kept_with_the_project(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("FRAMESNEDE_PROJECTS", str(tmp_path / "projecten"))
+    output = tmp_path / "uit"
+    output.mkdir()
+    path = r"D:\Projecten\Jericho.aeo"
+    assert clean_aeo_project(path) == path
+    assert clean_aeo_project("regel\nerna") == ""
+    saved = {
+        "version": 1,
+        "name": "Jericho",
+        "input_dir": str(tmp_path),
+        "output_dir": str(output),
+        "aeo_project": path,
+        "offsets": {"left": 1, "right": 20, "top": 2, "bottom": 30},
+    }
+    write_project(saved)
+    assert load_project("Jericho")["aeo_project"] == path

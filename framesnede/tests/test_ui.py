@@ -741,32 +741,16 @@ def test_go_to_a_frame_and_step_through_skipped_frames(tmp_path: Path):
             page.locator("#outputPath").fill(str(output))
             page.get_by_role("button", name="Verwerk de map").click()
             page.locator("#retrySkipped").wait_for(state="visible", timeout=20000)
-            page.locator("#skippedOnly").check()
-            page.wait_for_function(
-                "() => window.__framesnede.state().skippedOnly && window.__framesnede.state().index === 1"
-            )
-            assert "b.png" in page.locator("#frameMeta").inner_text()
-            assert page.locator("#frameLabel").inner_text().startswith("Overgeslagen 1 / 1")
-            assert page.locator("#next").is_disabled()
-            assert "Zet de maat vast" in page.locator("#transportHint").inner_text()
-            page.locator("#gotoFrame").fill("1")
+            page.locator("#frameLabel").get_by_text("2 / 2").wait_for()
+            assert not (source / "b.png").exists()
+            assert (source / "overgeslagen" / "b.png").is_file()
+            assert (source / "a.png").is_file()
+            assert (source / "c.png").is_file()
+            page.locator("#gotoFrame").fill("2")
             page.locator("#gotoButton").click()
-            page.locator("#transportHint").get_by_text("Frame 1 is niet overgeslagen.").wait_for()
-            assert page.evaluate("() => window.__framesnede.state().index") == 1
-            page.locator('.offset[data-line="left"]').dispatch_event("click")
-            before = page.evaluate("() => window.__framesnede.state().offsets")
-            page.locator("#stage").press("ArrowRight")
-            held = page.evaluate("() => window.__framesnede.state().offsets")
-            assert held["left"] == before["left"]
-            assert held["right"] == before["right"]
-            page.locator("#cropLock").check()
-            page.locator("#stage").press("ArrowRight")
-            moved = page.evaluate("() => window.__framesnede.state().offsets")
-            assert moved["left"] == before["left"] + 1
-            assert moved["right"] == before["right"] + 1
-            assert moved["top"] == before["top"]
-            assert moved["bottom"] == before["bottom"]
-            assert "Sleep het kader" in page.locator("#transportHint").inner_text()
+            page.wait_for_function("() => window.__framesnede.state().index === 1")
+            assert "c.png" in page.locator("#frameMeta").inner_text()
+            assert page.locator("#frameLabel").inner_text() == "2 / 2"
             browser.close()
     finally:
         server.shutdown()
@@ -1136,6 +1120,67 @@ def test_rescan_checks_only_the_saved_fault(tmp_path: Path, monkeypatch):
             page.locator("#rescanFolder", has_text="Ja, hele map").click()
             page.locator("#scanSummary").get_by_text("1 van 2").wait_for(timeout=30000)
             assert "b.png" in page.locator("#scanList").input_value()
+            browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()
+
+
+def test_a_failed_remeasure_keeps_the_perforation_and_the_lines(tmp_path: Path):
+    from playwright.sync_api import sync_playwright
+
+    source = tmp_path / "scans"
+    source.mkdir()
+    image, _ = make_scan()
+    Image.fromarray(image, mode="RGB").save(source / "a.png")
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                executable_path="/usr/bin/google-chrome",
+                headless=True,
+                args=["--no-sandbox", "--disable-dev-shm-usage"],
+            )
+            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            page.goto(base)
+            page.wait_for_function("() => window.__framesnede")
+            page.locator("#inputPath").fill(str(source))
+            page.locator("#openInput").click()
+            page.wait_for_function(
+                "() => window.__framesnede.state().perforation && window.__framesnede.state().offsets"
+            )
+            before = page.evaluate(
+                """() => {
+                  const state = window.__framesnede.state();
+                  return {
+                    x: state.perforation.x,
+                    y: state.perforation.y,
+                    left: state.offsets.left,
+                    top: state.offsets.top,
+                  };
+                }"""
+            )
+            blank = Image.new("RGB", image.shape[1::-1], (40, 40, 40))
+            blank.save(source / "a.png")
+            page.locator("#band").fill("20")
+            page.locator("#status").get_by_text("niet opnieuw gemeten").wait_for()
+            after = page.evaluate(
+                """() => {
+                  const state = window.__framesnede.state();
+                  return {
+                    x: state.perforation.x,
+                    y: state.perforation.y,
+                    left: state.offsets.left,
+                    top: state.offsets.top,
+                  };
+                }"""
+            )
+            assert after == before
             browser.close()
     finally:
         server.shutdown()

@@ -108,6 +108,8 @@ jobs:
           cp "${exe_candidates[0]}" package/AEO-Light/AEO-Light.exe
           cp LICENSE.txt package/AEO-Light/
           cp logos2.png package/AEO-Light/
+          cp Film-restoration-manual.pdf package/AEO-Light/
+          cp Film-restauratie-handleiding.pdf package/AEO-Light/
           if [ -d framesnede ]; then
             mkdir -p package/AEO-Light/framesnede
             cp -a framesnede/. package/AEO-Light/framesnede/
@@ -173,8 +175,45 @@ jobs:
           cd package
           zip -r ../AEO-Light-Windows-x64.zip AEO-Light
 
+      - name: Download Python installer and wheels
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pythonUrl = "https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe"
+          $pythonFile = "package/python-3.12.10-amd64.exe"
+          Invoke-WebRequest -Uri $pythonUrl -OutFile $pythonFile
+          $hash = (Get-FileHash -Algorithm SHA256 $pythonFile).Hash
+          if ($hash -ne "67B5635E80EA51072B87941312D00EC8927C4DB9BA18938F7AD2D27B328B95FB") {
+            throw "Python installer hash mismatch: $hash"
+          }
+          Copy-Item tools/install-runtime.ps1 package/AEO-Light/install-runtime.ps1
+          New-Item -ItemType Directory -Force -Path package/AEO-Light/wheels | Out-Null
+          $python = Get-Command py -ErrorAction SilentlyContinue
+          if ($python) {
+            py -3 -m pip download -r framesnede/requirements.txt -d package/AEO-Light/wheels --platform win_amd64 --python-version 3.12 --only-binary=:all:
+          } else {
+            python -m pip download -r framesnede/requirements.txt -d package/AEO-Light/wheels --platform win_amd64 --python-version 3.12 --only-binary=:all:
+          }
+          if ($LASTEXITCODE -ne 0) { throw "pip download failed" }
+
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $candidates = @(
+            "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+            "C:\Program Files\Inno Setup 6\ISCC.exe"
+          )
+          $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) { throw "ISCC.exe not found" }
+          $version = "${{ github.ref_name }}".TrimStart("v")
+          & $iscc "/DAppVersion=$version" "/DSourceDir=..\package\AEO-Light" "/DPythonInstaller=..\package\python-3.12.10-amd64.exe" tools/film-restauratie.iss
+          if (-not (Test-Path "Film-restauratie-Setup.exe")) { throw "Film-restauratie-Setup.exe was not built" }
+
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          files: AEO-Light-Windows-x64.zip
+          files: |
+            AEO-Light-Windows-x64.zip
+            Film-restauratie-Setup.exe
           generate_release_notes: true

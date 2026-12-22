@@ -1,0 +1,276 @@
+#!/usr/bin/env python3
+"""Write the English and Dutch user manuals as PDF files."""
+
+from pathlib import Path
+
+from reportlab.lib.enums import TA_JUSTIFY
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import mm
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.platypus import ListFlowable, ListItem, Paragraph, SimpleDocTemplate, Spacer
+
+ROOT = Path(__file__).resolve().parents[1]
+FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+
+pdfmetrics.registerFont(TTFont("DejaVu", FONT))
+pdfmetrics.registerFont(TTFont("DejaVu-Bold", FONT_BOLD))
+
+
+def styles():
+    base = getSampleStyleSheet()
+    return {
+        "title": ParagraphStyle(
+            "ManualTitle",
+            parent=base["Title"],
+            fontName="DejaVu-Bold",
+            fontSize=20,
+            leading=24,
+            spaceAfter=8,
+        ),
+        "h": ParagraphStyle(
+            "ManualHead",
+            parent=base["Heading2"],
+            fontName="DejaVu-Bold",
+            fontSize=13,
+            leading=16,
+            spaceBefore=12,
+            spaceAfter=4,
+        ),
+        "p": ParagraphStyle(
+            "ManualBody",
+            parent=base["BodyText"],
+            fontName="DejaVu",
+            fontSize=10,
+            leading=14,
+            alignment=TA_JUSTIFY,
+            spaceAfter=6,
+        ),
+        "li": ParagraphStyle(
+            "ManualItem",
+            parent=base["BodyText"],
+            fontName="DejaVu",
+            fontSize=10,
+            leading=13,
+        ),
+    }
+
+
+def bullets(items, style):
+    return ListFlowable(
+        [ListItem(Paragraph(item, style), leftIndent=8) for item in items],
+        bulletType="bullet",
+        start="•",
+        leftIndent=16,
+        bulletFontName="DejaVu",
+        bulletFontSize=10,
+    )
+
+
+EN = {
+    "file": "Film-restoration-manual.pdf",
+    "title": "Film restoration",
+    "subtitle": "User manual",
+    "sections": [
+        (
+            "What this program does",
+            [
+                "Film restoration has two tabs. AEO-Light extracts the optical soundtrack and can write a video. Frame crop cuts each scanned frame to the picture, using the perforation as the anchor.",
+                "The program file is still named AEO-Light.exe. The window title follows the language: Film restoration in English, and Film restauratie in Dutch.",
+            ],
+            [],
+        ),
+        (
+            "Install and start",
+            [
+                "Download Film-restauratie-Setup.exe from the release and run it. The setup installs the program for this user and adds a Start menu shortcut. AEO-Light-Windows-x64.zip remains available: unpack it to a folder such as C:\\AEO-Light\\ and start AEO-Light.exe. Do not start the program from inside the zip file.",
+                "Frame crop needs Python 3.10 or newer. If that Python is missing, the setup installs Python 3.12 and the required libraries. The framesnede folder must stay next to AEO-Light.exe. The two PDF manuals sit in that same folder.",
+            ],
+            [],
+        ),
+        (
+            "Language and button help",
+            [
+                "Choose English or Nederlands at the top right, next to the tabs. The choice is kept for the next start.",
+                "The Help box next to that choice turns button help on or off. When help is on, rest the pointer on a button to read a short explanation. When help is off, those explanations stay hidden. The Help menu also opens this manual.",
+            ],
+            [],
+        ),
+        (
+            "AEO-Light",
+            [
+                "New Project chooses the source pictures. Set the soundtrack, the picture and the export, then use Test Run for a short check or Extract for the full result. Add to Queue keeps several jobs, and Extract All runs them.",
+                "Save Project writes the AEO-Light project. A saved Frame crop project with the same link opens with it.",
+            ],
+            [
+                "Set In and Set Out mark the first and last frame of the range.",
+                "Pause Batch, Skip Current and Retry Failed control a queue that is running.",
+                "Test FFmpeg checks that the video writer can be found.",
+            ],
+        ),
+        (
+            "Frame crop: folders and project",
+            [
+                "On Project, choose the source folder and the output folder. Save project stores the folders, the lines and the faulty frames. Open project reads them back. Close project closes the project and leaves the folders until you choose a new source.",
+            ],
+            [],
+        ),
+        (
+            "Perforation and crop lines",
+            [
+                "The green box covers the perforation out to its edge. Drag a side of that box, or use the green edge values. The crop follows that corner. Drag inside the crop to move it.",
+                "Hide masks hides the lines and areas on the frame. The area of the chosen option stays visible. The fills stay.",
+                "Edge chooses a dark edge, a clear edge, or Automatic. Automatic looks at each frame and switches between a dark edge and a clear edge while the frames are measured or cropped.",
+                "Second reference uses the other perforation when the chosen hole is missing or weak. The lines and both perforation boxes must stay locked together.",
+                "Second perforation area is optional. Tick it and choose left, right, top or bottom. Drag a side to place that second box.",
+                "Draw frame lets you drag the crop rectangle on the picture. The crop lines may take part of the perforation on the left and the right. Fill perforation is on by default and can be switched off. Each hole that falls inside the crop is filled with a piece of picture about the same size as that hole. Choose left-top, left-bottom, right-top, right-bottom, or Automatic. Automatic goes left-top, left-bottom, right-top, then right-bottom. Draw fill piece runs three steps: cut out the area, place it over the perforation, then left-click to confirm. Moving and resizing stay manual. The yellow crop stays fixed during these steps. The active area has a red edge. Right-click goes one step back. Soft edge fades the join.",
+            ],
+            [],
+        ),
+        (
+            "Repair, fill and filters",
+            [
+                "Draw repair rectangle is orange. First drag the size in a corner of the crop, then drag the piece of picture that fills that corner. This works in all four corners, up to four at once. Soft edge fades that join too.",
+                "Draw fill area places a rectangle anywhere inside the crop, up to eight areas. The area is filled with the picture next to it, in the same direction, only from the first fill-range frame through the last. Soft edge starts at 20. Soft edge of the fill area has its own value. A drawn fill piece or fill area can be dragged, and its edges change the size.",
+                "Copy from previous frame or Copy from next frame copies a dragged area onto exactly the same place. The restored frame is saved under the same name in fixed frames. The original goes to Beschadigde frames. Put restored frames back returns the restored frames to the film. Put damaged frames back returns the old frames.",
+                "The Filters tab applies a chain to every cropped frame. The chain can include crop, size, rotate, mirror, greyscale, brightness, contrast, gamma, saturation, sharpen, blur, denoise, invert and Color YUV. Automatic sets brightness, contrast and gamma from the picture. Show filters on the picture shows the result in the crop.",
+            ],
+            [],
+        ),
+        (
+            "Faults, duplicates and export",
+            [
+                "Find faulty frames measures the folder. The count sits to the left of that button. Rescan faulty frames, Rescan the whole folder and Rescan this range measure again. The orange range button uses From and To. Pause and Continue stop and resume a long job. Stop ends it. The lines and the perforation box on the frame you are looking at stay where they were.",
+                "Find identical frames looks for frames that look alike. Move to the duplicate folder puts those frames aside.",
+                "Crop writes the frames to the output folder. Reset inputs puts the values back, and keeps the source folder and the output folder.",
+                "Frames that the crop skips move to the overgeslagen folder inside the source folder. You can look at them there, correct them, and put them back to crop them again.",
+                "Make MP4 writes an MP4 from the cropped frames in the output folder. Frame rate starts at 24. Choose where the file goes. While it writes, the remaining time is shown. Stop ends that export.",
+                "Undo takes back the last edit. Ctrl+Z does the same. Redo puts that edit back. Alt+Z does the same. This covers the crop, the perforation, repair, fill, filters, imprint and the watermark.",
+                "On the Inprint tab, Watermark puts text, a logo, or both on every cropped frame. Choose the place, the size, the logo size and the transparency.",
+            ],
+            [],
+        ),
+    ],
+}
+
+NL = {
+    "file": "Film-restauratie-handleiding.pdf",
+    "title": "Film restauratie",
+    "subtitle": "Handleiding",
+    "sections": [
+        (
+            "Wat dit programma doet",
+            [
+                "Film restauratie heeft twee tabbladen. AEO-Light haalt het optische geluid uit de film en kan een video schrijven. Frame crop snijdt elk gescand frame uit tot het beeld, met de perforatie als anker.",
+                "Het programmabestand heet nog AEO-Light.exe. De venstertitel volgt de taal: Film restauratie in het Nederlands, en Film restoration in het Engels.",
+            ],
+            [],
+        ),
+        (
+            "Installeren en starten",
+            [
+                "Download Film-restauratie-Setup.exe van de release en start het. De installatie zet het programma voor deze gebruiker neer en maakt een snelkoppeling in het startmenu. AEO-Light-Windows-x64.zip blijft beschikbaar: pak het uit naar een map zoals C:\\AEO-Light\\ en start AEO-Light.exe. Start het programma niet vanuit het zip-bestand.",
+                "Frame crop heeft Python 3.10 of nieuwer nodig. Ontbreekt die Python, dan installeert de setup Python 3.12 en de nodige bibliotheken. De map framesnede moet naast AEO-Light.exe blijven staan. De twee PDF-handleidingen staan in diezelfde map.",
+            ],
+            [],
+        ),
+        (
+            "Taal en knophulp",
+            [
+                "Kies English of Nederlands rechts bovenaan, naast de tabbladen. De keuze blijft bewaard.",
+                "Het vak Help naast die keuze zet de knophulp aan of uit. Staat de hulp aan, houd de muis op een knop voor een korte uitleg. Staat de hulp uit, dan blijft die uitleg weg. Het menu Help opent ook deze handleiding.",
+            ],
+            [],
+        ),
+        (
+            "AEO-Light",
+            [
+                "Nieuw project kiest de bronbeelden. Stel het geluid, het beeld en de uitvoer in. Test Run maakt een korte proef, Extract schrijft het hele resultaat. Add to Queue bewaart meerdere taken, Extract All voert ze uit.",
+                "Project bewaren schrijft het AEO-Light-project. Een gekoppeld Frame crop-project opent mee.",
+            ],
+            [
+                "Begin zetten en Einde zetten markeren het eerste en het laatste frame van het bereik.",
+                "Pause Batch, Skip Current en Retry Failed sturen een wachtrij die loopt.",
+                "Test FFmpeg controleert of de videoschrijver gevonden wordt.",
+            ],
+        ),
+        (
+            "Frame crop: mappen en project",
+            [
+                "Kies op Project de bronmap en de doelmap. Bewaar project legt de mappen, de lijnen en de foute frames vast. Open project leest ze terug. Project sluiten sluit het project. De mappen blijven staan tot je een nieuwe bron kiest.",
+            ],
+            [],
+        ),
+        (
+            "Perforatie en uitsnedelijnen",
+            [
+                "Het groene vlak dekt de perforatie tot de rand. Sleep een zijde van dat vlak, of gebruik de groene randwaarden. Het kader volgt die hoek. Sleep in het kader om het te verplaatsen.",
+                "Verberg maskers verbergt de lijnen en vlakken op het frame. Het vlak van de gekozen optie blijft zichtbaar. De opvullingen blijven staan.",
+                "Rand kiest een donkere rand, een doorzichtige rand, of Automatisch. Automatisch bekijkt elk frame en wisselt tussen een donkere en een doorzichtige rand terwijl de frames gemeten of uitgesneden worden.",
+                "Tweede referentie gebruikt de andere perforatie als het gekozen gat ontbreekt of zwak is. De lijnen en beide perforatievlakken moeten aan elkaar vast blijven zitten.",
+                "Tweede perforatievlak is een optie. Vink het aan en kies links, rechts, boven of onder. Sleep een zijde om dat tweede vlak te zetten.",
+                "Teken frame laat je het kader als rechthoek op het beeld slepen. De uitsnedelijnen mogen links en rechts een deel van de perforatie meenemen. Perforatie opvullen staat aan en kan uit. Elk gat dat in het kader valt, wordt gevuld met een stuk beeld van ongeveer dezelfde grootte als dat gat. Kies links-boven, links-onder, rechts-boven, rechts-onder, of Automatisch. Automatisch gaat links-boven, links-onder, rechts-boven, dan rechts-onder. Teken opvuldeel loopt drie stappen: het vlak uitsnijden, het over de perforatie plaatsen, daarna links klikken om te bevestigen. Verplaatsen en aanpassen blijven handmatig. Het gele kader blijft vast tijdens deze stappen. Het actieve vlak heeft een rode rand. Rechts klikken gaat een stap terug. Zachte rand vervaagt de overgang.",
+            ],
+            [],
+        ),
+        (
+            "Herstel, vulling en filters",
+            [
+                "Teken herstelvak is oranje. Sleep eerst de grootte in een hoek van het kader, daarna het stuk beeld dat die hoek vult. Dat kan in de vier hoeken, tot vier tegelijk. Zachte rand vervaagt ook die overgang.",
+                "Teken vulvlak zet een rechthoek op een vrije plaats in het kader, tot acht vlakken. Het vlak wordt gevuld met het beeld ernaast, in dezelfde stand, alleen van het eerste frame van het vulbereik tot en met het laatste. Zachte rand begint op 20. Zachte rand vulvlak heeft een eigen waarde. Een getekend opvuldeel of vulvlak kun je verslepen en aan de randen groter of kleiner maken.",
+                "Kopieer van vorig frame of Kopieer van volgend frame zet een gesleept vlak op precies dezelfde plaats. Het herstelde frame wordt onder dezelfde naam bewaard in fixed frames. Het origineel gaat naar Beschadigde frames. Zet herstelde frames terug zet de herstelde frames terug bij de film. Zet beschadigde frames terug zet de oude frames terug.",
+                "Het tabblad Filters past een keten toe op elk uitgesneden frame. De keten kan uitsnede, formaat, draaien, spiegelen, grijswaarden, helderheid, contrast, gamma, verzadiging, verscherpen, vervagen, ruisonderdrukking, omkeren en Color YUV bevatten. Automatisch zet helderheid, contrast en gamma vanuit het beeld. Toon filters op het beeld laat het resultaat in het kader zien.",
+            ],
+            [],
+        ),
+        (
+            "Fouten, dubbele frames en uitvoer",
+            [
+                "Zoek foute frames meet de map. De teller staat links naast die knop. Her-scan foute frames, Her-scan de hele map en Her-scan dit bereik meten opnieuw. De oranje bereikknop gebruikt Van en Tot. Pauze en Ga verder stoppen en hervatten een lange taak. Stop beëindigt die taak. De lijnen en het perforatievlak van het frame dat je bekijkt blijven staan.",
+                "Zoek identieke frames zoekt frames die op elkaar lijken. Verplaats naar dubbel zet die frames apart.",
+                "Uitsnijden schrijft de frames naar de doelmap. Zet invoer terug zet de waarden terug en laat de bronmap en de doelmap staan.",
+                "Frames die het uitsnijden overslaat, gaan naar de map overgeslagen in de bronmap. Daar kun je ze bekijken, bijwerken en terugzetten om ze opnieuw uit te snijden.",
+                "Maak MP4 schrijft een MP4 van de uitgesneden frames in de doelmap. Framesnelheid begint op 24. Kies waar het bestand komt. Tijdens het maken zie je de resterende tijd. Stop beëindigt die uitvoer.",
+                "Ongedaan zet de laatste bewerking terug. Ctrl+Z doet hetzelfde. Opnieuw zet die bewerking weer. Alt+Z doet hetzelfde. Dat geldt voor de uitsnede, de perforatie, herstel, vulling, filters, inprint en het watermerk.",
+                "Op het tabblad Inprint zet Watermerk tekst, een logo, of allebei op elk uitgesneden frame. Kies de plaats, de grootte, de logogrootte en de transparantie.",
+            ],
+            [],
+        ),
+    ],
+}
+
+
+def build(spec):
+    style = styles()
+    path = ROOT / spec["file"]
+    doc = SimpleDocTemplate(
+        str(path),
+        pagesize=A4,
+        leftMargin=18 * mm,
+        rightMargin=18 * mm,
+        topMargin=16 * mm,
+        bottomMargin=16 * mm,
+        title=spec["title"],
+        author="Film restoration",
+    )
+    story = [
+        Paragraph(spec["title"], style["title"]),
+        Paragraph(spec["subtitle"], style["h"]),
+        Spacer(1, 4),
+    ]
+    for heading, paragraphs, items in spec["sections"]:
+        story.append(Paragraph(heading, style["h"]))
+        for text in paragraphs:
+            story.append(Paragraph(text, style["p"]))
+        if items:
+            story.append(bullets(items, style["li"]))
+            story.append(Spacer(1, 6))
+    doc.build(story)
+    print(path)
+
+
+if __name__ == "__main__":
+    build(EN)
+    build(NL)

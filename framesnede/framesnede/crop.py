@@ -12,7 +12,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .detect import Perforation
+from .detect import Perforation, band_background, dark_limits, find_perforations
+from .pair import pitch_partner
 
 # Benadering van standaard 16mm, alleen om het eerste kader neer te zetten.
 # De gebruiker zet de lijnen daarna zelf; die afstanden worden gezekerd.
@@ -203,6 +204,127 @@ def _fit_interval(start: int, end: int, low: int, high: int) -> tuple[int, int]:
     return start, end
 
 
+def opposite_holes(
+    rgb,
+    perf: Perforation,
+    *,
+    band_fraction: float,
+    sensitivity: float,
+    edge: str = "dark",
+) -> list[Perforation]:
+    """Zoek de perforatie aan de overkant, ook als die rand iets lichter is.
+
+    De gewone gevoeligheid blijft eerst gelden. Levert die geen gat op
+    dezelfde beeldlijn, dan zoekt de overkant verder met een hogere
+    gevoeligheid. Het anker zelf blijft op de gekozen gevoeligheid.
+    """
+
+    side = _OPPOSITE[perf.side]
+    if edge == "auto":
+        from .detect import resolve_edge
+
+        edge = resolve_edge(
+            rgb, side=perf.side, band_fraction=band_fraction, sensitivity=sensitivity
+        )
+    holes = find_perforations(
+        rgb, side=side, band_fraction=band_fraction, sensitivity=sensitivity, edge=edge
+    )
+    if _aligned_opposite(perf, holes) is not None or edge != "dark":
+        return holes
+    band_limit, _border = dark_limits(sensitivity)
+    if band_background(rgb, side, band_fraction) <= band_limit:
+        return holes
+    start = int(round(float(sensitivity)))
+    for raised in range(start + 5, 101, 5):
+        holes = find_perforations(
+            rgb, side=side, band_fraction=band_fraction, sensitivity=raised, edge=edge
+        )
+        other = _aligned_opposite(perf, holes)
+        if other is not None and other.w >= perf.w * 0.45 and other.h >= perf.h * 0.45:
+            return holes
+    return []
+
+
+def second_hole(
+    rgb,
+    perf: Perforation,
+    side: str,
+    *,
+    band_fraction: float,
+    sensitivity: float,
+    edge: str = "dark",
+) -> Perforation | None:
+    """Het gat voor het tweede perforatievlak, op de gekozen kant."""
+
+    if side not in ("left", "right", "top", "bottom"):
+        return None
+    if side == perf.side:
+        holes = find_perforations(
+            rgb, side=side, band_fraction=band_fraction, sensitivity=sensitivity, edge=edge
+        )
+        return pitch_partner(perf, holes)
+    if side == _OPPOSITE[perf.side]:
+        holes = opposite_holes(
+            rgb, perf, band_fraction=band_fraction, sensitivity=sensitivity, edge=edge
+        )
+        return _aligned_opposite(perf, holes)
+    holes = find_perforations(
+        rgb, side=side, band_fraction=band_fraction, sensitivity=sensitivity, edge=edge
+    )
+    if not holes:
+        return None
+    if perf.side in ("left", "right"):
+        center = perf.x + perf.w / 2.0
+        return min(holes, key=lambda hole: abs((hole.x + hole.w / 2.0) - center))
+    center = perf.y + perf.h / 2.0
+    return min(holes, key=lambda hole: abs((hole.y + hole.h / 2.0) - center))
+
+
+def side_inners(
+    perf: Perforation, opposite: Sequence[Perforation] | None = None
+) -> tuple[int | None, int | None]:
+    """Binnenrand links en rechts, als de perforatie aan een zijkant zit."""
+
+    if perf.side not in ("left", "right"):
+        return None, None
+    other = _aligned_opposite(perf, opposite or ())
+    if perf.side == "left":
+        return perf.anchor_x, None if other is None else other.anchor_x
+    return None if other is None else other.anchor_x, perf.anchor_x
+
+
+def _wider_strip(width: int, room: int) -> int:
+    """Maak de vulstrook een beetje breder, het beeld in."""
+
+    if width < 2 or room < 2:
+        return 0
+    extra = max(4, (width + 7) // 8)
+    return min(width + extra, room)
+
+
+def strip_widths(
+    box: CropBox, left_inner: int | None, right_inner: int | None
+) -> tuple[int, int]:
+    """Hoeveel van de uitsnede links en rechts over de binnenrand valt."""
+
+    left_width = 0
+    right_width = 0
+    if left_inner is not None and box.left < left_inner:
+        left_width = min(box.right, left_inner) - box.left
+    if right_inner is not None and box.right > right_inner:
+        right_width = box.right - max(box.left, right_inner)
+    if left_width < 2:
+        left_width = 0
+    if right_width < 2:
+        right_width = 0
+    room = box.width - 2
+    left_width = _wider_strip(left_width, room - right_width)
+    right_width = _wider_strip(right_width, room - left_width)
+    if left_width + right_width > box.width - 2:
+        return 0, 0
+    return left_width, right_width
+
+
 def contain_in_perforations(
     box: CropBox, perf: Perforation, opposite: Sequence[Perforation]
 ) -> CropBox:
@@ -369,10 +491,6 @@ def resolve_crop(
     top = perf.anchor_y + locked.top
     right = perf.anchor_x + locked.right
     bottom = perf.anchor_y + locked.bottom
-    fitted = contain_in_perforations(
-        CropBox(left, top, right, bottom), perf, opposite or ()
-    )
-    left, top, right, bottom = fitted.left, fitted.top, fitted.right, fitted.bottom
     raw_w = right - left
     raw_h = bottom - top
     if raw_w < 8 or raw_h < 8:

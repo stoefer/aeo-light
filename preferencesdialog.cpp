@@ -20,8 +20,12 @@
 // Funding for AEO-Light development was provided through a grant from the
 // National Endowment for the Humanities
 //-----------------------------------------------------------------------------
+#include "applanguage.h"
 #include "preferencesdialog.h"
 #include "ui_preferencesdialog.h"
+
+#include <QEvent>
+#include <QSignalBlocker>
 
 #include <algorithm>
 #include <QFileDialog>
@@ -116,12 +120,28 @@ preferencesdialog::preferencesdialog(QWidget *parent) :
 	applyDialogHeight(targetHeight);
 
 	// Add a simple searchable filter so users can quickly jump to options.
-	QLabel *searchLabel = new QLabel("Zoeken:", this);
+	QLabel *searchLabel = new QLabel(tr("Search:"), this);
+	searchLabel->setObjectName("searchLabel");
 	searchLabel->setGeometry(16, 44, 64, 24);
 	settingsSearchEdit = new QLineEdit(this);
-	settingsSearchEdit->setGeometry(80, 42, 330, 28);
-	settingsSearchEdit->setPlaceholderText("Filter op optie-naam...");
+	settingsSearchEdit->setGeometry(80, 42, 250, 28);
+	settingsSearchEdit->setPlaceholderText(tr("Filter by option name..."));
 	settingsSearchEdit->setClearButtonEnabled(true);
+	QLabel *languageLabel = new QLabel(tr("Language"), this);
+	languageLabel->setObjectName("languageLabel");
+	languageLabel->setGeometry(340, 44, 70, 24);
+	QComboBox *languageChoice = new QComboBox(this);
+	languageChoice->setObjectName("languageChoice");
+	languageChoice->setGeometry(412, 42, 150, 28);
+	languageChoice->addItem(QString("English"), QString("en"));
+	languageChoice->addItem(QString("Nederlands"), QString("nl"));
+	const int languageIndex = languageChoice->findData(AppLanguage::code());
+	languageChoice->setCurrentIndex(languageIndex < 0 ? 0 : languageIndex);
+	connect(languageChoice, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
+			this, [languageChoice](int row) {
+		if(row >= 0)
+			AppLanguage::setCode(languageChoice->itemData(row).toString());
+	});
 	QRect tabRect = ui->tabWidget->geometry();
 	ui->tabWidget->setGeometry(
 			tabRect.x(), tabRect.y() + 32,
@@ -402,6 +422,29 @@ preferencesdialog::~preferencesdialog()
 	delete settings;
 
 	delete ui;
+}
+
+void preferencesdialog::changeEvent(QEvent *event)
+{
+	if(event->type() == QEvent::LanguageChange && ui)
+	{
+		ui->retranslateUi(this);
+		setWindowTitle(tr("Preferences"));
+		if(QLabel *search = findChild<QLabel*>("searchLabel"))
+			search->setText(tr("Search:"));
+		if(QLabel *language = findChild<QLabel*>("languageLabel"))
+			language->setText(tr("Language"));
+		if(settingsSearchEdit)
+			settingsSearchEdit->setPlaceholderText(tr("Filter by option name..."));
+		if(QComboBox *choice = findChild<QComboBox*>("languageChoice"))
+		{
+			const QSignalBlocker block(choice);
+			const int index = choice->findData(AppLanguage::code());
+			if(index >= 0)
+				choice->setCurrentIndex(index);
+		}
+	}
+	QDialog::changeEvent(event);
 }
 
 void preferencesdialog::BrowseForFolder(

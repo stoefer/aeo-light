@@ -389,6 +389,8 @@ def test_retry_skipped_uses_the_new_sensitivity(tmp_path: Path, monkeypatch):
         assert job["skipped"] == ["b.png"]
         assert (output / "a.png").is_file()
         assert not (output / "b.png").exists()
+        assert not (source / "b.png").exists()
+        assert (source / "overgeslagen" / "b.png").is_file()
         kept = (output / "a.png").read_bytes()
         _request(
             base,
@@ -402,9 +404,45 @@ def test_retry_skipped_uses_the_new_sensitivity(tmp_path: Path, monkeypatch):
         assert job["skipped"] == []
         assert (output / "a.png").read_bytes() == kept
         assert (output / "b.png").is_file()
+        assert (source / "b.png").is_file()
+        assert not (source / "overgeslagen" / "b.png").exists()
         stored = _request(base, "/api/project?name=scans")
         assert stored["skipped"] == []
         assert stored["sensitivity"] == 100
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()
+
+
+def test_collect_skipped_moves_an_earlier_report(tmp_path: Path):
+    source = tmp_path / "scans"
+    source.mkdir()
+    (source / "a.png").write_bytes(b"a")
+    (source / "b.png").write_bytes(b"b")
+    output = tmp_path / "uit"
+    output.mkdir()
+    (output / "a.png").write_bytes(b"crop")
+    (output / "framesnede-rapport.json").write_text(
+        json.dumps({"skipped": ["b.png"], "frames": [{"name": "a.png", "ok": True}, {"name": "b.png", "ok": False}]}),
+        encoding="utf-8",
+    )
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        opened = _request(base, "/api/open", {"path": str(source)})
+        assert opened["frames"] == ["a.png", "b.png"]
+        collected = _request(base, "/api/collect-skipped", {"output_dir": str(output)})
+        assert collected["moved"] == ["b.png"]
+        assert collected["frames"] == ["a.png"]
+        assert collected["folder"] == "overgeslagen"
+        assert not (source / "b.png").exists()
+        assert (source / "overgeslagen" / "b.png").is_file()
+        again = _request(base, "/api/open", {"path": str(source)})
+        assert again["frames"] == ["a.png"]
     finally:
         server.shutdown()
         server.server_close()
@@ -487,7 +525,7 @@ def test_close_drops_the_open_folder_and_the_version_is_shown(tmp_path: Path):
     try:
         with urllib.request.urlopen(base + "/") as response:
             html = response.read().decode("utf-8")
-        assert f"FrameSnede <span id=\"appVersion\" class=\"version\">{__version__}</span>" in html
+        assert f"Frame crop <span id=\"appVersion\" class=\"version\">{__version__}</span>" in html
         source = tmp_path / "scans"
         source.mkdir()
         image, _ = make_scan()
@@ -707,6 +745,61 @@ def test_remove_can_move_named_frames_into_foute_frames(tmp_path: Path):
         assert (source / "Foute frames" / "a.png").is_file()
         assert (source / "Foute frames" / "c.png").is_file()
         assert not (source / "a.png").exists()
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()
+
+
+def test_second_perforation_area_is_returned_and_saved(tmp_path: Path):
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    source = tmp_path / "scans"
+    source.mkdir()
+    image = np.full((768, 1024, 3), 12, dtype=np.uint8)
+    image[170:540, 170:800] = (90, 120, 70)
+    image[70:152, 40:160] = 246
+    image[548:630, 40:160] = 246
+    image[72:154, 830:950] = 246
+    image[550:632, 830:950] = 246
+    Image.fromarray(image, mode="RGB").save(source / "frame_0001.png")
+    output = tmp_path / "uitsnede"
+    try:
+        _request(base, "/api/open", {"path": str(source)})
+        plain = _request(base, "/api/frame?index=0&side=left&band=0.36&sensitivity=50")
+        assert plain["second"] is None
+        shown = _request(base, "/api/frame?index=0&side=left&band=0.36&sensitivity=50&second=right")
+        assert shown["second"]["side"] == "right"
+        assert shown["second"]["x"] > 800
+        perf = shown["perforation"]
+        box = shown["suggestion"]
+        _request(
+            base,
+            "/api/project",
+            {
+                "name": "tweede",
+                "input_dir": str(source),
+                "output_dir": str(output),
+                "side": "left",
+                "band": 0.36,
+                "sensitivity": 50,
+                "offsets": {
+                    "left": box["left"] - perf["anchor_x"],
+                    "right": box["right"] - perf["anchor_x"],
+                    "top": box["top"] - perf["anchor_y"],
+                    "bottom": box["bottom"] - perf["anchor_y"],
+                },
+                "second_side": "right",
+                "second_pad": {"left": 2, "top": 0, "right": 1, "bottom": 0},
+            },
+        )
+        loaded = _request(base, "/api/project?name=tweede")
+        assert loaded["second_side"] == "right"
+        assert loaded["second_pad"]["left"] == 2
+        assert loaded["second_pad"]["right"] == 1
     finally:
         server.shutdown()
         server.server_close()

@@ -1,8 +1,156 @@
-# AEO-Light 3.1.82 (fork release)
+# AEO-Light 3.1.120 (fork release)
 
-**AEO-Light** en **FrameSnede** zijn tabbladen bovenaan het venster. Het menu **FrameSnede** schakelt naar dat tabblad. De map `framesnede` zit in het zip-bestand, naast `AEO-Light.exe`. Python 3.10 of nieuwer blijft nodig.
+Het venster heet **Film restauratie** (Engels: **Film restoration**). **AEO-Light** en **Frame crop** zijn de tabbladen bovenaan. Het menu **Frame crop** schakelt naar dat tabblad. De map `framesnede` zit naast `AEO-Light.exe`. Python 3.10 of nieuwer blijft nodig. De setup installeert Python 3.12 als die versie ontbreekt. De handleidingen `Film-restauratie-handleiding.pdf` en `Film-restoration-manual.pdf` staan in dezelfde map.
 
-## Nieuw in 3.1.82
+## Nieuw in 3.1.120
+- **Teken opvuldeel** loopt drie stappen: uitsnijden, over de perforatie plaatsen, links klikken om te bevestigen. Het gele kader blijft daarbij vast.
+- **Automatisch** in de perforatielijst gaat links-boven, links-onder, rechts-boven, rechts-onder. Het actieve vlak heeft een rode rand. Rechts klikken gaat een stap terug.
+
+## Eerder in 3.1.119
+- Een vulvlak neemt het beeld ernaast over in dezelfde stand.
+- Sleep in het kader om de uitsnede te verplaatsen.
+- **Zachte rand** en **Zachte rand vulvlak** beginnen op 20.
+- **Verberg maskers** verbergt de lijnen en vlakken. Het vlak van de gekozen optie en de opvullingen blijven zichtbaar.
+
+## Eerder in 3.1.118
+- **Rand** heeft **Automatisch**. Tijdens meten en uitsnijden kiest elk frame zelf de donkere of de doorzichtige perforatierand.
+
+## Eerder in 3.1.117
+- Een getekend opvuldeel en een vulvlak kun je verslepen en aan de randen groter of kleiner maken.
+- **Kopieer van vorig frame** en **Kopieer van volgend frame** zetten een vlak op precies dezelfde plaats. Het herstel komt in **fixed frames**, het origineel in **Beschadigde frames**.
+- **Zet herstelde frames terug** zet die frames terug bij de film. **Zet beschadigde frames terug** zet de oude frames terug.
+
+## Eerder in 3.1.116
+- **Ongedaan** en Ctrl+Z zetten de vorige bewerking terug. **Opnieuw** en Alt+Z voeren die bewerking weer uit.
+- Op **Inprint** zet **Watermerk** tekst, een logo, of allebei op elk uitgesneden frame.
+- **Maak MP4** toont de resterende tijd terwijl het bestand geschreven wordt.
+
+## Eerder in 3.1.115
+- De lijst bij **Teken opvuldeel** heeft **Links-boven**, **Links-onder**, **Rechts-boven** en **Rechts-onder**.
+- Elke hoek houdt haar eigen getekende vlak. Een vlak voor rechts-boven vult rechts-onder niet, en omgekeerd.
+
+## Eerder in 3.1.114
+- Een nieuw getekend opvuldeel vervangt het vorige vlak van dezelfde kant. Na het tekenen blijft **Sleep het opvuldeel** aan, zodat je meteen opnieuw kunt slepen.
+
+## Eerder in 3.1.113
+- **Teken opvuldeel** werkt voor perforaties boven, onder, links en rechts. Elke kant heeft een eigen getekend vlak.
+
+## Eerder in 3.1.112
+- **Perforatie opvullen** kan uit. Elk gat in het kader wordt gevuld met een stuk beeld van ongeveer dezelfde grootte als dat gat.
+- **Teken opvuldeel** laat je voor links en rechts zelf het stuk kiezen. **Zachte rand** vervaagt die overgang.
+
+## Eerder in 3.1.111
+- **Stop** tijdens **Zoek foute frames** laat de lijnen en het perforatievlak van het huidige frame staan. Een mislukte hermeting zet het groene vlak niet meer tegen de scanrand.
+
+## Eerder in 3.1.110
+- Frames die bij het uitsnijden worden overgeslagen, gaan naar de map **overgeslagen** in de bronmap.
+- Staat er al een rapport van een eerdere uitsnede, dan gaan die overgeslagen frames bij het openen van de doelmap ook naar die map.
+
+## Eerder in 3.1.109
+- Op **Exporteren** maakt **Maak MP4** een MP4 van de uitgesneden frames in de doelmap. **Framesnelheid** staat standaard op 24.
+- Op het tabblad **Frame crop** gebruikt Frame crop het hele venster. De AEO-Light-preview blijft op het tabblad **AEO-Light**.
+
+## Eerder in 3.1.108
+- `Film-restauratie-Setup.exe` installeert het programma op een andere computer, met een snelkoppeling in het startmenu.
+- Ontbreekt Python 3.10 of nieuwer, dan installeert de setup Python 3.12 en de bibliotheken van Frame crop.
+
+## Eerder in 3.1.107
+- De uitleg onder **Zachte rand** en **Zachte rand vulvlak** staat direct onder die velden. De tabbladen krijgen de vrijgekomen ruimte.
+- De knop **Uitleg** klapt die teksten in en uit.
+
+## Eerder in 3.1.106
+- Het tabblad **Bronmap** heet **Exporteren**.
+- Het rechterpaneel is zo breed als de tabbladen samen. Het voorbeeld neemt de vrijgekomen plaats in.
+- Herstelvak, vulvlak, tussenframes en de bijbehorende tekst staan in het rechterpaneel. Knoppen en velden blijven breed genoeg voor hun tekst.
+
+## Eerder in 3.1.105
+- Elk tabblad van Frame crop is breed genoeg voor de hele titel. **Project**, **Bronmap**, **Foute frames** en de andere titels blijven volledig leesbaar.
+
+## Eerder in 3.1.104
+- De tabbladen van Frame crop zijn smaller. Elk tabblad is zo breed als zijn eigen tekst, zodat **Foute frames** en **Filters** leesbaar blijven.
+- De perforatievulling komt links en rechts een beetje voorbij de binnenrand van het gat. De onderrand blijft gelijk.
+
+## Eerder in 3.1.103
+- Het venster heet **Film restauratie**, in het Engels **Film restoration**.
+- **Help** rechts bovenaan zet een korte uitleg bij de knoppen aan of uit. Het menu **Help** opent de handleiding.
+- De handleiding staat in het zip-bestand, in het Nederlands en in het Engels.
+
+## Eerder in 3.1.102
+- **Teken vulvlak** zet een rechthoek op een vrije plaats in het kader. Dat vlak wordt gevuld met het beeld ernaast.
+- **Vulbereik** bepaalt van welk frame tot welk frame die vulling geldt. **Zachte rand vulvlak** vervaagt de overgang.
+
+## Eerder in 3.1.101
+- **Tweede perforatievlak** tekent, als je het aanvinkt, een tweede groen vlak op de gekozen kant: links, rechts, boven of onder.
+- Sleep een zijde van dat vlak om de rand te zetten. Links en rechts volgt de vulling van de perforatiestrook die rand.
+
+## Eerder in 3.1.100
+- De perforatiestrook wordt ook links gevuld als die rand iets lichter is dan de andere kant.
+- De gekozen gevoeligheid blijft gelden voor het anker. Alleen de overkant zoekt verder als die rand net te licht is.
+
+## Eerder in 3.1.99
+- De uitsnedelijnen mogen links en rechts een deel van de perforatie meenemen.
+- Die strook wordt over de volle hoogte gevuld met het beeld ernaast. **Zachte rand** vervaagt de overgang.
+
+## Eerder in 3.1.98
+- Tabblad **Filters** heeft **Color YUV**, met vlaggen Y, U en V, **AutoWhite**, **AutoGain**, clip naar het TV-bereik en Levels.
+- Helderheid, contrast en gamma hebben **Automatisch**. Color YUV zet AutoWhite en AutoGain standaard aan.
+
+## Eerder in 3.1.97
+- Tabblad **Filters** past een keten toe op alle frames bij het uitsnijden.
+- Beschikbaar zijn onder meer uitsnede, formaat, draaien, spiegelen, grijswaarden, helderheid, contrast, gamma, verzadiging, verscherpen, vervagen, ruisonderdrukking en omkeren.
+- **Toon filters op het beeld** laat het resultaat in het kader zien.
+
+## Eerder in 3.1.96
+- Onder het voorbeeldvenster staat een schuif om door de frames te gaan.
+- **Teken herstelvak** is oranje. Eerst sleep je de grootte in een hoek van het kader, daarna de uitsnede die die hoek vult. Dat kan in de vier hoeken tegelijk.
+
+## Eerder in 3.1.95
+- **Stop** staat in Bronmap, naast **Zet invoer terug**. Die reset zet de invoer weer op de beginwaarden. Bronmap en doelmap blijven staan.
+- **Zichtbaar beeld als referentie** gebruikt de lijnen en de perforatie van het beeld in beeld. Kies **Alle frames** of **Dit bereik**.
+
+## Eerder in 3.1.94
+- **Foute frames** staat links naast **Zoek foute frames**. **Dubbele frames** staat links naast **Zoek identieke frames**. Beide tellers zijn kleiner.
+- De her-scan staat onderaan, onder de resterende tijd van het zoeken naar identieke frames.
+
+## Eerder in 3.1.93
+- **Uitsnijden**, **Zoek foute frames**, **Her-scan de hele map**, **Her-scan dit bereik** en **Zoek identieke frames** hebben **Pauze** en **Ga verder**.
+- Op Bronmap staat **Zoek foute frames** boven de her-scan. Die knop zoekt de foute frames in de hele map.
+- **Her-scan dit bereik** is oranje.
+
+## Eerder in 3.1.91
+- De app heette **Film Transfer**, in het Nederlands **Filmoverdracht**.
+- Kies **English** of **Nederlands** rechts bovenaan, naast de tabbladen, of bij Voorkeuren. De keuze blijft bewaard.
+
+## Eerder in 3.1.90
+- Een bewaard AEO-Light-project en een Frame crop-project blijven aan elkaar gekoppeld. Open je het ene, dan opent het andere mee.
+
+## Eerder in 3.1.89
+- **Tweede referentie** gebruikt de andere perforatie als het gekozen gat ontbreekt of te zwak is. Het kader blijft op dezelfde plek.
+- De schakelaar staat bij de perforatie, met **Wisselgevoeligheid**. 0 wisselt alleen als een gat ontbreekt. Hoger wisselt ook bij een zwakke meting.
+- De lijnen en beide perforatievierkanten moeten aan elkaar vastzitten. Zet je de referentie aan, dan gaat **Fixeer afmetingen** mee aan. Zet je die vastzetting uit, dan gaat de tweede referentie uit.
+
+## Eerder in 3.1.88
+- Het tabblad, het menu en de venstertitel heten **Frame crop**.
+
+## Eerder in 3.1.87
+- **Zachte rand** bij het herstelvak laat de overgang vervagen. 0 houdt een harde lijn. Dezelfde waarde gaat mee bij het uitsnijden.
+
+## Eerder in 3.1.86
+- **Uitsnijden**, **Her-scan** en **Zoek identieke frames** werken zodra de bronmap open is en de lijnen vaststaan, ook als Automatisch op dit frame geen gat meet.
+- Bewaar project gebruikt diezelfde lijnen.
+
+## Eerder in 3.1.85
+- Het groene vlak dekt de perforatie tot de rand, niet alleen de heldere kern.
+- Sleep een zijde van dat vlak, of gebruik **Groene rand links/rechts/boven/onder**, om de rand bij te stellen. Het kader volgt die hoek.
+
+## Eerder in 3.1.84
+- **Teken frame** zet het kader met een rechthoek op het beeld.
+- Het groene perforatievenster kun je verschuiven en van rand veranderen. Het kader blijft aan die hoek hangen, ook op de volgende frames.
+
+## Eerder in 3.1.83
+- **Rand** in FrameSnede: **Doorzichtige rand** zoekt een gat dat helderder is dan de gekleurde film. **Donkere rand** blijft het lichte gat in het zwart. De uitsnede hangt aan dezelfde hoek.
+
+## Eerder in 3.1.82
 - Bovenaan staan de tabbladen **AEO-Light** en **FrameSnede**. FrameSnede opent in hetzelfde venster.
 
 ## Eerder in 3.1.81
@@ -485,29 +633,35 @@ Deze 3.1.73 patchrelease bewaart de Image Proc-instellingen in het projectbestan
 - Nieuwe thema-switch in Preferences: **Licht / Donker** (wordt onthouden)  
 
 ## Installatie (Windows 11)
-1. Download `AEO-Light-Windows-x64.zip` uit de release.
-2. Pak het zip-bestand uit naar een map, bv. `C:\AEO-Light\`.
-3. Start `AEO-Light.exe`.
+1. Download `Film-restauratie-Setup.exe` uit de release en start het.
+2. De setup installeert het programma voor deze gebruiker. Ontbreekt Python 3.10 of nieuwer, dan wordt Python 3.12 meegeinstalleerd.
+3. Start **Film restauratie** vanuit het startmenu.
 4. Als SmartScreen waarschuwt: klik **Meer informatie** → **Toch uitvoeren**.
 
+Het zip-bestand `AEO-Light-Windows-x64.zip` blijft beschikbaar. Pak het uit naar een map, bv. `C:\AEO-Light\`, en start `AEO-Light.exe`. Start het programma niet vanuit het zip-bestand.
+
 ## Ultra-korte package checklist (5 punten)
-- [ ] Release-tag = `v3.1.82`.
+- [ ] Release-tag = `v3.1.120`.
 - [ ] Asset `AEO-Light-Windows-x64.zip` staat op de release.
 - [ ] ZIP uitgepakt naar een lokale map.
-- [ ] `AEO-Light.exe` start en toont versie **3.1.82**.
+- [ ] `AEO-Light.exe` start en toont versie **3.1.120**.
 - [ ] Korte **Test Run** slaagt en maakt output aan.
 
-## Package checklist (v3.1.82, Windows x64)
-- [ ] Release-tag is `v3.1.82`.
+## Package checklist (v3.1.120, Windows x64)
+- [ ] Release-tag is `v3.1.120`.
 - [ ] Asset `AEO-Light-Windows-x64.zip` is aanwezig op de releasepagina.
+- [ ] Asset `Film-restauratie-Setup.exe` is aanwezig op de releasepagina.
 - [ ] ZIP uitgepakt naar een lokale map (niet rechtstreeks uit de ZIP starten).
 - [ ] In de uitgepakte map staan minimaal:
   - `AEO-Light.exe`
   - `LICENSE.txt`
   - `ffmpeg.exe`
   - `framesnede\starten.bat`
-- [ ] App start zonder crash en toont in de titel/over dialoog versie **3.1.82**.
-- [ ] Menu **FrameSnede** opent een venster. Een aangeklikte tab blijft volledig leesbaar.
+  - `Film-restauratie-handleiding.pdf`
+  - `Film-restoration-manual.pdf`
+- [ ] App start zonder crash en toont in de titel/over dialoog versie **3.1.120**. De venstertitel is **Film restauratie** of **Film restoration**.
+- [ ] Op Frame crop zijn alle tabbladen leesbaar, ook **Exporteren**, **Foute frames** en **Filters**.
+- [ ] Menu **Frame crop** opent het tabblad. Een aangeklikte tab blijft volledig leesbaar.
 - [ ] **Alleen door foute frames** laat Vorige en Volgende alleen langs die lijst lopen.
 - [ ] **Save Project** bewaart het FrameSnede-project mee. **Open Project** opent het weer.
 - [ ] Snelle rooktest:
@@ -516,7 +670,7 @@ Deze 3.1.73 patchrelease bewaart de Image Proc-instellingen in het projectbestan
   - outputbestand wordt aangemaakt
 - [ ] (Optioneel) checksumcontrole van download:
   - `certutil -hashfile AEO-Light-Windows-x64.zip SHA256`
-  - verwacht: waarde op de `v3.1.82` releasepagina
+  - verwacht: waarde op de `v3.1.120` releasepagina
 
 ## Snelle start (aanbevolen)
 - Container: **MP4**
