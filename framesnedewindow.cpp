@@ -2582,9 +2582,11 @@ void FrameSnedeWindow::applyFieldTheme()
 	QSlider *filterSliders[] = {
 		filterValueSlider, filterGammaSlider,
 		filterCropLeftSlider, filterCropRightSlider, filterCropTopSlider, filterCropBottomSlider,
-		filterResizeWSlider, filterResizeHSlider
+		filterResizeWSlider, filterResizeHSlider,
+		watermarkPlaceSlider, watermarkTransparencySlider, watermarkSizeSlider,
+		watermarkLogoSizeSlider, watermarkShiftSlider
 	};
-	for(int i = 0; i < 8; ++i)
+	for(int i = 0; i < 13; ++i)
 	{
 		if(filterSliders[i])
 		{
@@ -3432,12 +3434,29 @@ void FrameSnedeWindow::buildUi()
 	logoRow->addWidget(watermarkClearButton);
 	watermarkLayout->addLayout(logoRow);
 	QFormLayout *watermarkForm = new QFormLayout();
-	addI18nRow(watermarkForm, "Plaats", watermarkPlace);
+	watermarkPlaceSlider = new QSlider(Qt::Horizontal, this);
+	watermarkPlaceSlider->setRange(0, watermarkPlace->count() - 1);
+	watermarkPlaceSlider->setSingleStep(1);
+	watermarkPlaceSlider->setPageStep(1);
+	watermarkPlaceSlider->setMinimumHeight(22);
+	watermarkPlaceSlider->setValue(watermarkPlace->currentIndex());
+	QWidget *watermarkPlaceRow = new QWidget(this);
+	QHBoxLayout *watermarkPlaceLine = new QHBoxLayout(watermarkPlaceRow);
+	watermarkPlaceLine->setContentsMargins(0, 0, 0, 0);
+	watermarkPlaceSlider->setParent(watermarkPlaceRow);
+	watermarkPlace->setParent(watermarkPlaceRow);
+	watermarkPlaceLine->addWidget(watermarkPlaceSlider, 1);
+	watermarkPlaceLine->addWidget(watermarkPlace);
+	QWidget *watermarkTransparencyRow = spinSliderRow(watermarkTransparency, watermarkTransparencySlider);
+	QWidget *watermarkSizeRow = spinSliderRow(watermarkSize, watermarkSizeSlider);
+	QWidget *watermarkLogoSizeRow = spinSliderRow(watermarkLogoSize, watermarkLogoSizeSlider);
+	QWidget *watermarkShiftRow = spinSliderRow(watermarkShift, watermarkShiftSlider);
+	addI18nRow(watermarkForm, "Plaats", watermarkPlaceRow);
 	addI18nRow(watermarkForm, "Kleur", watermarkColorButton);
-	addI18nRow(watermarkForm, "Transparantie", watermarkTransparency);
-	addI18nRow(watermarkForm, "Grootte", watermarkSize);
-	addI18nRow(watermarkForm, "Logo grootte", watermarkLogoSize);
-	addI18nRow(watermarkForm, "Omlaag", watermarkShift);
+	addI18nRow(watermarkForm, "Transparantie", watermarkTransparencyRow);
+	addI18nRow(watermarkForm, "Grootte", watermarkSizeRow);
+	addI18nRow(watermarkForm, "Logo grootte", watermarkLogoSizeRow);
+	addI18nRow(watermarkForm, "Omlaag", watermarkShiftRow);
 	watermarkLayout->addLayout(watermarkForm);
 	imprintLayout->addWidget(watermarkGroup);
 	imprintLayout->addStretch(1);
@@ -3614,7 +3633,18 @@ void FrameSnedeWindow::buildUi()
 	connect(watermarkLogoButton, &QPushButton::clicked, this, [this]() { chooseWatermarkLogo(); });
 	connect(watermarkClearButton, &QPushButton::clicked, this, [this]() { clearWatermarkLogo(); });
 	connect(watermarkPlace, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
-			this, [this](int) { writeWatermark(); });
+			this, [this](int index) {
+		if(watermarkPlaceSlider)
+		{
+			QSignalBlocker block(watermarkPlaceSlider);
+			watermarkPlaceSlider->setValue(index);
+		}
+		writeWatermark();
+	});
+	connect(watermarkPlaceSlider, &QSlider::valueChanged, this, [this](int index) {
+		if(watermarkPlace && watermarkPlace->currentIndex() != index)
+			watermarkPlace->setCurrentIndex(index);
+	});
 	connect(watermarkColorButton, &QPushButton::clicked, this, [this]() {
 		const QColor picked = QColorDialog::getColor(QColor(watermarkColorButton->text()), this, tr("Kleur van het watermerk"));
 		if(!picked.isValid())
@@ -8619,6 +8649,11 @@ void FrameSnedeWindow::loadWatermark(const QJsonObject &mark)
 	{
 		const int place = watermarkPlace->findData(mark.value("place").toString("bottom-right"));
 		watermarkPlace->setCurrentIndex(place >= 0 ? place : 8);
+		if(watermarkPlaceSlider)
+		{
+			QSignalBlocker block(watermarkPlaceSlider);
+			watermarkPlaceSlider->setValue(watermarkPlace->currentIndex());
+		}
 	}
 	const QString color = mark.value("color").toString("#ffffff");
 	if(watermarkColorButton)
