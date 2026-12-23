@@ -490,11 +490,16 @@ private:
 	QPushButton *watermarkLogoButton = 0;
 	QPushButton *watermarkClearButton = 0;
 	QComboBox *watermarkPlace = 0;
+	QSlider *watermarkPlaceSlider = 0;
 	QPushButton *watermarkColorButton = 0;
 	QSpinBox *watermarkTransparency = 0;
+	QSlider *watermarkTransparencySlider = 0;
 	QSpinBox *watermarkSize = 0;
+	QSlider *watermarkSizeSlider = 0;
 	QSpinBox *watermarkLogoSize = 0;
+	QSlider *watermarkLogoSizeSlider = 0;
 	QSpinBox *watermarkShift = 0;
+	QSlider *watermarkShiftSlider = 0;
 	QList<QByteArray> undoStack;
 	QList<QByteArray> redoStack;
 	QTimer *editBurstTimer = 0;
