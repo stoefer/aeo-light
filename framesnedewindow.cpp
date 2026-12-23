@@ -2588,9 +2588,11 @@ void FrameSnedeWindow::applyFieldTheme()
 		filterCropLeftSlider, filterCropRightSlider, filterCropTopSlider, filterCropBottomSlider,
 		filterResizeWSlider, filterResizeHSlider,
 		watermarkPlaceSlider, watermarkTransparencySlider, watermarkSizeSlider,
-		watermarkLogoSizeSlider, watermarkShiftSlider
+		watermarkLogoSizeSlider, watermarkShiftSlider,
+		imprintPlaceSlider, imprintTransparencySlider, imprintSizeSlider,
+		imprintShiftSlider, imprintStartSlider, imprintEndSlider
 	};
-	for(int i = 0; i < 13; ++i)
+	for(int i = 0; i < 19; ++i)
 	{
 		if(filterSliders[i])
 		{
@@ -3444,13 +3446,50 @@ void FrameSnedeWindow::buildUi()
 	textLayout->addLayout(imprintAddRow);
 	textLayout->addWidget(imprintText);
 	QFormLayout *imprintForm = new QFormLayout();
-	addI18nRow(imprintForm, "Plaats", imprintPlace);
+	imprintPlaceSlider = new QSlider(Qt::Horizontal, this);
+	imprintPlaceSlider->setRange(0, imprintPlace->count() - 1);
+	imprintPlaceSlider->setSingleStep(1);
+	imprintPlaceSlider->setPageStep(1);
+	imprintPlaceSlider->setMinimumHeight(22);
+	imprintPlaceSlider->setValue(imprintPlace->currentIndex());
+	QWidget *imprintPlaceRow = new QWidget(this);
+	QHBoxLayout *imprintPlaceLine = new QHBoxLayout(imprintPlaceRow);
+	imprintPlaceLine->setContentsMargins(0, 0, 0, 0);
+	imprintPlaceSlider->setParent(imprintPlaceRow);
+	imprintPlace->setParent(imprintPlaceRow);
+	imprintPlaceLine->addWidget(imprintPlaceSlider, 1);
+	imprintPlaceLine->addWidget(imprintPlace);
+	QWidget *imprintTransparencyRow = spinSliderRow(imprintTransparency, imprintTransparencySlider);
+	QWidget *imprintSizeRow = spinSliderRow(imprintSize, imprintSizeSlider);
+	QWidget *imprintShiftRow = spinSliderRow(imprintShift, imprintShiftSlider);
+	auto frameSliderRow = [this](QSpinBox *spin, QSlider *&slider) {
+		QWidget *row = new QWidget(this);
+		QHBoxLayout *line = new QHBoxLayout(row);
+		line->setContentsMargins(0, 0, 0, 0);
+		slider = new QSlider(Qt::Horizontal, row);
+		slider->setMinimumHeight(22);
+		slider->setRange(1, 1);
+		slider->setValue(1);
+		spin->setParent(row);
+		line->addWidget(slider, 1);
+		line->addWidget(spin);
+		connect(slider, &QSlider::valueChanged, spin, [spin](int value) { spin->setValue(value); });
+		connect(spin, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
+				slider, [slider](int value) {
+			QSignalBlocker block(slider);
+			slider->setValue(qBound(slider->minimum(), value, slider->maximum()));
+		});
+		return row;
+	};
+	QWidget *imprintStartRow = frameSliderRow(imprintStart, imprintStartSlider);
+	QWidget *imprintEndRow = frameSliderRow(imprintEnd, imprintEndSlider);
+	addI18nRow(imprintForm, "Plaats", imprintPlaceRow);
 	addI18nRow(imprintForm, "Kleur", imprintColorButton);
-	addI18nRow(imprintForm, "Transparantie", imprintTransparency);
-	addI18nRow(imprintForm, "Grootte", imprintSize);
-	addI18nRow(imprintForm, "Omlaag", imprintShift);
-	addI18nRow(imprintForm, "Van frame", imprintStart);
-	addI18nRow(imprintForm, "Tot frame", imprintEnd);
+	addI18nRow(imprintForm, "Transparantie", imprintTransparencyRow);
+	addI18nRow(imprintForm, "Grootte", imprintSizeRow);
+	addI18nRow(imprintForm, "Omlaag", imprintShiftRow);
+	addI18nRow(imprintForm, "Van frame", imprintStartRow);
+	addI18nRow(imprintForm, "Tot frame", imprintEndRow);
 	textLayout->addLayout(imprintForm);
 	imprintLayout->addWidget(textGroup);
 	QGroupBox *watermarkGroup = i18nGroup(imprintTab, "Watermerk");
@@ -3918,7 +3957,18 @@ void FrameSnedeWindow::buildUi()
 	connect(imprintList, &QListWidget::currentRowChanged, this, [this](int row) { loadImprintRow(row); });
 	connect(imprintText, &QLineEdit::textEdited, this, [this](const QString &) { writeImprintRow(); });
 	connect(imprintPlace, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
-			this, [this](int) { writeImprintRow(); });
+			this, [this](int index) {
+		if(imprintPlaceSlider)
+		{
+			QSignalBlocker block(imprintPlaceSlider);
+			imprintPlaceSlider->setValue(index);
+		}
+		writeImprintRow();
+	});
+	connect(imprintPlaceSlider, &QSlider::valueChanged, this, [this](int index) {
+		if(imprintPlace && imprintPlace->currentIndex() != index)
+			imprintPlace->setCurrentIndex(index);
+	});
 	connect(imprintColorButton, &QPushButton::clicked, this, [this]() {
 		const QColor picked = QColorDialog::getColor(QColor(imprintColorButton->text()), this, tr("Kleur van de inprint"));
 		if(!picked.isValid())
@@ -4915,6 +4965,18 @@ void FrameSnedeWindow::paintButtons()
 	imprintShift->setEnabled(editImprint);
 	imprintStart->setEnabled(editImprint);
 	imprintEnd->setEnabled(editImprint);
+	if(imprintPlaceSlider)
+		imprintPlaceSlider->setEnabled(editImprint);
+	if(imprintTransparencySlider)
+		imprintTransparencySlider->setEnabled(editImprint);
+	if(imprintSizeSlider)
+		imprintSizeSlider->setEnabled(editImprint);
+	if(imprintShiftSlider)
+		imprintShiftSlider->setEnabled(editImprint);
+	if(imprintStartSlider)
+		imprintStartSlider->setEnabled(editImprint);
+	if(imprintEndSlider)
+		imprintEndSlider->setEnabled(editImprint);
 	if(confirmKind != ConfirmDuplicates)
 		findDupButton->setText(tr("Zoek identieke frames"));
 	else
@@ -5346,6 +5408,18 @@ void FrameSnedeWindow::updateTransport()
 	{
 		QSignalBlocker block(spotToSpin);
 		spotToSpin->setValue(last);
+	}
+	if(imprintStartSlider && imprintStart)
+	{
+		QSignalBlocker block(imprintStartSlider);
+		imprintStartSlider->setRange(1, last);
+		imprintStartSlider->setValue(qBound(1, imprintStart->value(), last));
+	}
+	if(imprintEndSlider && imprintEnd)
+	{
+		QSignalBlocker block(imprintEndSlider);
+		imprintEndSlider->setRange(1, last);
+		imprintEndSlider->setValue(qBound(1, imprintEnd->value(), last));
 	}
 	pushStamps();
 }
