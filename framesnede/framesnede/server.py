@@ -153,6 +153,7 @@ class Handler(BaseHTTPRequestHandler):
                 sensitivity = float(query.get("sensitivity", [str(DEFAULT_SENSITIVITY)])[0])
                 edge = _edge_name(query.get("edge", ["dark"])[0])
                 second = query.get("second", [""])[0]
+                manual = query.get("manual", ["0"])[0] == "1"
                 self._send_json(
                     200,
                     _frame(
@@ -164,6 +165,7 @@ class Handler(BaseHTTPRequestHandler):
                         _pair_from_query(query),
                         second,
                         _hole_from_query(query),
+                        manual,
                     ),
                 )
             elif path == "/api/fixed-preview":
@@ -537,8 +539,9 @@ def _frame(
     pair: dict | None = None,
     second: str = "",
     placed: tuple[int, int, int, int] | None = None,
+    manual: bool = False,
 ) -> dict:
-    record = _record(index, side, band, sensitivity, edge, pair, second, placed)
+    record = _record(index, side, band, sensitivity, edge, pair, second, placed, manual)
     return {key: value for key, value in record.items() if key != "preview_bytes"}
 
 
@@ -555,6 +558,7 @@ def _record(
     pair: dict | None = None,
     second: str = "",
     placed: tuple[int, int, int, int] | None = None,
+    manual: bool = False,
 ) -> dict:
     if side not in ("auto",) + SIDES:
         raise ValueError("Onbekende kant.")
@@ -587,11 +591,14 @@ def _record(
         pair_key,
         second,
         placed,
+        bool(manual),
     )
     with STATE.lock:
         cached = STATE.cache.get(key)
     if cached is None:
-        cached = _inspect(path, side, band, sensitivity, edge, token, index, pair, second, placed)
+        cached = _inspect(
+            path, side, band, sensitivity, edge, token, index, pair, second, placed, manual
+        )
         with STATE.lock:
             if len(STATE.cache) > 32:
                 STATE.cache.clear()
@@ -610,6 +617,7 @@ def _inspect(
     pair: dict | None = None,
     second_side: str = "",
     placed: tuple[int, int, int, int] | None = None,
+    manual: bool = False,
 ) -> dict:
     image = load_frame(path)
     width, height = image.size
@@ -625,9 +633,10 @@ def _inspect(
     if placed is not None:
         px, py, pw, ph = placed
         placed_side = side_of_hole(px, py, pw, ph, width, height)
-        if side == "auto" or side == placed_side:
-            search_side = placed_side
-        elif side in SIDES:
+        # Een met de hand gezet vlak houdt de zoekkant vast. Een eerder
+        # gemeten vlak niet: dat vlak kan op de verkeerde plek staan, en
+        # dan blijft elke nieuwe meting op die foute kant zoeken.
+        if manual and (side == "auto" or side == placed_side):
             search_side = placed_side
         placed_hole = hole_from_rect(px, py, pw, ph, placed_side)
     holes = find_perforations(
