@@ -2937,6 +2937,14 @@ void FrameSnedeWindow::buildUi()
 	spinRight->setRange(-20000, 20000);
 	spinTop->setRange(-20000, 20000);
 	spinBottom->setRange(-20000, 20000);
+	spinCropW = new QSpinBox(this);
+	spinCropH = new QSpinBox(this);
+	spinCropW->setRange(8, 20000);
+	spinCropH->setRange(8, 20000);
+	spinCropW->setSuffix(QString(" px"));
+	spinCropH->setSuffix(QString(" px"));
+	spinCropW->setEnabled(false);
+	spinCropH->setEnabled(false);
 	maskBox = i18n(new QCheckBox(this), "Verberg maskers");
 	lockBox = i18n(new QCheckBox(this), "Fixeer afmetingen");
 	lockBox->setStyleSheet(
@@ -3189,8 +3197,13 @@ void FrameSnedeWindow::buildUi()
 	addI18nRow(lineForm, "Rechts", spinRight);
 	addI18nRow(lineForm, "Boven", spinTop);
 	addI18nRow(lineForm, "Onder", spinBottom);
+	addI18nRow(lineForm, "Breedte", spinCropW);
+	addI18nRow(lineForm, "Hoogte", spinCropH);
 	cropLineLayout->addLayout(lineForm);
 	cropLineLayout->addWidget(cropSize);
+	QLabel *sizeHint = i18n(new QLabel(cropGroupLines), "Breedte en hoogte zetten de uitsnede in pixels. De rand bij de perforatie blijft staan.");
+	sizeHint->setWordWrap(true);
+	cropLineLayout->addWidget(sizeHint);
 	cropLineLayout->addWidget(lineHint);
 	cropLineLayout->addWidget(drawFrameButton);
 	cropLineLayout->addWidget(resetButton);
@@ -4165,6 +4178,10 @@ void FrameSnedeWindow::buildUi()
 			this, [this](int value) { changeOffset(2, value); });
 	connect(spinBottom, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
 			this, [this](int value) { changeOffset(3, value); });
+	connect(spinCropW, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
+			this, [this](int) { changeCropSize(); });
+	connect(spinCropH, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
+			this, [this](int) { changeCropSize(); });
 	connect(faultList, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) {
 		if(item)
 			loadFrame(item->data(Qt::UserRole).toInt());
@@ -4800,6 +4817,10 @@ void FrameSnedeWindow::paintButtons()
 	spinRight->setEnabled(lines);
 	spinTop->setEnabled(lines);
 	spinBottom->setEnabled(lines);
+	if(spinCropW)
+		spinCropW->setEnabled(lines);
+	if(spinCropH)
+		spinCropH->setEnabled(lines);
 	lockBox->setEnabled(haveOffsets && !jobActive);
 	resetButton->setEnabled(realPerf && boxOk(lastSuggestion) && !hold && !jobActive);
 	skippedBox->setEnabled(!faults.isEmpty());
@@ -5093,6 +5114,16 @@ void FrameSnedeWindow::syncView()
 		spinRight->setValue(offRight);
 		spinTop->setValue(offTop);
 		spinBottom->setValue(offBottom);
+	}
+	if(spinCropW && spinCropH)
+	{
+		QSignalBlocker bw(spinCropW);
+		QSignalBlocker bh(spinCropH);
+		if(haveOffsets)
+		{
+			spinCropW->setValue(offRight - offLeft);
+			spinCropH->setValue(offBottom - offTop);
+		}
 	}
 	{
 		QSignalBlocker p1(padLeftSpin);
@@ -9980,6 +10011,44 @@ void FrameSnedeWindow::changeOffset(int edge, int value)
 		return;
 	}
 	applyOffsets(l, r, t, b, true);
+}
+
+void FrameSnedeWindow::changeCropSize()
+{
+	if(applying || !spinCropW || !spinCropH)
+		return;
+	if(!haveOffsets)
+	{
+		syncView();
+		return;
+	}
+	if(skippedOnly && !cropLocked)
+	{
+		syncView();
+		return;
+	}
+	const int width = spinCropW->value();
+	const int height = spinCropH->value();
+	if(width == offRight - offLeft && height == offBottom - offTop)
+		return;
+	QString side = realPerf ? perfSide : manualSide;
+	if(side.isEmpty())
+		side = jobSide();
+	int left = offLeft;
+	int right = offRight;
+	int top = offTop;
+	int bottom = offBottom;
+	// De rand bij de perforatie blijft staan. De overkant schuift mee.
+	if(side == QLatin1String("right"))
+		left = right - width;
+	else
+		right = left + width;
+	if(side == QLatin1String("bottom"))
+		top = bottom - height;
+	else
+		bottom = top + height;
+	if(!applyOffsets(left, right, top, bottom, true))
+		syncView();
 }
 
 QString FrameSnedeWindow::linkedProjectName() const
