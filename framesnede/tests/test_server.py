@@ -902,3 +902,82 @@ def test_each_selection_batch_keeps_its_own_filters(tmp_path: Path):
         server.shutdown()
         server.server_close()
         reset_state()
+
+
+def test_each_selection_batch_keeps_its_own_frame_and_perforation(tmp_path: Path):
+    source = tmp_path / "scans"
+    source.mkdir()
+    for name in ("een.png", "twee.png"):
+        image, _ = make_scan()
+        Image.fromarray(image, mode="RGB").save(source / name)
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        _request(base, "/api/open", {"path": str(source)})
+        first = _request(base, "/api/frame?index=0&side=left&band=0.36")
+        perf = first["perforation"]
+        box = first["suggestion"]
+        offsets = {
+            "left": box["left"] - perf["anchor_x"],
+            "right": box["right"] - perf["anchor_x"],
+            "top": box["top"] - perf["anchor_y"],
+            "bottom": box["bottom"] - perf["anchor_y"],
+        }
+        wide = {
+            "crop": {
+                "left": box["left"],
+                "top": box["top"],
+                "right": box["right"],
+                "bottom": box["bottom"],
+            },
+            "perforation": {
+                "x": perf["x"],
+                "y": perf["y"],
+                "width": perf["width"],
+                "height": perf["height"],
+                "side": perf["side"],
+            },
+        }
+        narrow_box = dict(wide["crop"])
+        narrow_box["right"] = narrow_box["left"] + max(40, (narrow_box["right"] - narrow_box["left"]) // 2)
+        narrow = {"crop": narrow_box, "perforation": wide["perforation"]}
+        target = tmp_path / "uitsnede"
+        shared = {
+            "output_dir": str(target),
+            "side": "left",
+            "band": 0.36,
+            "offsets": offsets,
+            "reference_size": {"width": first["width"], "height": first["height"]},
+        }
+        _request(
+            base,
+            "/api/process",
+            {
+                **shared,
+                "selection_batches": [
+                    {**shared, "names": ["een.png"], "fixed_reference": wide},
+                    {**shared, "names": ["twee.png"], "fixed_reference": narrow},
+                ],
+            },
+        )
+        deadline = time.time() + 30
+        job = {}
+        while time.time() < deadline:
+            job = _request(base, "/api/job")
+            if not job["running"]:
+                break
+            time.sleep(0.05)
+        assert job.get("error") in (None, "")
+        assert job["succeeded"] == 2
+        first_crop = Image.open(target / "een.png")
+        second_crop = Image.open(target / "twee.png")
+        assert first_crop.size[0] == wide["crop"]["right"] - wide["crop"]["left"]
+        assert second_crop.size[0] == narrow["crop"]["right"] - narrow["crop"]["left"]
+        assert first_crop.size[0] != second_crop.size[0]
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()

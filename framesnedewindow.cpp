@@ -3028,7 +3028,7 @@ void FrameSnedeWindow::buildUi()
 	cropLayout->addWidget(referenceHint);
 	selectionBox = i18n(new QCheckBox(cropGroup), "Alleen de selecties");
 	cropLayout->addWidget(selectionBox);
-	QLabel *selectionHint = i18n(new QLabel(cropGroup), "Voeg een bereik of dit frame toe. Elke selectie bewaart de instellingen van dat moment. De lijst toont de filters als afkorting. Met Alleen de selecties snijdt Uitsnijden alle selecties in één run uit.");
+	QLabel *selectionHint = i18n(new QLabel(cropGroup), "Voeg een bereik of dit frame toe. Elke selectie bewaart de instellingen, het frame en de perforatie van dat moment. De lijst toont de filters als afkorting. Met Alleen de selecties snijdt Uitsnijden alle selecties in één run uit.");
 	selectionHint->setWordWrap(true);
 	cropLayout->addWidget(selectionHint);
 	selectionFrom = new QSpinBox(cropGroup);
@@ -5175,10 +5175,14 @@ void FrameSnedeWindow::applyInfo(const QJsonObject &info)
 				}
 				setStatus(tr("Er is geen tweede perforatie op dit frame om vast te zetten."), true);
 			}
+			if(!pendingSelectionReference.isEmpty())
+				applySelectionReference();
 			syncView();
 			paintButtons();
 			return;
 		}
+		if(!pendingSelectionReference.isEmpty())
+			applySelectionReference();
 		setStatus(tr("De perforatie van dit frame is niet opnieuw gemeten. De lijnen en het perforatievlak blijven staan."), true);
 		syncView();
 		paintButtons();
@@ -5344,6 +5348,8 @@ void FrameSnedeWindow::applyInfo(const QJsonObject &info)
 	}
 	else
 		syncView();
+	if(!pendingSelectionReference.isEmpty())
+		applySelectionReference();
 	if(!frameName.isEmpty())
 		shownFrame = frameName;
 	paintButtons();
@@ -5386,6 +5392,7 @@ void FrameSnedeWindow::loadFrame(int nextIndex)
 			[this, token](const QString &message) {
 		if(token != loadGeneration)
 			return;
+		pendingSelectionReference = QJsonObject();
 		setStatus(message, true);
 	});
 }
@@ -6522,7 +6529,12 @@ void FrameSnedeWindow::addCropSelection(int from, int to)
 	item.insert("from", from);
 	item.insert("to", to);
 	item.insert("processed", QString());
-	item.insert("settings", editSnapshot());
+	QJsonObject settings = editSnapshot();
+	const QJsonObject reference = visibleReference();
+	settings.insert("frame", index + 1);
+	if(!reference.isEmpty())
+		settings.insert("reference", reference);
+	item.insert("settings", settings);
 	item.insert("job", selectionJob());
 	cropSelections.append(item);
 	refreshSelectionList();
@@ -6600,12 +6612,9 @@ QJsonObject FrameSnedeWindow::selectionJob() const
 {
 	QJsonObject body = jobBody(false);
 	body.remove("crop_selections");
-	if(referenceBox && referenceBox->isChecked())
-	{
-		const QJsonObject fixed = visibleReference();
-		if(!fixed.isEmpty())
-			body.insert("fixed_reference", fixed);
-	}
+	const QJsonObject fixed = visibleReference();
+	if(!fixed.isEmpty())
+		body.insert("fixed_reference", fixed);
 	return body;
 }
 
@@ -6659,7 +6668,96 @@ void FrameSnedeWindow::restoreSelection(int row)
 	const QJsonObject settings = cropSelections.at(row).toObject().value("settings").toObject();
 	if(settings.isEmpty())
 		return;
+	pendingSelectionReference = settings.value("reference").toObject();
 	applyEditSnapshot(settings);
+	const int frame = settings.value("frame").toInt(index + 1);
+	if(!frames.isEmpty())
+		loadFrame(qBound(1, frame, frames.size()) - 1);
+	else if(!pendingSelectionReference.isEmpty())
+		applySelectionReference();
+}
+
+void FrameSnedeWindow::applySelectionReference()
+{
+	const QJsonObject reference = pendingSelectionReference;
+	pendingSelectionReference = QJsonObject();
+	const QJsonObject crop = reference.value("crop").toObject();
+	const QJsonObject hole = reference.value("perforation").toObject();
+	const QRect shown(
+			hole.value("x").toInt(),
+			hole.value("y").toInt(),
+			hole.value("width").toInt(),
+			hole.value("height").toInt());
+	if(shown.width() < 4 || shown.height() < 4 || !crop.contains("left"))
+		return;
+	const QString side = hole.value("side").toString();
+	if(realPerf)
+	{
+		perfSide = side.isEmpty() ? perfSide : side;
+		if(!rawPerf.isNull())
+		{
+			padLeft = rawPerf.x() - shown.x();
+			padTop = rawPerf.y() - shown.y();
+			padRight = (shown.x() + shown.width()) - (rawPerf.x() + rawPerf.width());
+			padBottom = (shown.y() + shown.height()) - (rawPerf.y() + rawPerf.height());
+			applyHolePad();
+		}
+		else
+			perfRect = shown;
+	}
+	else
+	{
+		haveManual = true;
+		manualSide = side.isEmpty() ? manualSide : side;
+		if(manualSide.isEmpty())
+			manualSide = QString("left");
+		if(!rawManual.isNull())
+		{
+			padLeft = rawManual.x() - shown.x();
+			padTop = rawManual.y() - shown.y();
+			padRight = (shown.x() + shown.width()) - (rawManual.x() + rawManual.width());
+			padBottom = (shown.y() + shown.height()) - (rawManual.y() + rawManual.height());
+			applyHolePad();
+		}
+		else
+			manualRect = shown;
+	}
+	const QRect placed = realPerf ? perfRect : manualRect;
+	if(placed.width() < 4 || placed.height() < 4)
+		return;
+	const QString placedSide = realPerf ? perfSide : manualSide;
+	if(placedSide == QLatin1String("left"))
+	{
+		anchorX = placed.x() + placed.width();
+		anchorY = placed.y();
+	}
+	else if(placedSide == QLatin1String("right"))
+	{
+		anchorX = placed.x();
+		anchorY = placed.y();
+	}
+	else if(placedSide == QLatin1String("top"))
+	{
+		anchorX = placed.x();
+		anchorY = placed.y() + placed.height();
+	}
+	else
+	{
+		anchorX = placed.x();
+		anchorY = placed.y();
+	}
+	offLeft = crop.value("left").toInt() - anchorX;
+	offRight = crop.value("right").toInt() - anchorX;
+	offTop = crop.value("top").toInt() - anchorY;
+	offBottom = crop.value("bottom").toInt() - anchorY;
+	haveOffsets = true;
+	fallback = false;
+	anchorModeHole = true;
+	if(reference.contains("left_inner"))
+		leftInner = reference.value("left_inner").toInt(-1);
+	if(reference.contains("right_inner"))
+		rightInner = reference.value("right_inner").toInt(-1);
+	syncView();
 }
 
 void FrameSnedeWindow::markSelectionsProcessed()

@@ -218,6 +218,7 @@ private:
 	QJsonObject selectionJob() const;
 	QString filterCodes(const QJsonArray &filters) const;
 	void restoreSelection(int row);
+	void applySelectionReference();
 	void beginJob();
 	void pollOnce();
 	void onJob(const QJsonObject &job);
@@ -342,6 +343,7 @@ private:
 	QPushButton *selectionRemoveButton = 0;
 	QListWidget *selectionList = 0;
 	QJsonArray cropSelections;
+	QJsonObject pendingSelectionReference;
 	QStringList selectionRunNames;
 	bool selectionRun = false;
 	bool selectionGuard = false;
