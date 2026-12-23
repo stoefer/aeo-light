@@ -43,6 +43,17 @@ def test_auto_contrast_stretches_a_flat_picture():
     assert stretched.getpixel((0, 0))[0] > 240
 
 
+def test_auto_contrast_still_stretches_when_a_few_pixels_are_black_or_white():
+    image = Image.new("RGB", (40, 40), (90, 90, 90))
+    for x in range(40):
+        image.putpixel((x, 20), (150, 150, 150))
+    image.putpixel((0, 0), (0, 0, 0))
+    image.putpixel((1, 0), (255, 255, 255))
+    stretched = apply_filters(image, [{"id": "contrast", "auto": True, "value": 0}])
+    assert stretched.getpixel((10, 10))[0] < 20
+    assert stretched.getpixel((10, 20))[0] > 230
+
+
 def test_autogain_opens_a_narrow_luma_range():
     image = Image.new("RGB", (8, 8), (70, 70, 70))
     image.putpixel((0, 0), (90, 90, 90))
