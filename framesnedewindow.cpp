@@ -83,6 +83,7 @@
 #include <QListWidgetItem>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QWidget>
 
 namespace {
 
@@ -2376,8 +2377,8 @@ void FrameSnedeWindow::applyFieldTheme()
 	const bool dark = darkFrameTheme();
 	const QString fill = dark ? QString("#3f3f3f") : QString("#ffffff");
 	const QString ink = dark ? QString("#f4f4f4") : QString("#1a1a1a");
-	const QString dimFill = dark ? QString("#4a4a4a") : QString("#ececec");
-	const QString dimInk = dark ? QString("#f0f0f0") : QString("#333333");
+	const QString dimFill = dark ? QString("#333333") : QString("#e4e4e4");
+	const QString dimInk = dark ? QString("#8e8e8e") : QString("#777777");
 	setStyleSheet(QString(
 			"QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QListWidget {"
 			" background: %1; color: %2; padding: 2px 4px;"
@@ -2448,6 +2449,40 @@ void FrameSnedeWindow::applyFieldTheme()
 		paintRangeDisplay(spotFromSpin, tr("Van: "));
 	if(spotToSpin)
 		paintRangeDisplay(spotToSpin, tr("Tot: "));
+	const QString groove = dark ? QString("#5c5c5c") : QString("#c4c4c4");
+	const QString filled = dark ? QString("#6d87a4") : QString("#5a7d9a");
+	const QString handle = dark ? QString("#d8d8d8") : QString("#f4f4f4");
+	const QString handleEdge = dark ? QString("#9a9a9a") : QString("#6a6a6a");
+	const QString sliderStyle = QString(
+			"QSlider::groove:horizontal {"
+			" background: %1; height: 6px; border-radius: 3px; }"
+			"QSlider::sub-page:horizontal {"
+			" background: %2; height: 6px; border-radius: 3px; }"
+			"QSlider::add-page:horizontal {"
+			" background: %1; height: 6px; border-radius: 3px; }"
+			"QSlider::handle:horizontal {"
+			" background: %3; border: 1px solid %4;"
+			" width: 12px; height: 16px; margin: -6px 0; border-radius: 2px; }"
+			"QSlider::groove:horizontal:disabled, QSlider::sub-page:horizontal:disabled, QSlider::add-page:horizontal:disabled {"
+			" background: %5; }"
+			"QSlider::handle:horizontal:disabled {"
+			" background: %6; border: 1px solid %6; }")
+			.arg(groove, filled, handle, handleEdge,
+					dark ? QString("#3a3a3a") : QString("#d8d8d8"),
+					dark ? QString("#6e6e6e") : QString("#b0b0b0"));
+	QSlider *filterSliders[] = {
+		filterValueSlider, filterGammaSlider,
+		filterCropLeftSlider, filterCropRightSlider, filterCropTopSlider, filterCropBottomSlider,
+		filterResizeWSlider, filterResizeHSlider
+	};
+	for(int i = 0; i < 8; ++i)
+	{
+		if(filterSliders[i])
+		{
+			filterSliders[i]->setMinimumHeight(22);
+			filterSliders[i]->setStyleSheet(sliderStyle);
+		}
+	}
 	fieldThemeBusy = false;
 }
 
@@ -3133,6 +3168,72 @@ void FrameSnedeWindow::buildUi()
 		spin->setRange(0, 4000);
 	filterResizeW->setRange(0, 8000);
 	filterResizeH->setRange(0, 8000);
+	auto spinSliderRow = [this](QSpinBox *spin, QSlider *&slider) {
+		QWidget *row = new QWidget(this);
+		QHBoxLayout *line = new QHBoxLayout(row);
+		line->setContentsMargins(0, 0, 0, 0);
+		slider = new QSlider(Qt::Horizontal, row);
+		slider->setMinimumHeight(22);
+		slider->setRange(spin->minimum(), spin->maximum());
+		slider->setSingleStep(spin->singleStep());
+		slider->setPageStep(qMax(1, spin->singleStep() * 10));
+		slider->setValue(spin->value());
+		spin->setParent(row);
+		line->addWidget(slider, 1);
+		line->addWidget(spin);
+		connect(slider, &QSlider::valueChanged, spin, [spin, slider](int value) {
+			int next = value;
+			const int step = spin->singleStep();
+			if(step > 1)
+			{
+				const int min = spin->minimum();
+				next = min + qRound(double(value - min) / double(step)) * step;
+				if(next < min)
+					next = min;
+				if(next > spin->maximum())
+					next = spin->maximum();
+				if(next != value)
+				{
+					QSignalBlocker block(slider);
+					slider->setValue(next);
+				}
+			}
+			spin->setValue(next);
+		});
+		connect(spin, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
+				slider, [slider](int value) {
+			QSignalBlocker block(slider);
+			slider->setValue(value);
+		});
+		return row;
+	};
+	filterValueRow = spinSliderRow(filterValueSpin, filterValueSlider);
+	filterCropLeftRow = spinSliderRow(filterCropLeft, filterCropLeftSlider);
+	filterCropRightRow = spinSliderRow(filterCropRight, filterCropRightSlider);
+	filterCropTopRow = spinSliderRow(filterCropTop, filterCropTopSlider);
+	filterCropBottomRow = spinSliderRow(filterCropBottom, filterCropBottomSlider);
+	filterResizeWRow = spinSliderRow(filterResizeW, filterResizeWSlider);
+	filterResizeHRow = spinSliderRow(filterResizeH, filterResizeHSlider);
+	filterGammaRow = new QWidget(this);
+	QHBoxLayout *gammaLine = new QHBoxLayout(filterGammaRow);
+	gammaLine->setContentsMargins(0, 0, 0, 0);
+	filterGammaSlider = new QSlider(Qt::Horizontal, filterGammaRow);
+	filterGammaSlider->setMinimumHeight(22);
+	filterGammaSlider->setRange(20, 300);
+	filterGammaSlider->setSingleStep(10);
+	filterGammaSlider->setPageStep(20);
+	filterGammaSlider->setValue(100);
+	filterGammaSpin->setParent(filterGammaRow);
+	gammaLine->addWidget(filterGammaSlider, 1);
+	gammaLine->addWidget(filterGammaSpin);
+	connect(filterGammaSlider, &QSlider::valueChanged, filterGammaSpin, [this](int value) {
+		filterGammaSpin->setValue(value / 100.0);
+	});
+	connect(filterGammaSpin, static_cast<void (QDoubleSpinBox::*)(double)>(&QDoubleSpinBox::valueChanged),
+			filterGammaSlider, [this](double value) {
+		QSignalBlocker block(filterGammaSlider);
+		filterGammaSlider->setValue(qRound(value * 100.0));
+	});
 	filterAutoBox = i18n(new QCheckBox(this), "Automatisch");
 	filterYBox = new QCheckBox(QString("Y"), this);
 	filterUBox = new QCheckBox(QString("U"), this);
@@ -3145,16 +3246,16 @@ void FrameSnedeWindow::buildUi()
 	filterLevelsBox->addItem(tr("PC naar TV"), QString("pc_to_tv"));
 	filterLevelsBox->addItem(tr("TV naar PC"), QString("tv_to_pc"));
 	filterForm = new QFormLayout();
-	filterForm->addRow(filterValueLabel, filterValueSpin);
-	addI18nRow(filterForm, "Gamma", filterGammaSpin);
+	filterForm->addRow(filterValueLabel, filterValueRow);
+	addI18nRow(filterForm, "Gamma", filterGammaRow);
 	filterForm->addRow(filterAutoBox);
 	addI18nRow(filterForm, "Draaien", filterRotateBox);
-	addI18nRow(filterForm, "Links", filterCropLeft);
-	addI18nRow(filterForm, "Rechts", filterCropRight);
-	addI18nRow(filterForm, "Boven", filterCropTop);
-	addI18nRow(filterForm, "Onder", filterCropBottom);
-	addI18nRow(filterForm, "Breedte", filterResizeW);
-	addI18nRow(filterForm, "Hoogte", filterResizeH);
+	addI18nRow(filterForm, "Links", filterCropLeftRow);
+	addI18nRow(filterForm, "Rechts", filterCropRightRow);
+	addI18nRow(filterForm, "Boven", filterCropTopRow);
+	addI18nRow(filterForm, "Onder", filterCropBottomRow);
+	addI18nRow(filterForm, "Breedte", filterResizeWRow);
+	addI18nRow(filterForm, "Hoogte", filterResizeHRow);
 	filterForm->addRow(filterYBox);
 	filterForm->addRow(filterUBox);
 	filterForm->addRow(filterVBox);
@@ -8184,8 +8285,8 @@ void FrameSnedeWindow::showFilterParams()
 			|| id == QLatin1String("gamma");
 	const bool yuv = id == QLatin1String("color_yuv");
 	filterValueLabel->setVisible(strength);
-	filterValueSpin->setVisible(strength);
-	filterGammaSpin->setVisible(id == QLatin1String("gamma"));
+	filterValueRow->setVisible(strength);
+	filterGammaRow->setVisible(id == QLatin1String("gamma"));
 	filterAutoBox->setVisible(leveled);
 	filterYBox->setVisible(yuv);
 	filterUBox->setVisible(yuv);
@@ -8195,12 +8296,12 @@ void FrameSnedeWindow::showFilterParams()
 	filterClipBox->setVisible(yuv);
 	filterLevelsBox->setVisible(yuv);
 	filterRotateBox->setVisible(id == QLatin1String("rotate"));
-	filterCropLeft->setVisible(id == QLatin1String("crop"));
-	filterCropRight->setVisible(id == QLatin1String("crop"));
-	filterCropTop->setVisible(id == QLatin1String("crop"));
-	filterCropBottom->setVisible(id == QLatin1String("crop"));
-	filterResizeW->setVisible(id == QLatin1String("resize"));
-	filterResizeH->setVisible(id == QLatin1String("resize"));
+	filterCropLeftRow->setVisible(id == QLatin1String("crop"));
+	filterCropRightRow->setVisible(id == QLatin1String("crop"));
+	filterCropTopRow->setVisible(id == QLatin1String("crop"));
+	filterCropBottomRow->setVisible(id == QLatin1String("crop"));
+	filterResizeWRow->setVisible(id == QLatin1String("resize"));
+	filterResizeHRow->setVisible(id == QLatin1String("resize"));
 	for(int i = 0; i < filterForm->rowCount(); ++i)
 	{
 		QLayoutItem *labelItem = filterForm->itemAt(i, QFormLayout::LabelRole);
@@ -8216,6 +8317,7 @@ void FrameSnedeWindow::showFilterParams()
 	{
 		if(id == QLatin1String("sharpen") || id == QLatin1String("blur"))
 		{
+			filterValueSpin->setSingleStep(1);
 			filterValueSpin->setRange(1, 50);
 			filterValueSpin->setValue(qRound(item.value("value").toDouble(1.0) * 10.0));
 		}
@@ -8236,6 +8338,17 @@ void FrameSnedeWindow::showFilterParams()
 	filterAutoBox->setChecked(item.value("auto").toBool());
 	filterValueSpin->setEnabled(!leveled || !filterAutoBox->isChecked() || id == QLatin1String("saturation"));
 	filterGammaSpin->setEnabled(id != QLatin1String("gamma") || !filterAutoBox->isChecked());
+	filterValueSlider->setRange(filterValueSpin->minimum(), filterValueSpin->maximum());
+	filterValueSlider->setSingleStep(filterValueSpin->singleStep());
+	filterValueSlider->setPageStep(qMax(1, filterValueSpin->singleStep() * 10));
+	filterValueSlider->setEnabled(filterValueSpin->isEnabled());
+	filterGammaSlider->setEnabled(filterGammaSpin->isEnabled());
+	{
+		QSignalBlocker blockValue(filterValueSlider);
+		QSignalBlocker blockGamma(filterGammaSlider);
+		filterValueSlider->setValue(filterValueSpin->value());
+		filterGammaSlider->setValue(qRound(filterGammaSpin->value() * 100.0));
+	}
 	filterYBox->setChecked(item.value("y").toBool(true));
 	filterUBox->setChecked(item.value("u").toBool(true));
 	filterVBox->setChecked(item.value("v").toBool(true));
@@ -8291,6 +8404,8 @@ void FrameSnedeWindow::writeFilterParams()
 		item.insert("auto", filterAutoBox->isChecked());
 		filterValueSpin->setEnabled(id == QLatin1String("gamma") || !filterAutoBox->isChecked());
 		filterGammaSpin->setEnabled(!filterAutoBox->isChecked());
+		filterValueSlider->setEnabled(filterValueSpin->isEnabled());
+		filterGammaSlider->setEnabled(filterGammaSpin->isEnabled());
 	}
 	else if(id == QLatin1String("color_yuv"))
 	{
