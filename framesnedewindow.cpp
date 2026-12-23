@@ -2724,7 +2724,10 @@ void FrameSnedeWindow::buildUi()
 	sourceLayout->addStretch(1);
 
 	QWidget *perfTab = new QWidget(this);
-	QFormLayout *perfForm = new QFormLayout(perfTab);
+	QVBoxLayout *perfLayout = new QVBoxLayout(perfTab);
+	QWidget *perfFields = new QWidget(perfTab);
+	QFormLayout *perfForm = new QFormLayout(perfFields);
+	perfForm->setContentsMargins(0, 0, 0, 0);
 	addI18nRow(perfForm, "Rand", edgeBox);
 	addI18nRow(perfForm, "Kant", sideBox);
 	QHBoxLayout *sensRow = new QHBoxLayout();
@@ -2753,6 +2756,7 @@ void FrameSnedeWindow::buildUi()
 	addI18nRow(perfForm, "Groene rand boven", padTopSpin);
 	addI18nRow(perfForm, "Groene rand onder", padBottomSpin);
 	perfForm->addRow(perfLabel);
+	perfLayout->addWidget(perfFields);
 
 	QWidget *lineTab = new QWidget(this);
 	QVBoxLayout *lineLayout = new QVBoxLayout(lineTab);
@@ -2957,6 +2961,21 @@ void FrameSnedeWindow::buildUi()
 	tabs->addTab(scrollPage(filterTab), tr("Filters"));
 	tabs->setCurrentIndex(1);
 	keepTabTextWhole(tabs);
+	QShortcut *nextTabKey = new QShortcut(QKeySequence(Qt::Key_Tab), this);
+	nextTabKey->setContext(Qt::WidgetWithChildrenShortcut);
+	connect(nextTabKey, &QShortcut::activated, this, [this]() {
+		if(!tabs || tabs->count() < 1)
+			return;
+		tabs->setCurrentIndex((tabs->currentIndex() + 1) % tabs->count());
+	});
+	QShortcut *prevTabKey = new QShortcut(QKeySequence(QString("Shift+Tab")), this);
+	prevTabKey->setContext(Qt::WidgetWithChildrenShortcut);
+	connect(prevTabKey, &QShortcut::activated, this, [this]() {
+		if(!tabs || tabs->count() < 1)
+			return;
+		const int count = tabs->count();
+		tabs->setCurrentIndex((tabs->currentIndex() + count - 1) % count);
+	});
 
 	QHBoxLayout *transport = new QHBoxLayout();
 	transport->addWidget(prevButton);
@@ -3038,6 +3057,10 @@ void FrameSnedeWindow::buildUi()
 	spotHint->setMargin(0);
 	transportCol->addWidget(spotHint);
 	setHintsOpen(hintToggle->isChecked());
+	QWidget *repairPage = new QWidget(perfTab);
+	repairPage->setLayout(transportCol);
+	perfLayout->addWidget(repairPage);
+	perfLayout->addStretch(1);
 
 	QWidget *left = new QWidget(this);
 	QVBoxLayout *leftLayout = new QVBoxLayout(left);
@@ -3050,24 +3073,13 @@ void FrameSnedeWindow::buildUi()
 	statusRow->addWidget(statusLabel, 1);
 	statusRow->addWidget(statusEta);
 	statusRow->addWidget(stopButton);
-	transportCol->addLayout(statusRow);
-
-	QWidget *toolPage = new QWidget(this);
-	toolPage->setLayout(transportCol);
-	toolScroll = new QScrollArea(this);
-	toolScroll->setWidget(toolPage);
-	toolScroll->setWidgetResizable(true);
-	toolScroll->setFrameShape(QFrame::NoFrame);
-	toolScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-	toolScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-	toolScroll->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
 
 	sidePanel = new QWidget(this);
 	QVBoxLayout *sideLayout = new QVBoxLayout(sidePanel);
 	sideLayout->setContentsMargins(0, 0, 0, 0);
 	sideLayout->setSpacing(6);
 	sideLayout->addWidget(tabs, 1);
-	sideLayout->addWidget(toolScroll, 0);
+	sideLayout->addLayout(statusRow);
 
 	split = new QSplitter(Qt::Horizontal, this);
 	split->addWidget(left);
