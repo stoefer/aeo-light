@@ -398,6 +398,7 @@ private:
 	QPushButton *removeImprintButton = 0;
 	QCheckBox *fillBox = 0;
 	QComboBox *fillSideBox = 0;
+	QLabel *fillCornerLabel = 0;
 	QPushButton *fillDrawButton = 0;
 	QPushButton *fillClearButton = 0;
 	QPushButton *clonePrevButton = 0;

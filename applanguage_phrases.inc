@@ -815,5 +815,9 @@ static const Phrase kPhrases[] = {
 	{ "Stap 2: plaats het vlak over de perforatie. Verslepen en de randen aanpassen mag. Stap 3: klik links om te bevestigen. Rechts gaat een stap terug.", "Step 2: place the area over the perforation. Dragging and resizing the edges is allowed. Step 3: left-click to confirm. Right-click goes one step back.", "" },
 	{ "Stap 1: snijd het perforatievlak opnieuw uit. Rechts gaat nog een stap terug.", "Step 1: cut out the perforation area again. Right-click goes one more step back.", "" },
 	{ "De perforatievlakken staan vast.", "The perforation areas are fixed.", "" },
+	{ "LB", "UL", "" },
+	{ "LO", "BL", "" },
+	{ "RB", "UR", "" },
+	{ "RO", "BR", "" },
 };
-static const int kPhraseCount = 816;
+static const int kPhraseCount = 820;

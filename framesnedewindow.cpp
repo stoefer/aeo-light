@@ -3003,10 +3003,15 @@ void FrameSnedeWindow::buildUi()
 	addI18nItem(fillSideBox, "Rechts-boven", QString("right-top"));
 	addI18nItem(fillSideBox, "Rechts-onder", QString("right-bottom"));
 	addI18nItem(fillSideBox, "Automatisch", QString("auto"));
+	fillCornerLabel = new QLabel(this);
+	fillCornerLabel->setAlignment(Qt::AlignCenter);
+	fillCornerLabel->setMinimumWidth(28);
+	fillCornerLabel->setStyleSheet("QLabel { color: #f2d48a; font-weight: 600; }");
 	fillDrawButton = i18n(new QPushButton(this), "Teken opvuldeel");
 	fillClearButton = i18n(new QPushButton(this), "Wis opvuldeel");
 	QHBoxLayout *fillRow = new QHBoxLayout();
 	fillRow->addWidget(fillSideBox);
+	fillRow->addWidget(fillCornerLabel);
 	fillRow->addWidget(fillDrawButton, 1);
 	fillRow->addWidget(fillClearButton);
 	transportCol->addLayout(fillRow);
@@ -4137,6 +4142,30 @@ void FrameSnedeWindow::paintButtons()
 		fillBox->setEnabled(!jobActive);
 	if(fillSideBox)
 		fillSideBox->setEnabled(!jobActive && fillOn);
+	if(fillCornerLabel)
+	{
+		const QString corner = activeFillCorner();
+		QString mark = tr("LB");
+		QString name = tr("Links-boven");
+		if(corner == QLatin1String("left-bottom"))
+		{
+			mark = tr("LO");
+			name = tr("Links-onder");
+		}
+		else if(corner == QLatin1String("right-top"))
+		{
+			mark = tr("RB");
+			name = tr("Rechts-boven");
+		}
+		else if(corner == QLatin1String("right-bottom"))
+		{
+			mark = tr("RO");
+			name = tr("Rechts-onder");
+		}
+		fillCornerLabel->setText(mark);
+		fillCornerLabel->setToolTip(name);
+		fillCornerLabel->setEnabled(!jobActive && fillOn);
+	}
 	if(fillDrawButton)
 	{
 		fillDrawButton->setEnabled(!jobActive && fillOn && !frames.isEmpty());
