@@ -81,10 +81,41 @@ def find_clear_perforations(
             h = min(h, height - y)
         x, y, w, h = cover_perforation_rim(gray, x, y, w, h, hit.side)
         holes.append(_perforation(x, y, w, h, hit.side, hit.confidence))
+    holes = _prefer_complete_anchor(holes, width, height)
     anchor = holes[0]
     rest = holes[1:]
     rest.sort(key=lambda hole: hole.y if anchor.side in ("left", "right") else hole.x)
     return [anchor, *rest]
+
+
+def _touches_scan_edge(hole: Perforation, width: int, height: int) -> bool:
+    """Een gat dat de scanrand raakt, is bovenaan of opzij afgesneden."""
+
+    return (
+        hole.x <= 1
+        or hole.y <= 1
+        or hole.x + hole.w >= width - 1
+        or hole.y + hole.h >= height - 1
+    )
+
+
+def _prefer_complete_anchor(
+    holes: list[Perforation], width: int, height: int
+) -> list[Perforation]:
+    """Kies een heel gat als anker als het eerste gat tegen de scanrand ligt.
+
+    De ontbrekende rand van een afgesneden gat ligt op de scanrand. Het
+    kader zou dan meeschuiven. Een heel gat op dezelfde kant houdt de hoek vast.
+    """
+
+    if len(holes) < 2 or not _touches_scan_edge(holes[0], width, height):
+        return holes
+    for index, hole in enumerate(holes[1:], start=1):
+        if hole.side == holes[0].side and not _touches_scan_edge(hole, width, height):
+            chosen = holes[index]
+            rest = [item for item in holes if item is not chosen]
+            return [chosen, *rest]
+    return holes
 
 
 def _detect(
@@ -124,16 +155,7 @@ def _hits_on_side(
         return []
     base = _film_color(band, side)
     rise = np.maximum(band - base, 0.0).sum(axis=2)
-    hits = _hits_at_threshold(rise, bx, by, bw, bh, side, height, width, clear_threshold(sensitivity))
-    # Een hoge gevoeligheid laat een lichte rand soms aan het gat vastplakken.
-    # Dan opnieuw zoeken met een strengere drempel, tot de gewone drempel.
-    if not hits:
-        threshold = clear_threshold(sensitivity)
-        while threshold < clear_threshold(DEFAULT_SENSITIVITY) - 0.1:
-            threshold = min(clear_threshold(DEFAULT_SENSITIVITY), threshold + 6.0)
-            hits = _hits_at_threshold(rise, bx, by, bw, bh, side, height, width, threshold)
-            if hits:
-                break
+    hits = _hits_for_pair(rise, bx, by, bw, bh, side, height, width, sensitivity)
     if len(hits) >= 2:
         paired = {id(hit) for pair in _pitch_pairs(hits) for hit in pair}
         if paired:
@@ -142,6 +164,66 @@ def _hits_on_side(
                     hit.score += 1.0
     hits.sort(key=lambda hit: hit.score, reverse=True)
     return hits
+
+
+def _weak_floor(sensitivity: float) -> float:
+    """Laagste drempel waarbij een zwak gat nog van de filmrand gescheiden blijft.
+
+    50 mag tot ongeveer 26 zakken. 100 mag tot 14. Een lage gevoeligheid
+    blijft streng, zodat een lichte rand geen gat wordt.
+    """
+
+    return float(np.clip(26.0 - (float(sensitivity) - DEFAULT_SENSITIVITY) * 0.24, 12.0, 40.0))
+
+
+def _pair_area(hits: list[_Hit]) -> int:
+    paired = [hit for pair in _pitch_pairs(hits) for hit in pair]
+    if not paired:
+        return 0
+    return min(hit.w * hit.h for hit in paired)
+
+
+def _hits_for_pair(
+    rise: np.ndarray,
+    bx: int,
+    by: int,
+    bw: int,
+    bh: int,
+    side: str,
+    height: int,
+    width: int,
+    sensitivity: float,
+) -> list[_Hit]:
+    """Zoek het paar gaten, ook als één drempel maar één gat overhoudt.
+
+    Een hoge gevoeligheid laat een lichte rand soms aan het gat vastplakken.
+    Een lage drempel mist een zwakker gat. Daarom de drempels ertussen
+    nalopen en het paar houden waarvan het kleinste gat het grootst is.
+    """
+
+    start = clear_threshold(sensitivity)
+    floor = min(start, _weak_floor(sensitivity))
+    ceiling = max(start, clear_threshold(DEFAULT_SENSITIVITY))
+    best_pair: list[_Hit] = []
+    best_area = 0
+    fallback: list[_Hit] = []
+    threshold = ceiling
+    while threshold >= floor - 0.1:
+        found = _hits_at_threshold(rise, bx, by, bw, bh, side, height, width, threshold)
+        if abs(threshold - start) < 0.1:
+            fallback = found
+        elif not fallback and found:
+            fallback = found
+        area = _pair_area(found)
+        if area > best_area:
+            best_area = area
+            best_pair = found
+        threshold -= 2.0
+    if best_pair:
+        return best_pair
+    if fallback:
+        return fallback
+    return _hits_at_threshold(rise, bx, by, bw, bh, side, height, width, start)
 
 
 def _hits_at_threshold(
@@ -218,10 +300,17 @@ def _film_color(band: np.ndarray, side: str) -> np.ndarray:
         outer_n = max(6, int(round(height * 0.22)))
         outer = band[:outer_n] if side == "top" else band[-outer_n:]
     flat = outer.reshape(-1, 3)
-    base = np.median(flat, axis=0)
+    lum = flat.mean(axis=1)
+    # De scanrand is vaak donkerder dan de film. Die strook mag de kleur
+    # van de filmrand niet omlaag trekken, anders lijkt de hele rand een gat.
+    plateau = float(np.percentile(lum, 70))
+    film = flat[lum >= plateau - 22.0]
+    if len(film) < max(32, int(0.25 * len(flat))):
+        film = flat
+    base = np.median(film, axis=0)
     # Zit het gat zelf in de buitenste strook, dan is de mediaan het gat
     # en het donkerdere deel de filmrand.
-    low = np.percentile(flat, 20, axis=0)
+    low = np.percentile(film, 20, axis=0)
     if float(np.mean(base)) > float(np.mean(low)) + 18.0:
         return low.astype(np.float32)
     return base.astype(np.float32)

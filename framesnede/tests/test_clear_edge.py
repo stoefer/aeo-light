@@ -102,6 +102,43 @@ def test_high_sensitivity_still_finds_a_pale_hole_in_a_light_border():
     assert len(holes) == 2
 
 
+def _pale_scan_with_dark_margin():
+    """Lichte filmrand, donkere scanrand links, zwakke gaten, één gat afgesneden."""
+
+    height, width = 768, 1024
+    image = np.zeros((height, width, 3), dtype=np.uint8)
+    image[:, :] = (22, 18, 20)
+    film = (177, 172, 186)
+    hole = (196, 192, 210)
+    image[:, :200] = film
+    image[:, 840:] = film
+    image[:, :36] = (110, 104, 112)
+    image[6:86, 78:196] = hole
+    image[490:566, 76:198] = hole
+    image[0:78, 864:984] = hole
+    image[480:562, 862:986] = hole
+    return image
+
+
+def test_pale_holes_beside_a_dark_scan_margin_are_found_as_a_pair():
+    image = _pale_scan_with_dark_margin()
+    for side in ("left", "right"):
+        for sensitivity, band in ((50, 0.36), (100, 0.50)):
+            holes = find_clear_perforations(
+                image, side=side, band_fraction=band, sensitivity=sensitivity
+            )
+            assert len(holes) >= 2, (side, sensitivity, band, holes)
+            assert {hole.side for hole in holes} == {side}
+
+
+def test_a_hole_cut_by_the_scan_edge_is_not_the_anchor():
+    image = _pale_scan_with_dark_margin()
+    holes = find_clear_perforations(image, side="right", sensitivity=80)
+    assert len(holes) >= 2
+    assert holes[0].y > 100
+    assert holes[0].y + holes[0].h < image.shape[0] - 2
+
+
 def test_right_edge_anchors_the_inner_side():
     image = np.ascontiguousarray(_frame(base=(101, 156, 128), hole=(102, 181, 177))[:, ::-1])
     holes = find_clear_perforations(image, side="right")
