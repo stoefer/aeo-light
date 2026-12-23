@@ -789,7 +789,7 @@ def _pause_job(payload: dict) -> dict:
         if STATE.job.get("output_dir"):
             request["output_dir"] = STATE.job["output_dir"]
         original = STATE.request or {}
-        for key in ("fixed_reference", "range_names", "second_side", "second_pad"):
+        for key in ("fixed_reference", "frame_fixes", "place_fixes", "range_names", "second_side", "second_pad"):
             if key not in request and original.get(key) is not None:
                 request[key] = original[key]
         STATE.pause_request = request
@@ -845,6 +845,29 @@ def _fixed_reference(payload: dict) -> dict | None:
         except (TypeError, ValueError):
             raise ValueError("Het zichtbare beeld heeft nog geen lijnen en perforatie.")
     return fixed
+
+
+def _frame_fixes(payload: dict) -> dict[str, dict] | None:
+    """Bewaarde correcties per frame. Een onbruikbare correctie wordt overgeslagen."""
+
+    raw = payload.get("frame_fixes")
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("De bewaarde correcties zijn ongeldig.")
+    fixes: dict[str, dict] = {}
+    for name, item in raw.items():
+        if not isinstance(name, str) or not name or Path(name).name != name:
+            continue
+        if not isinstance(item, dict):
+            continue
+        try:
+            fixed = _fixed_reference({"fixed_reference": item})
+        except ValueError:
+            continue
+        if fixed is not None:
+            fixes[name] = fixed
+    return fixes
 
 
 def _selection_batches(payload: dict) -> list[dict] | None:
@@ -1120,6 +1143,10 @@ def _save_project(payload: dict) -> dict:
         pair = clean_pair(payload.get("pair"))
     else:
         pair = clean_pair(previous.get("pair"))
+    if "frame_fixes" in payload:
+        frame_fixes = _frame_fixes(payload) or {}
+    else:
+        frame_fixes = _frame_fixes(previous) or {}
     if "aeo_project" in payload:
         aeo_project = project_store.clean_aeo_project(payload.get("aeo_project"))
     else:
@@ -1164,6 +1191,7 @@ def _save_project(payload: dict) -> dict:
         "crop_selections": crop_selections,
         "repair": repair,
         "pair": pair,
+        "frame_fixes": frame_fixes,
         "aeo_project": aeo_project,
         "done": done,
         "total": total,
@@ -1271,6 +1299,7 @@ def _project_view(data: dict) -> dict:
     view["filters"] = clean_filters(data.get("filters"))
     view["watermark"] = clean_watermark(data.get("watermark"))
     view["crop_selections"] = _clean_selections(data.get("crop_selections"))
+    view["frame_fixes"] = _frame_fixes(data) or {}
     return view
 
 
@@ -1399,7 +1428,14 @@ def _start_job(payload: dict) -> dict:
     if "watermark" in payload:
         resume_settings["watermark"] = payload.get("watermark")
     fixed = _fixed_reference(payload)
+    fixes = _frame_fixes(payload)
     range_names = _range_names(payload)
+    if payload.get("place_fixes"):
+        if not fixes:
+            raise ValueError("Er zijn geen gecorrigeerde frames om terug te plaatsen.")
+        restore_skipped(input_dir, list(fixes))
+        range_names = set(fixes)
+        skip -= range_names
     selection_batches = _selection_batches(payload)
     if selection_batches:
         for batch in selection_batches:
@@ -1482,6 +1518,7 @@ def _start_job(payload: dict) -> dict:
                     repair=clean_repair(payload.get("repair")),
                     pair=clean_pair(payload.get("pair")),
                     fixed=fixed,
+                    fixes=fixes,
                     range_names=range_names,
                     filters=clean_filters(payload.get("filters")),
                     watermark=clean_watermark(payload.get("watermark")),
