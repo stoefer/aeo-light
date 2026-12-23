@@ -602,6 +602,23 @@ def test_faults_stay_in_the_project_until_the_file_is_gone(tmp_path: Path, monke
         loaded = _request(base, "/api/project?name=rol")
         assert loaded["faults"] == ["a.png"]
         assert loaded["imprints"][0]["text"] == "TITEL"
+        saved_selection = _request(
+            base,
+            "/api/project",
+            {
+                **body,
+                "crop_selections": [
+                    {"from": 4, "to": 2, "processed": "22-12-2026 19:40"},
+                    {"from": 0, "to": 3},
+                    "weg",
+                ],
+            },
+        )
+        assert saved_selection["ok"] is True
+        stored_selection = _request(base, "/api/project?name=rol")
+        assert stored_selection["crop_selections"] == [
+            {"from": 2, "to": 4, "processed": "22-12-2026 19:40"}
+        ]
     finally:
         server.shutdown()
         server.server_close()
