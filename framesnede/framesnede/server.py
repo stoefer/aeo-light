@@ -39,7 +39,7 @@ from .duplicates import find_duplicate_frames, move_duplicates
 from .images import IMAGE_EXTENSIONS, entry_kind, list_frames, load_frame, natural_key, save_frame, to_rgb8
 from .imprint import clean_imprints
 from .watermark import clean_watermark
-from .pair import choose_reference, clean_pair, pitch_partner
+from .pair import choose_reference, clean_pair, hole_from_rect, partner_for_placed, pitch_partner, side_of_hole
 from .filters import clean_filters
 from .repair import clean_repair
 from .framefix import apply_fix, damaged_names, find_frame, fixed_names, restore_damaged, restore_fixed, sequence_names
@@ -155,7 +155,16 @@ class Handler(BaseHTTPRequestHandler):
                 second = query.get("second", [""])[0]
                 self._send_json(
                     200,
-                    _frame(index, side, band, sensitivity, edge, _pair_from_query(query), second),
+                    _frame(
+                        index,
+                        side,
+                        band,
+                        sensitivity,
+                        edge,
+                        _pair_from_query(query),
+                        second,
+                        _hole_from_query(query),
+                    ),
                 )
             elif path == "/api/fixed-preview":
                 name = query.get("name", [""])[0]
@@ -506,6 +515,19 @@ def _pair_from_query(query) -> dict | None:
     )
 
 
+def _hole_from_query(query) -> tuple[int, int, int, int] | None:
+    try:
+        x = int(float(query.get("hx", [""])[0]))
+        y = int(float(query.get("hy", [""])[0]))
+        w = int(float(query.get("hw", [""])[0]))
+        h = int(float(query.get("hh", [""])[0]))
+    except (TypeError, ValueError):
+        return None
+    if w < 8 or h < 8:
+        return None
+    return x, y, w, h
+
+
 def _frame(
     index: int,
     side: str,
@@ -514,8 +536,9 @@ def _frame(
     edge: str = "dark",
     pair: dict | None = None,
     second: str = "",
+    placed: tuple[int, int, int, int] | None = None,
 ) -> dict:
-    record = _record(index, side, band, sensitivity, edge, pair, second)
+    record = _record(index, side, band, sensitivity, edge, pair, second, placed)
     return {key: value for key, value in record.items() if key != "preview_bytes"}
 
 
@@ -531,6 +554,7 @@ def _record(
     edge: str = "dark",
     pair: dict | None = None,
     second: str = "",
+    placed: tuple[int, int, int, int] | None = None,
 ) -> dict:
     if side not in ("auto",) + SIDES:
         raise ValueError("Onbekende kant.")
@@ -562,11 +586,12 @@ def _record(
         path.stat().st_mtime_ns,
         pair_key,
         second,
+        placed,
     )
     with STATE.lock:
         cached = STATE.cache.get(key)
     if cached is None:
-        cached = _inspect(path, side, band, sensitivity, edge, token, index, pair, second)
+        cached = _inspect(path, side, band, sensitivity, edge, token, index, pair, second, placed)
         with STATE.lock:
             if len(STATE.cache) > 32:
                 STATE.cache.clear()
@@ -584,6 +609,7 @@ def _inspect(
     index: int,
     pair: dict | None = None,
     second_side: str = "",
+    placed: tuple[int, int, int, int] | None = None,
 ) -> dict:
     image = load_frame(path)
     width, height = image.size
@@ -594,10 +620,30 @@ def _inspect(
         from .detect import resolve_edge
 
         edge = resolve_edge(rgb, side=side, band_fraction=band, sensitivity=sensitivity)
+    search_side = side
+    placed_hole = None
+    if placed is not None:
+        px, py, pw, ph = placed
+        placed_side = side_of_hole(px, py, pw, ph, width, height)
+        if side == "auto" or side == placed_side:
+            search_side = placed_side
+        elif side in SIDES:
+            search_side = placed_side
+        placed_hole = hole_from_rect(px, py, pw, ph, placed_side)
     holes = find_perforations(
-        rgb, side=side, band_fraction=band, sensitivity=sensitivity, edge=edge
+        rgb, side=search_side, band_fraction=band, sensitivity=sensitivity, edge=edge
     )
-    partner = pitch_partner(holes[0], holes) if holes else None
+    if placed_hole is not None:
+        partner = partner_for_placed(
+            rgb,
+            placed_hole,
+            holes,
+            band_fraction=band,
+            sensitivity=sensitivity,
+            edge=edge,
+        )
+    else:
+        partner = pitch_partner(holes[0], holes) if holes else None
     role = "off"
     if pair:
         perforation, role = choose_reference(holes, pair, width, height)

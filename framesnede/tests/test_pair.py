@@ -8,7 +8,7 @@ from PIL import Image
 from framesnede.batch import _process_one
 from framesnede.crop import CropOffsets, resolve_crop
 from framesnede.detect import Perforation, find_perforations
-from framesnede.pair import choose_reference, clean_pair, pitch_partner
+from framesnede.pair import choose_reference, clean_pair, hole_from_rect, partner_for_placed, pitch_partner, side_of_hole
 
 
 def _hole(x, y, w, h, side, confidence) -> Perforation:
@@ -103,6 +103,22 @@ def test_a_single_hole_near_the_upper_band_is_the_second_reference():
     chosen, role = choose_reference([found], lock, 1000, 800)
     assert role == "second"
     assert abs(chosen.anchor_y - lower.anchor_y) <= 12
+
+
+def test_a_placed_hole_finds_the_other_hole_on_its_own_edge():
+    image = np.zeros((600, 800, 3), dtype=np.uint8)
+    image[:, :] = (70, 88, 76)
+    image[:, -180:] = (176, 172, 186)
+    image[40:120, 680:760] = (196, 194, 210)
+    image[400:480, 680:760] = (196, 194, 210)
+    placed = hole_from_rect(680, 400, 80, 80, "right")
+    assert side_of_hole(680, 400, 80, 80, 800, 600) == "right"
+    holes = find_perforations(image, side="right", band_fraction=0.5, sensitivity=80, edge="clear")
+    partner = partner_for_placed(
+        image, placed, holes, band_fraction=0.5, sensitivity=80, edge="clear"
+    )
+    assert partner is not None
+    assert partner.y < 160
 
 
 def test_pitch_partner_prefers_the_hole_above():
