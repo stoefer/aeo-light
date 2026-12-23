@@ -83,7 +83,7 @@ const HelpRow kHelp[] = {
 	{ "Perforatie opvullen", "Zet het opvullen van de perforatie aan of uit." },
 	{ "Teken opvuldeel", "Sleep het stuk beeld dat de gekozen perforatie vult." },
 	{ "Vervang opvuldeel", "Sleep een nieuw vlak. Dat vlak vervangt het vorige opvuldeel van deze kant." },
-	{ "Wis opvuldeel", "Wis het getekende opvuldeel van de gekozen kant." },
+	{ "Wissen", "Wis het getekende opvuldeel van de gekozen kant." },
 	{ "Wis herstelvak", "Wis de herstelvakken in de hoeken." },
 	{ "Teken vulvlak", "Sleep een rechthoek op een vrije plaats. Dat vlak wordt gevuld met het beeld ernaast." },
 	{ "Wis vulvlak", "Wis de vrije vulvlakken." },

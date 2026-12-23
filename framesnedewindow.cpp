@@ -180,6 +180,11 @@ void paintFresh(QPushButton *button)
 	paintButton(button, "#667a96", "#f4f7ff", "#556880", "#4a5670");
 }
 
+void paintBrown(QPushButton *button)
+{
+	paintButton(button, "#7a5a42", "#f6efe8", "#644832", "#5a4a40");
+}
+
 void rememberPress(QPushButton *button)
 {
 	button->setProperty("held", true);
@@ -302,6 +307,27 @@ void paintDisplay(QLabel *label)
 	label->setStyleSheet(QString(
 			"QLabel { background: transparent; color: %1; font-weight: 700;"
 			" padding: 3px 6px; border: 1px solid #8a8a8a; }").arg(fieldInk()));
+}
+
+void paintFolderDisplay(QLabel *label, const QString &ink)
+{
+	QFont font = label->font();
+	font.setBold(true);
+	label->setFont(font);
+	label->setAlignment(Qt::AlignCenter);
+	label->setStyleSheet(QString(
+			"QLabel { background: transparent; color: %1; font-weight: 700;"
+			" padding: 3px 6px; border: 1px solid #8a8a8a; }").arg(ink));
+}
+
+QString sourceFolderInk()
+{
+	return darkFrameTheme() ? QString("#d08078") : QString("#a33b34");
+}
+
+QString outputFolderInk()
+{
+	return darkFrameTheme() ? QString("#86b894") : QString("#1f7a3a");
 }
 
 void paintCount(QLabel *label, bool large, const QString &fill, const QString &ink, const QString &border)
@@ -2373,9 +2399,9 @@ void FrameSnedeWindow::applyFieldTheme()
 			paintFieldPalette(field);
 	}
 	if(inputCountDisplay)
-		paintDisplay(inputCountDisplay);
+		paintFolderDisplay(inputCountDisplay, sourceFolderInk());
 	if(outputCountDisplay)
-		paintDisplay(outputCountDisplay);
+		paintFolderDisplay(outputCountDisplay, outputFolderInk());
 	if(faultCountDisplay)
 		paintDisplay(faultCountDisplay);
 	if(dupCountDisplay)
@@ -2541,8 +2567,8 @@ void FrameSnedeWindow::buildUi()
 	dupSummary->setWordWrap(true);
 	dupList = new QListWidget(this);
 	dupList->setMaximumHeight(96);
-	paintCount(inputCountDisplay, true, "#e15b4c", "#2a0906", "#9a3328");
-	paintCount(outputCountDisplay, true, "#6fce8c", "#14281c", "#3d8a5c");
+	paintFolderDisplay(inputCountDisplay, sourceFolderInk());
+	paintFolderDisplay(outputCountDisplay, outputFolderInk());
 	paintCount(faultCountDisplay, false, "#6e2222", "#fff4f2", "#3d1212");
 	paintCount(dupCountDisplay, false, "#6e2222", "#fff4f2", "#3d1212");
 	paintEta(processEta);
@@ -3257,7 +3283,8 @@ void FrameSnedeWindow::buildUi()
 	fillCornerLabel->setMinimumWidth(28);
 	paintDisplay(fillCornerLabel);
 	fillDrawButton = i18n(new QPushButton(fillGroup), "Teken opvuldeel");
-	fillClearButton = i18n(new QPushButton(fillGroup), "Wis opvuldeel");
+	fillClearButton = i18n(new QPushButton(fillGroup), "Wissen");
+	paintDanger(fillClearButton);
 	QHBoxLayout *fillChoice = new QHBoxLayout();
 	fillChoice->addWidget(fillSideBox, 1);
 	fillChoice->addWidget(fillCornerLabel);
@@ -3804,10 +3831,10 @@ void FrameSnedeWindow::buildUi()
 	paintFresh(chooseSourceButton);
 	paintDeepBlue(chooseOutputButton);
 	paintOpen(fillDrawButton);
-	paintOpen(clonePrevButton);
+	paintFresh(clonePrevButton);
 	paintOpen(cloneNextButton);
-	paintOpen(restoreFixedButton);
-	paintOpen(restoreDamagedButton);
+	paintBrown(restoreFixedButton);
+	paintFresh(restoreDamagedButton);
 	paintOpen(watermarkLogoButton);
 	paintButtons();
 	applyFieldTheme();
