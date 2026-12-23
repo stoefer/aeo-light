@@ -213,6 +213,9 @@ private:
 	QJsonArray selectionPayload() const;
 	void loadSelections(const QJsonArray &items);
 	void markSelectionsProcessed();
+	QJsonObject selectionJob() const;
+	QString filterCodes(const QJsonArray &filters) const;
+	void restoreSelection(int row);
 	void beginJob();
 	void pollOnce();
 	void onJob(const QJsonObject &job);
@@ -339,6 +342,7 @@ private:
 	QJsonArray cropSelections;
 	QStringList selectionRunNames;
 	bool selectionRun = false;
+	bool selectionGuard = false;
 	QPushButton *scanButton = 0;
 	QPushButton *rescanButton = 0;
 	QPushButton *folderButton = 0;

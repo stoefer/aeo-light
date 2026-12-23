@@ -3028,7 +3028,7 @@ void FrameSnedeWindow::buildUi()
 	cropLayout->addWidget(referenceHint);
 	selectionBox = i18n(new QCheckBox(cropGroup), "Alleen de selecties");
 	cropLayout->addWidget(selectionBox);
-	QLabel *selectionHint = i18n(new QLabel(cropGroup), "Voeg een bereik of dit frame toe. Met Alleen de selecties snijdt Uitsnijden alle selecties in één run uit.");
+	QLabel *selectionHint = i18n(new QLabel(cropGroup), "Voeg een bereik of dit frame toe. Elke selectie bewaart de instellingen van dat moment. De lijst toont de filters als afkorting. Met Alleen de selecties snijdt Uitsnijden alle selecties in één run uit.");
 	selectionHint->setWordWrap(true);
 	cropLayout->addWidget(selectionHint);
 	selectionFrom = new QSpinBox(cropGroup);
@@ -3706,6 +3706,11 @@ void FrameSnedeWindow::buildUi()
 		refreshSelectionList();
 	});
 	connect(selectionBox, &QCheckBox::toggled, this, [this](bool) { paintButtons(); });
+	connect(selectionList, &QListWidget::itemClicked, this, [this](QListWidgetItem *row) {
+		if(!selectionList || !row)
+			return;
+		restoreSelection(selectionList->row(row));
+	});
 	connect(mp4Button, &QPushButton::clicked, this, [this]() { exportMp4(); });
 	connect(undoButton, &QPushButton::clicked, this, [this]() { undoEdit(); });
 	connect(redoButton, &QPushButton::clicked, this, [this]() { redoEdit(); });
@@ -6378,6 +6383,10 @@ void FrameSnedeWindow::loadSelections(const QJsonArray &items)
 		kept.insert("from", from);
 		kept.insert("to", to);
 		kept.insert("processed", item.value("processed").toString());
+		if(item.value("settings").isObject())
+			kept.insert("settings", item.value("settings").toObject());
+		if(item.value("job").isObject())
+			kept.insert("job", item.value("job").toObject());
 		cropSelections.append(kept);
 	}
 	refreshSelectionList();
@@ -6397,6 +6406,10 @@ void FrameSnedeWindow::refreshSelectionList()
 		QString label = from == to
 				? tr("Frame %1").arg(from)
 				: tr("Frames %1-%2").arg(from).arg(to);
+		const QJsonArray filters = item.value("job").toObject().value("filters").toArray();
+		const QString codes = filterCodes(filters);
+		if(!codes.isEmpty())
+			label += QString(" — ") + codes;
 		const QString processed = item.value("processed").toString();
 		if(selectionRun && processed.isEmpty())
 			label += tr(" — bezig");
@@ -6407,7 +6420,11 @@ void FrameSnedeWindow::refreshSelectionList()
 		selectionList->addItem(label);
 	}
 	if(keep >= 0 && keep < selectionList->count())
+	{
+		selectionGuard = true;
 		selectionList->setCurrentRow(keep);
+		selectionGuard = false;
+	}
 }
 
 void FrameSnedeWindow::addCropSelection(int from, int to)
@@ -6441,6 +6458,8 @@ void FrameSnedeWindow::addCropSelection(int from, int to)
 	item.insert("from", from);
 	item.insert("to", to);
 	item.insert("processed", QString());
+	item.insert("settings", editSnapshot());
+	item.insert("job", selectionJob());
 	cropSelections.append(item);
 	refreshSelectionList();
 	if(selectionList)
@@ -6455,56 +6474,128 @@ bool FrameSnedeWindow::applySelectionBatch(QJsonObject &body)
 		setStatus(tr("Er is nog geen selectie."), true);
 		return false;
 	}
-	QSet<QString> names;
+	QSet<QString> allowed;
+	const bool limited = body.contains("range_names");
+	if(limited)
+	{
+		const QJsonArray current = body.value("range_names").toArray();
+		for(int i = 0; i < current.size(); ++i)
+			allowed.insert(current.at(i).toString());
+	}
+	QJsonArray batches;
 	QJsonArray list;
+	QSet<QString> names;
+	const QJsonObject fallback = selectionJob();
 	for(int i = 0; i < cropSelections.size(); ++i)
 	{
-		const QJsonObject item = cropSelections.at(i).toObject();
+		QJsonObject item = cropSelections.at(i).toObject();
+		if(!item.value("job").isObject())
+		{
+			item.insert("settings", editSnapshot());
+			item.insert("job", fallback);
+			cropSelections.replace(i, item);
+		}
 		const int from = qBound(1, item.value("from").toInt(), frames.size());
 		const int to = qBound(1, item.value("to").toInt(), frames.size());
 		const int first = qMin(from, to);
 		const int last = qMax(from, to);
+		QJsonArray batchNames;
 		for(int frame = first - 1; frame < last && frame < frames.size(); ++frame)
 		{
 			const QString name = frames.at(frame);
-			if(name.isEmpty() || names.contains(name))
+			if(name.isEmpty() || (limited && !allowed.contains(name)))
 				continue;
-			names.insert(name);
-			list.append(name);
-		}
-	}
-	if(body.contains("range_names"))
-	{
-		QJsonArray kept;
-		const QJsonArray current = body.value("range_names").toArray();
-		names.clear();
-		for(int i = 0; i < current.size(); ++i)
-		{
-			const QString name = current.at(i).toString();
-			bool chosen = false;
-			for(int j = 0; j < list.size(); ++j)
-			{
-				if(list.at(j).toString() == name)
-					chosen = true;
-			}
-			if(chosen && !names.contains(name))
+			batchNames.append(name);
+			if(!names.contains(name))
 			{
 				names.insert(name);
-				kept.append(name);
+				list.append(name);
 			}
 		}
-		list = kept;
+		if(batchNames.isEmpty())
+			continue;
+		QJsonObject batch = item.value("job").toObject();
+		batch.insert("names", batchNames);
+		batches.append(batch);
 	}
-	if(list.isEmpty())
+	if(list.isEmpty() || batches.isEmpty())
 	{
 		setStatus(tr("Er zijn geen frames in de selecties."), true);
 		return false;
 	}
 	body.insert("range_names", list);
+	body.insert("selection_batches", batches);
 	selectionRunNames.clear();
 	for(int i = 0; i < list.size(); ++i)
 		selectionRunNames.append(list.at(i).toString());
+	refreshSelectionList();
 	return true;
+}
+
+QJsonObject FrameSnedeWindow::selectionJob() const
+{
+	QJsonObject body = jobBody(false);
+	body.remove("crop_selections");
+	if(referenceBox && referenceBox->isChecked())
+	{
+		const QJsonObject fixed = visibleReference();
+		if(!fixed.isEmpty())
+			body.insert("fixed_reference", fixed);
+	}
+	return body;
+}
+
+QString FrameSnedeWindow::filterCodes(const QJsonArray &filters) const
+{
+	QStringList codes;
+	for(int i = 0; i < filters.size(); ++i)
+	{
+		const QString id = filters.at(i).toObject().value("id").toString();
+		QString code;
+		if(id == QLatin1String("crop"))
+			code = QString("us");
+		else if(id == QLatin1String("resize"))
+			code = QString("fm");
+		else if(id == QLatin1String("rotate"))
+			code = QString("dr");
+		else if(id == QLatin1String("flip_h"))
+			code = QString("sh");
+		else if(id == QLatin1String("flip_v"))
+			code = QString("sv");
+		else if(id == QLatin1String("greyscale"))
+			code = QString("zww");
+		else if(id == QLatin1String("brightness"))
+			code = QString("hl");
+		else if(id == QLatin1String("contrast"))
+			code = QString("ct");
+		else if(id == QLatin1String("gamma"))
+			code = QString("gm");
+		else if(id == QLatin1String("saturation"))
+			code = QString("vz");
+		else if(id == QLatin1String("sharpen"))
+			code = QString("vs");
+		else if(id == QLatin1String("blur"))
+			code = QString("vg");
+		else if(id == QLatin1String("denoise"))
+			code = QString("rn");
+		else if(id == QLatin1String("invert"))
+			code = QString("om");
+		else if(id == QLatin1String("color_yuv"))
+			code = QString("kl");
+		if(!code.isEmpty())
+			codes.append(code);
+	}
+	return codes.join(QString(", "));
+}
+
+void FrameSnedeWindow::restoreSelection(int row)
+{
+	if(selectionGuard || jobActive || row < 0 || row >= cropSelections.size())
+		return;
+	const QJsonObject settings = cropSelections.at(row).toObject().value("settings").toObject();
+	if(settings.isEmpty())
+		return;
+	applyEditSnapshot(settings);
 }
 
 void FrameSnedeWindow::markSelectionsProcessed()
