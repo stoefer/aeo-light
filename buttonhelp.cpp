@@ -99,7 +99,7 @@ const HelpRow kHelp[] = {
 	{ "Zet herstelde frames terug", "Zet de herstelde frames terug bij de andere filmframes." },
 	{ "Zet beschadigde frames terug", "Zet de oude beschadigde frames terug bij de andere filmframes." },
 	{ "Tekst toevoegen", "Voeg een tekstregel toe op het uitgesneden frame." },
-	{ "Weg", "Haal de gekozen tekstregel weg." },
+	{ "Verwijder", "Haal de gekozen tekstregel weg." },
 	{ "Toevoegen", "Zet het gekozen filter in de keten." },
 	{ "Verwijderen", "Haal het gekozen filter uit de keten." },
 	{ "Omhoog", "Zet het gekozen filter een plaats hoger." },

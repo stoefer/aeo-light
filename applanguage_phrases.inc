@@ -353,7 +353,7 @@ static const Phrase kPhrases[] = {
 	{ "Midden onder", "Bottom center", "" },
 	{ "Rechtsonder", "Bottom right", "" },
 	{ "Tekst toevoegen", "Add text", "" },
-	{ "Weg", "Remove", "" },
+	{ "Verwijder", "Remove", "" },
 	{ "Donkere rand, licht gat", "Dark edge, bright hole", "" },
 	{ "Doorzichtige rand", "Clear edge", "" },
 	{ "Automatisch", "Automatic", "" },
