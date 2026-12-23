@@ -8072,11 +8072,14 @@ QString FrameSnedeWindow::holeQuery() const
 	const QRect hole = measured ? perfRect : manualRect;
 	if(hole.width() < 8 || hole.height() < 8)
 		return QString();
-	return QString("&hx=%1&hy=%2&hw=%3&hh=%4")
+	QString query = QString("&hx=%1&hy=%2&hw=%3&hh=%4")
 			.arg(hole.x())
 			.arg(hole.y())
 			.arg(hole.width())
 			.arg(hole.height());
+	if(!realPerf && haveManual)
+		query += QString("&manual=1");
+	return query;
 }
 
 QString FrameSnedeWindow::nearestSide(const QRect &hole) const

@@ -17,6 +17,9 @@ MAX_EDGE = 1600
 _TARGET_ASPECT = 1.829 / 1.270
 DEFAULT_SENSITIVITY = 50
 DEFAULT_BAND = 0.36
+# De filmrand zelf. Een bredere zoekzone neemt het beeld mee, en dat beeld
+# mag de donkere rand niet als te licht laten afkeuren.
+_EDGE_FRACTION = 0.16
 
 
 @dataclass(frozen=True)
@@ -73,13 +76,8 @@ def band_background(rgb: np.ndarray, side: str, band_fraction: float = DEFAULT_B
 
     image = _as_rgb8(rgb)
     gray = _luminance(image)
-    height, width = gray.shape[:2]
     fraction = float(np.clip(band_fraction, 0.08, 0.5))
-    bx, by, bw, bh = _band_rect(width, height, side, fraction)
-    band = gray[by : by + bh, bx : bx + bw]
-    if band.size == 0:
-        return 255.0
-    return float(np.percentile(band, 20))
+    return _edge_background(gray, side, fraction)
 
 
 def find_perforation(
@@ -94,6 +92,43 @@ def find_perforation(
         rgb, side=side, band_fraction=band_fraction, sensitivity=sensitivity
     )
     return holes[0] if holes else None
+
+
+def _edge_background(gray: np.ndarray, side: str, fraction: float) -> float:
+    """Helderheid van de filmrand, los van het beeld in een brede zoekzone."""
+
+    height, width = gray.shape[:2]
+    edge = min(float(np.clip(fraction, 0.08, 0.5)), _EDGE_FRACTION)
+    bx, by, bw, bh = _band_rect(width, height, side, edge)
+    band = gray[by : by + bh, bx : bx + bw]
+    if band.size == 0:
+        return 255.0
+    return float(np.percentile(band, 20))
+
+
+def _wider_bands(fraction: float) -> list[float]:
+    """Bredere zoekzones als het gat breder is dan de gekozen zone."""
+
+    wider = float(np.clip(fraction, 0.08, 0.5))
+    bands: list[float] = []
+    while wider < DEFAULT_BAND - 0.001:
+        wider = min(DEFAULT_BAND, round(wider + 0.08, 4))
+        bands.append(wider)
+    return bands
+
+
+def _fallback_bands(fraction: float) -> list[float]:
+    """Andere zones als de gekozen zone niets vindt.
+
+    Een te smalle zone snijdt het gat af. Een zone boven de gewone breedte
+    kan het gat missen terwijl de gewone zone het wel ziet.
+    """
+
+    fraction = float(np.clip(fraction, 0.08, 0.5))
+    bands = _wider_bands(fraction)
+    if fraction > DEFAULT_BAND + 0.001:
+        bands.append(DEFAULT_BAND)
+    return bands
 
 
 def find_perforations(
@@ -119,9 +154,21 @@ def find_perforations(
     if edge == "clear":
         from .clear_edge import find_clear_perforations
 
-        return find_clear_perforations(
+        holes = find_clear_perforations(
             rgb, side=side, band_fraction=band_fraction, sensitivity=sensitivity
         )
+        if len(holes) >= 2:
+            return holes
+        fallback = holes
+        for wider in _fallback_bands(band_fraction):
+            holes = find_clear_perforations(
+                rgb, side=side, band_fraction=wider, sensitivity=sensitivity
+            )
+            if len(holes) >= 2:
+                return holes
+            if holes and not fallback:
+                fallback = holes
+        return fallback
     if edge != "dark":
         raise ValueError(f"Onbekende rand: {edge}")
     image = _as_rgb8(rgb)
@@ -140,6 +187,19 @@ def find_perforations(
         work = cv2.resize(image, (reduced_w, reduced_h), interpolation=cv2.INTER_AREA)
 
     found = _detect_hits(work, side, fraction, sensitivity)
+    # Een los vlekje in een te smalle zone mag de echte gatenrij niet
+    # tegenhouden. Een paar op de steek wint van dat ene vlekje.
+    if not _pitch_pairs(found):
+        fallback = found
+        for wider in _fallback_bands(fraction):
+            wider_hits = _detect_hits(work, side, wider, sensitivity)
+            if _pitch_pairs(wider_hits):
+                found = wider_hits
+                break
+            if wider_hits and not fallback:
+                fallback = wider_hits
+        if not _pitch_pairs(found):
+            found = fallback
     if not found:
         return []
     gray = _luminance(image)
@@ -468,7 +528,7 @@ def _hits_in_band(
     band_min = minimum[by : by + bh, bx : bx + bw]
     if band_gray.size == 0:
         return []
-    background = float(np.percentile(band_gray, 20))
+    background = _edge_background(gray, side, fraction)
     band_limit, border_limit = dark_limits(sensitivity)
     if background > band_limit:
         return []

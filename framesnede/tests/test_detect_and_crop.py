@@ -1015,3 +1015,64 @@ def test_resume_leaves_finished_files_untouched(tmp_path: Path):
         assert "al verwerkt" in str(error)
     else:
         raise AssertionError("een afgewerkte map moet niet opnieuw starten")
+
+
+def test_a_narrow_zone_still_finds_a_hole_wider_than_the_zone():
+    image, _truth = make_scan()
+    holes = find_perforations(image, side="left", band_fraction=0.10, sensitivity=50)
+    assert holes
+    assert holes[0].side == "left"
+    assert holes[0].w >= 80
+
+
+def test_a_wide_zone_still_finds_holes_beside_a_light_picture():
+    image = np.full((800, 1000, 3), 12, dtype=np.uint8)
+    image[80:720, 180:820] = (190, 190, 190)
+    image[40:124, 36:156] = 246
+    image[535:619, 36:156] = 246
+    holes = find_perforations(image, side="left", band_fraction=0.36, sensitivity=50)
+    assert len(holes) >= 2
+    assert holes[0].side == "left"
+
+
+def test_a_shown_hole_on_the_wrong_side_does_not_hide_the_real_hole(tmp_path: Path):
+    from framesnede.server import _inspect
+
+    image, _truth = make_scan()
+    path = tmp_path / "scan.png"
+    Image.fromarray(image, mode="RGB").save(path)
+    width = image.shape[1]
+    # Een vlak rechts, terwijl het gat links zit. Kant Automatisch moet links vinden.
+    found = _inspect(
+        path,
+        side="auto",
+        band=0.36,
+        sensitivity=50,
+        edge="dark",
+        token=1,
+        index=0,
+        placed=(width - 90, 40, 70, 60),
+    )
+    assert found["perforation"] is not None
+    assert found["perforation"]["side"] == "left"
+
+
+def test_a_hand_placed_hole_keeps_the_search_on_its_own_side(tmp_path: Path):
+    from framesnede.server import _inspect
+
+    image, _truth = make_scan()
+    path = tmp_path / "scan.png"
+    Image.fromarray(image, mode="RGB").save(path)
+    width = image.shape[1]
+    found = _inspect(
+        path,
+        side="auto",
+        band=0.36,
+        sensitivity=50,
+        edge="dark",
+        token=1,
+        index=0,
+        placed=(width - 90, 40, 70, 60),
+        manual=True,
+    )
+    assert found["perforation"] is None
