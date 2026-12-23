@@ -792,6 +792,139 @@ def _fixed_reference(payload: dict) -> dict | None:
     return fixed
 
 
+def _selection_batches(payload: dict) -> list[dict] | None:
+    """Elke batch houdt de namen en de instellingen die bij het toevoegen golden."""
+    raw = payload.get("selection_batches")
+    if not isinstance(raw, list) or not raw:
+        return None
+    batches: list[dict] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        names = item.get("names")
+        if not isinstance(names, list):
+            continue
+        clean_names = []
+        for name in names:
+            if isinstance(name, str) and name and name not in clean_names:
+                clean_names.append(name)
+        if not clean_names:
+            continue
+        batch = dict(item)
+        batch["names"] = clean_names
+        batches.append(batch)
+    return batches or None
+
+
+def _batch_offsets(batch: dict, fallback: CropOffsets) -> CropOffsets:
+    raw = batch.get("offsets")
+    if not isinstance(raw, dict):
+        return fallback
+    return CropOffsets.from_dict(raw).normalized()
+
+
+def _run_selection_batches(
+    input_dir: Path,
+    output_dir: Path,
+    payload: dict,
+    batches: list[dict],
+    *,
+    fallback_offsets: CropOffsets,
+    fallback_side: str,
+    fallback_band: float,
+    fallback_sensitivity: float,
+    fallback_edge: str,
+    fallback_reference,
+    skip: set[str],
+    on_progress,
+    on_result,
+) -> object:
+    frames = list_frames(input_dir)
+    present = {path.name for path in frames}
+    planned: list[tuple[dict, set[str]]] = []
+    total = 0
+    for batch in batches:
+        names = {name for name in batch["names"] if name in present and name not in skip}
+        if not names:
+            continue
+        planned.append((batch, names))
+        total += len(names)
+    if not planned:
+        raise ValueError("Er zijn geen frames in de selecties.")
+
+    done = 0
+    results = []
+    succeeded = 0
+    failed = 0
+    cancelled = False
+    report_path = ""
+    geluid_dir = None
+    output = str(output_dir)
+
+    def progress(current: int, _batch_total: int, name: str) -> None:
+        if on_progress:
+            on_progress(done + current, total, name)
+
+    def result(frame, current: int, _batch_total: int) -> None:
+        if on_result:
+            on_result(frame, done + current, total)
+
+    for batch, names in planned:
+        side = batch.get("side") if batch.get("side") in SIDES else fallback_side
+        offsets = _batch_offsets(batch, fallback_offsets)
+        size = batch.get("reference_size") or {}
+        reference = fallback_reference
+        if isinstance(size, dict) and size.get("width") and size.get("height"):
+            reference = (int(size["width"]), int(size["height"]))
+        outcome = process_folder(
+            input_dir,
+            output_dir,
+            offsets,
+            side=side,
+            band_fraction=float(batch.get("band", fallback_band)),
+            sensitivity=float(batch.get("sensitivity", fallback_sensitivity)),
+            edge=_edge_name(batch.get("edge", fallback_edge)),
+            reference_size=reference,
+            on_progress=progress,
+            on_result=result,
+            should_cancel=STATE.cancel.is_set,
+            skip_names=skip,
+            perf_pad=pad_values(batch.get("perf_pad", payload.get("perf_pad"))),
+            second_side=str(batch.get("second_side") or ""),
+            second_pad=pad_values(batch.get("second_pad")),
+            manual_window=bool(batch.get("manual_window", payload.get("manual_window"))),
+            imprints=clean_imprints(batch.get("imprints")),
+            repair=clean_repair(batch.get("repair")),
+            pair=clean_pair(batch.get("pair")),
+            fixed=_fixed_reference(batch),
+            range_names=names,
+            filters=clean_filters(batch.get("filters")),
+            watermark=clean_watermark(batch.get("watermark")),
+        )
+        results.extend(outcome.frames)
+        succeeded += outcome.succeeded
+        failed += outcome.failed
+        done += outcome.total
+        report_path = outcome.report_path
+        geluid_dir = outcome.geluid_dir
+        output = outcome.output_dir
+        if outcome.cancelled:
+            cancelled = True
+            break
+    from .batch import BatchResult
+
+    return BatchResult(
+        total=total,
+        succeeded=succeeded,
+        failed=failed,
+        cancelled=cancelled,
+        output_dir=output,
+        report_path=report_path,
+        geluid_dir=geluid_dir,
+        frames=results,
+    )
+
+
 def _range_names(payload: dict) -> set[str] | None:
     raw = payload.get("range_names")
     if raw is None:
@@ -1021,13 +1154,16 @@ def _clean_selections(raw) -> list[dict]:
         if end < start:
             start, end = end, start
         processed = item.get("processed")
-        cleaned.append(
-            {
-                "from": start,
-                "to": end,
-                "processed": processed if isinstance(processed, str) else "",
-            }
-        )
+        kept = {
+            "from": start,
+            "to": end,
+            "processed": processed if isinstance(processed, str) else "",
+        }
+        if isinstance(item.get("settings"), dict):
+            kept["settings"] = item.get("settings")
+        if isinstance(item.get("job"), dict):
+            kept["job"] = item.get("job")
+        cleaned.append(kept)
     return cleaned
 
 
@@ -1209,6 +1345,17 @@ def _start_job(payload: dict) -> dict:
         resume_settings["watermark"] = payload.get("watermark")
     fixed = _fixed_reference(payload)
     range_names = _range_names(payload)
+    selection_batches = _selection_batches(payload)
+    if selection_batches:
+        for batch in selection_batches:
+            side_name = batch.get("side") if batch.get("side") in SIDES else side
+            if side_name not in SIDES:
+                raise ValueError("Zet eerst de kant van de perforatie vast.")
+            batch_offsets = _batch_offsets(batch, offsets)
+            if batch_offsets.right - batch_offsets.left < 8:
+                raise ValueError("De uitsnede is te smal.")
+            if batch_offsets.bottom - batch_offsets.top < 8:
+                raise ValueError("De uitsnede is te laag.")
     STATE.cancel.clear()
     with STATE.lock:
         _remember_job(payload)
@@ -1241,32 +1388,49 @@ def _start_job(payload: dict) -> dict:
 
     def run() -> None:
         try:
-            outcome = process_folder(
-                input_dir,
-                output_dir,
-                offsets,
-                side=side,
-                band_fraction=band,
-                sensitivity=sensitivity,
-                edge=edge,
-                reference_size=reference,
-                on_progress=on_progress,
-                on_result=on_result,
-                should_cancel=STATE.cancel.is_set,
-                skip_names=skip,
-                only_names=only_names,
-                perf_pad=perf_pad,
-                second_side=str(payload.get("second_side") or ""),
-                second_pad=pad_values(payload.get("second_pad")),
-                manual_window=manual_window,
-                imprints=clean_imprints(payload.get("imprints")),
-                repair=clean_repair(payload.get("repair")),
-                pair=clean_pair(payload.get("pair")),
-                fixed=fixed,
-                range_names=range_names,
-                filters=clean_filters(payload.get("filters")),
-                watermark=clean_watermark(payload.get("watermark")),
-            )
+            if selection_batches:
+                outcome = _run_selection_batches(
+                    input_dir,
+                    output_dir,
+                    payload,
+                    selection_batches,
+                    fallback_offsets=offsets,
+                    fallback_side=side,
+                    fallback_band=band,
+                    fallback_sensitivity=sensitivity,
+                    fallback_edge=edge,
+                    fallback_reference=reference,
+                    skip=skip,
+                    on_progress=on_progress,
+                    on_result=on_result,
+                )
+            else:
+                outcome = process_folder(
+                    input_dir,
+                    output_dir,
+                    offsets,
+                    side=side,
+                    band_fraction=band,
+                    sensitivity=sensitivity,
+                    edge=edge,
+                    reference_size=reference,
+                    on_progress=on_progress,
+                    on_result=on_result,
+                    should_cancel=STATE.cancel.is_set,
+                    skip_names=skip,
+                    only_names=only_names,
+                    perf_pad=perf_pad,
+                    second_side=str(payload.get("second_side") or ""),
+                    second_pad=pad_values(payload.get("second_pad")),
+                    manual_window=manual_window,
+                    imprints=clean_imprints(payload.get("imprints")),
+                    repair=clean_repair(payload.get("repair")),
+                    pair=clean_pair(payload.get("pair")),
+                    fixed=fixed,
+                    range_names=range_names,
+                    filters=clean_filters(payload.get("filters")),
+                    watermark=clean_watermark(payload.get("watermark")),
+                )
             with STATE.lock:
                 pause_payload = STATE.pause_request
             replace = not outcome.cancelled and not retry and not payload.get("resume")

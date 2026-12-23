@@ -619,6 +619,26 @@ def test_faults_stay_in_the_project_until_the_file_is_gone(tmp_path: Path, monke
         assert stored_selection["crop_selections"] == [
             {"from": 2, "to": 4, "processed": "22-12-2026 19:40"}
         ]
+        kept_settings = _request(
+            base,
+            "/api/project",
+            {
+                **body,
+                "crop_selections": [
+                    {
+                        "from": 1,
+                        "to": 2,
+                        "processed": "",
+                        "settings": {"sensitivity": 40},
+                        "job": {"filters": [{"id": "greyscale"}]},
+                    }
+                ],
+            },
+        )
+        assert kept_settings["ok"] is True
+        stored_settings = _request(base, "/api/project?name=rol")
+        assert stored_settings["crop_selections"][0]["job"]["filters"] == [{"id": "greyscale"}]
+        assert stored_settings["crop_selections"][0]["settings"]["sensitivity"] == 40
     finally:
         server.shutdown()
         server.server_close()
@@ -817,6 +837,67 @@ def test_second_perforation_area_is_returned_and_saved(tmp_path: Path):
         assert loaded["second_side"] == "right"
         assert loaded["second_pad"]["left"] == 2
         assert loaded["second_pad"]["right"] == 1
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()
+
+
+def test_each_selection_batch_keeps_its_own_filters(tmp_path: Path):
+    source = tmp_path / "scans"
+    source.mkdir()
+    for name in ("een.png", "twee.png"):
+        image, _ = make_scan()
+        Image.fromarray(image, mode="RGB").save(source / name)
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        _request(base, "/api/open", {"path": str(source)})
+        first = _request(base, "/api/frame?index=0&side=left&band=0.36")
+        perf = first["perforation"]
+        box = first["suggestion"]
+        offsets = {
+            "left": box["left"] - perf["anchor_x"],
+            "right": box["right"] - perf["anchor_x"],
+            "top": box["top"] - perf["anchor_y"],
+            "bottom": box["bottom"] - perf["anchor_y"],
+        }
+        target = tmp_path / "uitsnede"
+        shared = {
+            "output_dir": str(target),
+            "side": "left",
+            "band": 0.36,
+            "offsets": offsets,
+            "reference_size": {"width": first["width"], "height": first["height"]},
+        }
+        _request(
+            base,
+            "/api/process",
+            {
+                **shared,
+                "selection_batches": [
+                    {**shared, "names": ["een.png"], "filters": []},
+                    {**shared, "names": ["twee.png"], "filters": [{"id": "greyscale"}]},
+                ],
+            },
+        )
+        deadline = time.time() + 30
+        job = {}
+        while time.time() < deadline:
+            job = _request(base, "/api/job")
+            if not job["running"]:
+                break
+            time.sleep(0.05)
+        assert job.get("error") in (None, "")
+        assert job["succeeded"] == 2
+        colour = np.asarray(Image.open(target / "een.png"))
+        grey = np.asarray(Image.open(target / "twee.png"))
+        assert not np.array_equal(colour[:, :, 0], colour[:, :, 1])
+        assert np.array_equal(grey[:, :, 0], grey[:, :, 1])
+        assert np.array_equal(grey[:, :, 1], grey[:, :, 2])
     finally:
         server.shutdown()
         server.server_close()

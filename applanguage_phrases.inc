@@ -845,7 +845,7 @@ static const Phrase kPhrases[] = {
 	{ "Alleen de selecties", "Only the selections", "" },
 	{ "Selectie toevoegen", "Add selection", "" },
 	{ "Dit frame", "This frame", "" },
-	{ "Voeg een bereik of dit frame toe. Met Alleen de selecties snijdt Uitsnijden alle selecties in één run uit.", "Add a range or this frame. With Only the selections, Crop cuts every selection in one run.", "" },
+	{ "Voeg een bereik of dit frame toe. Elke selectie bewaart de instellingen van dat moment. De lijst toont de filters als afkorting. Met Alleen de selecties snijdt Uitsnijden alle selecties in één run uit.", "Add a range or this frame. Each selection keeps the settings from that moment. The list shows the filters as abbreviations. With Only the selections, Crop cuts every selection in one run.", "" },
 	{ "Kies een selectie.", "Choose a selection.", "" },
 	{ "Er is nog geen selectie.", "There is no selection yet.", "" },
 	{ "Er zijn geen frames in de selecties.", "There are no frames in the selections.", "" },
