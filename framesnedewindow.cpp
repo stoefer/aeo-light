@@ -2494,7 +2494,7 @@ void FrameSnedeWindow::buildUi()
 	restoreButton = i18n(new QPushButton(this), "Zet vorige foute frames terug");
 	resetButton = i18n(new QPushButton(this), "Zet lijnen op het voorstel");
 	drawFrameButton = i18n(new QPushButton(this), "Teken frame");
-	paintOpen(drawFrameButton);
+	paintFresh(drawFrameButton);
 	stopButton = i18n(new QPushButton(this), "Stop");
 	paintDanger(stopButton);
 	sectionStopButton = i18n(new QPushButton(this), "Stop");
@@ -2513,7 +2513,8 @@ void FrameSnedeWindow::buildUi()
 	projectNameEdit = new QLineEdit(this);
 	projectList = new QComboBox(this);
 	paintOpen(scanButton);
-	paintOpen(folderButton);
+	paintFresh(folderButton);
+	paintDanger(wipeButton);
 	paintOpen(rescanButton);
 	paintOpen(restoreButton);
 	paintOpen(moveButton);
@@ -2555,7 +2556,7 @@ void FrameSnedeWindow::buildUi()
 	saveFormatButton = i18n(new QPushButton(this), "Bewaar formaat");
 	useFormatButton = i18n(new QPushButton(this), "Gebruik formaat");
 	deleteFormatButton = i18n(new QPushButton(this), "Wis formaat");
-	paintOpen(saveFormatButton);
+	paintDanger(saveFormatButton);
 	paintOpen(useFormatButton);
 	rangeFromSpin = new QSpinBox(this);
 	rangeToSpin = new QSpinBox(this);
@@ -2582,10 +2583,10 @@ void FrameSnedeWindow::buildUi()
 	sourceScanButton = i18n(new QPushButton(this), "Zoek foute frames");
 	sourceRescanButton = i18n(new QPushButton(this), "Her-scan de hele map");
 	sourceRangeButton = i18n(new QPushButton(this), "Her-scan dit bereik");
-	paintOpen(rangeButton);
+	paintFresh(rangeButton);
 	paintSearch(sourceScanButton);
-	paintOpen(sourceRescanButton);
-	paintOpen(sourceRangeButton);
+	paintFresh(sourceRescanButton);
+	paintFresh(sourceRangeButton);
 	auto makeHold = [this](QPushButton *&pause, QPushButton *&resume) {
 		pause = i18n(new QPushButton(this), "Pauze");
 		resume = i18n(new QPushButton(this), "Ga verder");
@@ -2656,6 +2657,7 @@ void FrameSnedeWindow::buildUi()
 	markPlaceholder(watermarkLogo, "Geen logo");
 	watermarkLogoButton = i18n(new QPushButton(this), "Kies logo");
 	watermarkClearButton = i18n(new QPushButton(this), "Wis logo");
+	paintDanger(watermarkClearButton);
 	watermarkPlace = new QComboBox(this);
 	addI18nItem(watermarkPlace, "Linksboven", QString("top-left"));
 	addI18nItem(watermarkPlace, "Midden boven", QString("top-center"));
@@ -2696,6 +2698,7 @@ void FrameSnedeWindow::buildUi()
 	addImprintButton = i18n(new QPushButton(this), "Tekst toevoegen");
 	removeImprintButton = i18n(new QPushButton(this), "Weg");
 	paintOpen(addImprintButton);
+	paintDanger(removeImprintButton);
 
 	edgeBox = new QComboBox(this);
 	addI18nItem(edgeBox, "Donkere rand, licht gat", QString("dark"));
@@ -3048,12 +3051,16 @@ void FrameSnedeWindow::buildUi()
 	filterListLayout->addWidget(filterPreviewBox);
 	QHBoxLayout *filterLists = new QHBoxLayout();
 	QVBoxLayout *filterLeft = new QVBoxLayout();
-	filterLeft->addWidget(i18n(new QLabel(this), "Beschikbaar"));
+	QLabel *filterAvailableLabel = i18n(new QLabel(this), "Beschikbaar");
+	filterAvailableLabel->setStyleSheet("QLabel { color: #6fce8c; font-weight: 700; }");
+	filterLeft->addWidget(filterAvailableLabel);
 	filterAvailable = new QListWidget(this);
 	filterAvailable->setMinimumHeight(140);
 	filterLeft->addWidget(filterAvailable, 1);
 	QVBoxLayout *filterRight = new QVBoxLayout();
-	filterRight->addWidget(i18n(new QLabel(this), "Actief"));
+	QLabel *filterActiveLabel = i18n(new QLabel(this), "Actief");
+	filterActiveLabel->setStyleSheet("QLabel { color: #e15b4c; font-weight: 700; }");
+	filterRight->addWidget(filterActiveLabel);
 	filterActive = new QListWidget(this);
 	filterActive->setMinimumHeight(140);
 	filterRight->addWidget(filterActive, 1);
@@ -3063,6 +3070,8 @@ void FrameSnedeWindow::buildUi()
 	QHBoxLayout *filterButtons = new QHBoxLayout();
 	filterAddButton = i18n(new QPushButton(this), "Toevoegen");
 	filterRemoveButton = i18n(new QPushButton(this), "Verwijderen");
+	paintOpen(filterAddButton);
+	paintDanger(filterRemoveButton);
 	filterButtons->addWidget(filterAddButton);
 	filterButtons->addWidget(filterRemoveButton);
 	filterButtons->addStretch(1);
@@ -3070,6 +3079,8 @@ void FrameSnedeWindow::buildUi()
 	QHBoxLayout *filterMoveButtons = new QHBoxLayout();
 	filterUpButton = i18n(new QPushButton(this), "Omhoog");
 	filterDownButton = i18n(new QPushButton(this), "Omlaag");
+	paintOrange(filterUpButton);
+	paintSearch(filterDownButton);
 	filterMoveButtons->addWidget(filterUpButton);
 	filterMoveButtons->addWidget(filterDownButton);
 	filterMoveButtons->addStretch(1);
