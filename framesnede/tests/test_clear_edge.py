@@ -96,6 +96,12 @@ def test_rim_stays_on_the_hole_when_cream_separates_it_from_the_picture():
     assert hole.x + hole.w < 200
 
 
+def test_high_sensitivity_still_finds_a_pale_hole_in_a_light_border():
+    image = _frame(base=(176, 172, 186), hole=(196, 194, 210))
+    holes = find_clear_perforations(image, side="left", sensitivity=100)
+    assert len(holes) == 2
+
+
 def test_right_edge_anchors_the_inner_side():
     image = np.ascontiguousarray(_frame(base=(101, 156, 128), hole=(102, 181, 177))[:, ::-1])
     holes = find_clear_perforations(image, side="right")

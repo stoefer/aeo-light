@@ -8,7 +8,7 @@ niet een perforatiestap verspringt.
 
 from __future__ import annotations
 
-from .detect import SIDES, Perforation
+from .detect import SIDES, Perforation, find_perforations
 
 _PITCH_PER_HOLE = 7.490 / 1.270
 
@@ -46,6 +46,32 @@ def clean_pair(raw) -> dict | None:
         "primary_h": primary_h,
         "side": side,
     }
+
+
+def side_of_hole(x: int, y: int, w: int, h: int, width: int, height: int) -> str:
+    """De rand waar dit geplaatste vlak het dichtst bij ligt."""
+
+    center_x = x + w / 2.0
+    center_y = y + h / 2.0
+    distances = {
+        "left": center_x,
+        "right": max(0.0, width - center_x),
+        "top": center_y,
+        "bottom": max(0.0, height - center_y),
+    }
+    return min(distances, key=distances.get)
+
+
+def hole_from_rect(x: int, y: int, w: int, h: int, side: str) -> Perforation:
+    if side == "left":
+        anchor_x, anchor_y, name = x + w, y, "inner-top"
+    elif side == "right":
+        anchor_x, anchor_y, name = x, y, "inner-top"
+    elif side == "top":
+        anchor_x, anchor_y, name = x, y + h, "inner-left"
+    else:
+        anchor_x, anchor_y, name = x, y, "inner-left"
+    return Perforation(int(x), int(y), int(w), int(h), side, 1.0, int(anchor_x), int(anchor_y), name)
 
 
 def pitch_partner(primary: Perforation, holes: list[Perforation]) -> Perforation | None:
@@ -86,6 +112,30 @@ def pitch_partner(primary: Perforation, holes: list[Perforation]) -> Perforation
     if gap < along * 1.5:
         return None
     return hole
+
+
+def partner_for_placed(
+    rgb,
+    placed: Perforation,
+    holes: list[Perforation],
+    *,
+    band_fraction: float,
+    sensitivity: float,
+    edge: str,
+) -> Perforation | None:
+    """Zoek het andere gat vanaf het vlak dat de gebruiker heeft gezet."""
+
+    found = pitch_partner(placed, holes)
+    if found is not None:
+        return found
+    wider = find_perforations(
+        rgb,
+        side=placed.side,
+        band_fraction=band_fraction,
+        sensitivity=sensitivity,
+        edge=edge,
+    )
+    return pitch_partner(placed, wider)
 
 
 def choose_reference(

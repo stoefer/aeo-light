@@ -124,7 +124,37 @@ def _hits_on_side(
         return []
     base = _film_color(band, side)
     rise = np.maximum(band - base, 0.0).sum(axis=2)
-    threshold = clear_threshold(sensitivity)
+    hits = _hits_at_threshold(rise, bx, by, bw, bh, side, height, width, clear_threshold(sensitivity))
+    # Een hoge gevoeligheid laat een lichte rand soms aan het gat vastplakken.
+    # Dan opnieuw zoeken met een strengere drempel, tot de gewone drempel.
+    if not hits:
+        threshold = clear_threshold(sensitivity)
+        while threshold < clear_threshold(DEFAULT_SENSITIVITY) - 0.1:
+            threshold = min(clear_threshold(DEFAULT_SENSITIVITY), threshold + 6.0)
+            hits = _hits_at_threshold(rise, bx, by, bw, bh, side, height, width, threshold)
+            if hits:
+                break
+    if len(hits) >= 2:
+        paired = {id(hit) for pair in _pitch_pairs(hits) for hit in pair}
+        if paired:
+            for hit in hits:
+                if id(hit) in paired:
+                    hit.score += 1.0
+    hits.sort(key=lambda hit: hit.score, reverse=True)
+    return hits
+
+
+def _hits_at_threshold(
+    rise: np.ndarray,
+    bx: int,
+    by: int,
+    bw: int,
+    bh: int,
+    side: str,
+    height: int,
+    width: int,
+    threshold: float,
+) -> list[_Hit]:
     mask = (rise >= threshold).astype(np.uint8)
     kernel = np.ones((7, 7), np.uint8)
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
@@ -139,7 +169,8 @@ def _hits_on_side(
         if area < min_area or area > max_area or w < 8 or h < 8:
             continue
         fill = area / float(w * h)
-        if fill < 0.72 or not _matches_perf_shape(w, h, side):
+        # Een afgerond gat in een lichte rand vult het vlak minder dan een strak blok.
+        if fill < 0.60 or not _matches_perf_shape(w, h, side):
             continue
         outer_dist, inner_gap = _edge_distances(x, y, w, h, bw, bh, side)
         if inner_gap < 2:
@@ -169,13 +200,6 @@ def _hits_on_side(
         )
         confidence = float(np.clip(0.55 * contrast + 0.25 * fill + 0.20 * aspect_score, 0, 1))
         hits.append(_Hit(bx + x, by + y, w, h, side, score, confidence))
-    if len(hits) >= 2:
-        paired = {id(hit) for pair in _pitch_pairs(hits) for hit in pair}
-        if paired:
-            for hit in hits:
-                if id(hit) in paired:
-                    hit.score += 1.0
-    hits.sort(key=lambda hit: hit.score, reverse=True)
     return hits
 
 

@@ -169,6 +169,8 @@ private:
 	QRect partnerRect() const;
 	QString pairQuery() const;
 	QString secondQuery() const;
+	QString holeQuery() const;
+	QString nearestSide(const QRect &hole) const;
 	QJsonObject pairObject() const;
 	void clearRepair();
 	void setRepairRect(int x0, int y0, int x1, int y1);
@@ -586,6 +588,8 @@ private:
 	bool cropLocked = false;
 	bool hideMasks = false;
 	bool pairOn = false;
+	bool pairPending = false;
+	QRect pendingManual;
 	bool secondOn = false;
 	bool haveDetect = false;
 	bool havePartner = false;
