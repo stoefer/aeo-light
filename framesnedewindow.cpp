@@ -115,12 +115,11 @@ bool sameFaultSet(const QHash<QString, QString> &left, const QHash<QString, QStr
 QString buttonChrome(const QString &fill, const QString &ink, const QString &pressed, const QString &disabled)
 {
 	return QString(
-			"QPushButton { background: %1; color: %2; padding: 2px 6px; font-weight: 500;"
-			" border: 3px outset #d8d8d8; }"
+			"QPushButton { background: %1; color: %2; padding: 3px 8px; font-weight: 500;"
+			" border: 1px solid #2c2c2c; }"
 			"QPushButton:hover { background: %1; }"
-			"QPushButton:pressed, QPushButton[held=\"true\"] { background: %3;"
-			" border: 3px inset #d8d8d8; padding-top: 3px; padding-left: 7px; }"
-			"QPushButton:disabled { background: %4; color: #c8c0b0; border: 3px outset #8a8a8a; }")
+			"QPushButton:pressed, QPushButton[held=\"true\"] { background: %3; border: 1px solid #1a1a1a; }"
+			"QPushButton:disabled { background: %4; color: #c8c0b0; border: 1px solid #4a4a4a; }")
 			.arg(fill, ink, pressed, disabled);
 }
 
@@ -240,40 +239,45 @@ void keepTabTextWhole(QTabWidget *tabs)
 	tabs->tabBar()->updateGeometry();
 }
 
+void paintDisplay(QLabel *label)
+{
+	QFont font = label->font();
+	font.setBold(true);
+	label->setFont(font);
+	label->setAlignment(Qt::AlignCenter);
+	label->setStyleSheet(
+			"QLabel { background: transparent; color: palette(window-text); font-weight: 700;"
+			" padding: 3px 6px; border: 1px solid #8a8a8a; }");
+}
+
 void paintCount(QLabel *label, bool large, const QString &fill, const QString &ink, const QString &border)
 {
-	label->setAlignment(Qt::AlignCenter);
-	label->setWordWrap(large);
-	label->setStyleSheet(QString(
-			"QLabel { background: %1; color: %2; padding: %4px %5px; font-size: %6px;"
-			" border: 3px inset %3; }")
-			.arg(fill, ink, border)
-			.arg(large ? 8 : 2)
-			.arg(large ? 6 : 6)
-			.arg(large ? 15 : 11));
-	if(!large)
-	{
-		label->setFixedHeight(28);
-		label->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
-	}
+	Q_UNUSED(large);
+	Q_UNUSED(fill);
+	Q_UNUSED(ink);
+	Q_UNUSED(border);
+	label->setWordWrap(true);
+	paintDisplay(label);
 }
 
 void paintRangeDisplay(QSpinBox *spin, const QString &caption)
 {
+	QFont font = spin->font();
+	font.setBold(true);
+	spin->setFont(font);
 	spin->setPrefix(caption);
 	spin->setAlignment(Qt::AlignCenter);
 	spin->setButtonSymbols(QAbstractSpinBox::NoButtons);
 	spin->setStyleSheet(
-			"QSpinBox { background: #5c5c5c; color: #ffffff; padding: 2px 4px; font-size: 11px;"
-			" border: 3px inset #c8c8c8; }"
-			"QSpinBox:disabled { background: #4a4a4a; color: #e4e4e4; }");
-	spin->setMinimumHeight(28);
+			"QSpinBox { background: transparent; color: palette(window-text); font-weight: 700;"
+			" padding: 3px 6px; border: 1px solid #8a8a8a; }"
+			"QSpinBox:disabled { color: #8a8a8a; }");
 }
 
 void paintEta(QLabel *label)
 {
 	label->setWordWrap(true);
-	label->setStyleSheet("QLabel { color: #f0c14a; font-size: 12px; }");
+	paintDisplay(label);
 	label->setText(QObject::tr("Resterende tijd: -"));
 }
 
@@ -2268,7 +2272,7 @@ QGroupBox *i18nGroup(QWidget *parent, const char *source)
 	box->setProperty("i18nSource", QByteArray(source));
 	box->setTitle(QCoreApplication::translate("QDialog", source));
 	box->setStyleSheet(
-			"QGroupBox { border: 2px groove #b0b0b0;"
+			"QGroupBox { border: 1px solid #8a8a8a;"
 			" margin-top: 12px; padding: 8px 4px 4px 4px; }"
 			"QGroupBox::title { subcontrol-origin: margin; left: 8px; padding: 0 4px; color: #f2d48a; }");
 	return box;
@@ -2287,7 +2291,7 @@ void FrameSnedeWindow::buildUi()
 	setStyleSheet(
 			"QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QListWidget {"
 			" background: #3a3a3a; color: #f0f0f0; padding: 2px 4px;"
-			" border: 3px inset #c8c8c8; }"
+			" border: 1px solid #8a8a8a; }"
 			"QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled {"
 			" background: #333333; color: #c8c0b0; }");
 	view = new FrameSnedeView(this);
@@ -2343,6 +2347,7 @@ void FrameSnedeWindow::buildUi()
 	outputEdit = new QLineEdit(this);
 	outputEdit->setReadOnly(true);
 	countLabel = i18n(new QLabel(this), "Geen bronmap");
+	paintDisplay(countLabel);
 	processSummary = new QLabel(this);
 	processSummary->setWordWrap(true);
 	chooseSourceButton = i18n(new QPushButton(this), "Kies bronmap");
@@ -2355,7 +2360,7 @@ void FrameSnedeWindow::buildUi()
 	restoreButton = i18n(new QPushButton(this), "Zet vorige foute frames terug");
 	resetButton = i18n(new QPushButton(this), "Zet lijnen op het voorstel");
 	drawFrameButton = i18n(new QPushButton(this), "Teken frame");
-	paintGold(drawFrameButton);
+	paintOpen(drawFrameButton);
 	stopButton = i18n(new QPushButton(this), "Stop");
 	paintDanger(stopButton);
 	sectionStopButton = i18n(new QPushButton(this), "Stop");
@@ -2373,22 +2378,17 @@ void FrameSnedeWindow::buildUi()
 	closeProjectButton = i18n(new QPushButton(this), "Close project");
 	projectNameEdit = new QLineEdit(this);
 	projectList = new QComboBox(this);
-	paintDanger(scanButton);
-	paintDanger(folderButton);
-	paintDanger(wipeButton);
-	paintGold(rescanButton);
-	paintGold(restoreButton);
-	paintGold(moveButton);
-	paintDanger(saveProjectButton);
+	paintOpen(scanButton);
+	paintOpen(folderButton);
+	paintOpen(rescanButton);
+	paintOpen(restoreButton);
+	paintOpen(moveButton);
+	paintOpen(saveProjectButton);
 	paintOpen(openProjectButton);
-	paintFresh(closeProjectButton);
-	paintGold(prevButton);
-	paintGold(nextButton);
-	paintGold(gotoButton);
 	findDupButton = i18n(new QPushButton(this), "Zoek identieke frames");
 	extractDupButton = i18n(new QPushButton(this), "Verplaats naar dubbel");
-	paintDanger(findDupButton);
-	paintGold(extractDupButton);
+	paintOpen(findDupButton);
+	paintOpen(extractDupButton);
 	shiftSpin = new QSpinBox(this);
 	shiftSpin->setRange(0, 4000);
 	shiftSpin->setProperty("i18nSpecial", QByteArray("automatisch")); shiftSpin->setSpecialValueText(tr("automatisch"));
@@ -2420,9 +2420,8 @@ void FrameSnedeWindow::buildUi()
 	saveFormatButton = i18n(new QPushButton(this), "Bewaar formaat");
 	useFormatButton = i18n(new QPushButton(this), "Gebruik formaat");
 	deleteFormatButton = i18n(new QPushButton(this), "Wis formaat");
-	paintGold(saveFormatButton);
+	paintOpen(saveFormatButton);
 	paintOpen(useFormatButton);
-	paintDanger(deleteFormatButton);
 	rangeFromSpin = new QSpinBox(this);
 	rangeToSpin = new QSpinBox(this);
 	sourceRangeFrom = new QSpinBox(this);
@@ -2448,14 +2447,14 @@ void FrameSnedeWindow::buildUi()
 	sourceScanButton = i18n(new QPushButton(this), "Zoek foute frames");
 	sourceRescanButton = i18n(new QPushButton(this), "Her-scan de hele map");
 	sourceRangeButton = i18n(new QPushButton(this), "Her-scan dit bereik");
-	paintOrange(rangeButton);
-	paintDanger(sourceScanButton);
-	paintGold(sourceRescanButton);
-	paintOrange(sourceRangeButton);
+	paintOpen(rangeButton);
+	paintOpen(sourceScanButton);
+	paintOpen(sourceRescanButton);
+	paintOpen(sourceRangeButton);
 	auto makeHold = [this](QPushButton *&pause, QPushButton *&resume) {
 		pause = i18n(new QPushButton(this), "Pauze");
 		resume = i18n(new QPushButton(this), "Ga verder");
-		paintFresh(pause);
+		paintOpen(pause);
 		paintOpen(resume);
 	};
 	makeHold(processPauseButton, processResumeButton);
@@ -2470,14 +2469,13 @@ void FrameSnedeWindow::buildUi()
 	tweenSpanSpin->setValue(1);
 	tweenCountSpin->setValue(1);
 	tweenButton = i18n(new QPushButton(this), "Maak tussenframes");
-	paintGold(tweenButton);
+	paintOpen(tweenButton);
 	repairButton = i18n(new QPushButton(this), "Teken herstelvak");
 	clearRepairButton = i18n(new QPushButton(this), "Wis herstelvak");
 	spotButton = i18n(new QPushButton(this), "Teken vulvlak");
 	clearSpotButton = i18n(new QPushButton(this), "Wis vulvlak");
-	paintOrange(repairButton);
-	paintOrange(spotButton);
-	paintDanger(clearRepairButton);
+	paintOpen(repairButton);
+	paintOpen(spotButton);
 	repairFeatherSpin = new QSpinBox(this);
 	repairFeatherSpin->setRange(0, 80);
 	repairFeatherSpin->setValue(20);
@@ -2562,8 +2560,7 @@ void FrameSnedeWindow::buildUi()
 	imprintEnd->setValue(1000000);
 	addImprintButton = i18n(new QPushButton(this), "Tekst toevoegen");
 	removeImprintButton = i18n(new QPushButton(this), "Weg");
-	paintGold(addImprintButton);
-	paintDanger(removeImprintButton);
+	paintOpen(addImprintButton);
 
 	edgeBox = new QComboBox(this);
 	addI18nItem(edgeBox, "Donkere rand, licht gat", QString("dark"));
@@ -2581,6 +2578,7 @@ void FrameSnedeWindow::buildUi()
 	sensitivitySlider->setRange(0, 100);
 	sensitivitySlider->setValue(sensitivity);
 	sensitivityLabel = new QLabel(QString::number(sensitivity), this);
+	paintDisplay(sensitivityLabel);
 	pairBox = i18n(new QCheckBox(this), "Tweede referentie");
 	pairBox->setStyleSheet(
 			"QCheckBox { color: #d7ffe4; font-size: 14px; font-weight: 600; padding: 6px 4px; spacing: 8px; }");
@@ -2598,10 +2596,12 @@ void FrameSnedeWindow::buildUi()
 	pairSlider->setRange(0, 100);
 	pairSlider->setValue(pairSens);
 	pairLabel = new QLabel(QString::number(pairSens), this);
+	paintDisplay(pairLabel);
 	bandSlider = new QSlider(Qt::Horizontal, this);
 	bandSlider->setRange(8, 50);
 	bandSlider->setValue(36);
 	bandLabel = new QLabel("36%", this);
+	paintDisplay(bandLabel);
 	padLeftSpin = new QSpinBox(this);
 	padRightSpin = new QSpinBox(this);
 	padTopSpin = new QSpinBox(this);
@@ -2630,6 +2630,7 @@ void FrameSnedeWindow::buildUi()
 		lockBox->setMinimumWidth(metrics.boundingRect(lockBox->text()).width() + 48);
 	}
 	cropSize = i18n(new QLabel(this), "Nog geen kader");
+	paintDisplay(cropSize);
 	lineHint = new QLabel(this);
 	lineHint->setWordWrap(true);
 	scanSummary = new QLabel(this);
@@ -2639,6 +2640,7 @@ void FrameSnedeWindow::buildUi()
 	faultList->setSelectionMode(QAbstractItemView::ExtendedSelection);
 	frameLabel = i18n(new QLabel(this), "Geen frame");
 	frameLabel->setWordWrap(true);
+	paintDisplay(frameLabel);
 	skippedBox = i18n(new QCheckBox(this), "Alleen door foute frames");
 	faultBrowseBox = i18n(new QCheckBox(this), "Alleen door foute frames");
 	statusLabel = new QLabel(this);
@@ -2658,6 +2660,7 @@ void FrameSnedeWindow::buildUi()
 	QHBoxLayout *projectButtons = new QHBoxLayout();
 	projectButtons->addWidget(openProjectButton);
 	projectButtons->addWidget(closeProjectButton);
+	projectButtons->addStretch(1);
 	projectGroupLayout->addLayout(projectButtons);
 	projectLayout->addWidget(projectGroup);
 	projectLayout->addStretch(1);
@@ -2669,9 +2672,11 @@ void FrameSnedeWindow::buildUi()
 	QHBoxLayout *sourceRow = new QHBoxLayout();
 	sourceRow->addWidget(sourceEdit, 1);
 	sourceRow->addWidget(chooseSourceButton);
+	sourceRow->setAlignment(chooseSourceButton, Qt::AlignRight | Qt::AlignVCenter);
 	QHBoxLayout *outputRow = new QHBoxLayout();
 	outputRow->addWidget(outputEdit, 1);
 	outputRow->addWidget(chooseOutputButton);
+	outputRow->setAlignment(chooseOutputButton, Qt::AlignRight | Qt::AlignVCenter);
 	folderLayout->addLayout(sourceRow);
 	QHBoxLayout *bigCounts = new QHBoxLayout();
 	bigCounts->addWidget(inputCountDisplay, 1);
@@ -2686,10 +2691,12 @@ void FrameSnedeWindow::buildUi()
 	QHBoxLayout *cropTools = new QHBoxLayout();
 	cropTools->addWidget(sectionStopButton);
 	cropTools->addWidget(resetInputsButton);
+	cropTools->addStretch(1);
 	cropLayout->addLayout(cropTools);
 	QHBoxLayout *undoRow = new QHBoxLayout();
 	undoRow->addWidget(undoButton);
 	undoRow->addWidget(redoButton);
+	undoRow->addStretch(1);
 	cropLayout->addLayout(undoRow);
 	cropLayout->addWidget(referenceBox);
 	QHBoxLayout *referenceRow = new QHBoxLayout();
@@ -2704,6 +2711,7 @@ void FrameSnedeWindow::buildUi()
 	QHBoxLayout *processHold = new QHBoxLayout();
 	processHold->addWidget(processPauseButton);
 	processHold->addWidget(processResumeButton);
+	processHold->addStretch(1);
 	cropLayout->addLayout(processHold);
 	cropLayout->addWidget(processEta);
 	cropLayout->addWidget(processSummary);
@@ -2718,11 +2726,11 @@ void FrameSnedeWindow::buildUi()
 	mp4FpsSpin->setSuffix(tr(" fps"));
 	mp4Row->addWidget(mp4FpsSpin);
 	mp4Button = i18n(new QPushButton(this), "Maak MP4");
-	paintGold(mp4Button);
+	paintOpen(mp4Button);
 	mp4Row->addWidget(mp4Button);
 	mp4Layout->addLayout(mp4Row);
 	mp4Eta = i18n(new QLabel(mp4Group), "Resterende tijd: -");
-	mp4Eta->setWordWrap(true);
+	paintEta(mp4Eta);
 	mp4Layout->addWidget(mp4Eta);
 	sourceLayout->addWidget(mp4Group);
 	QGroupBox *faultSearchGroup = i18nGroup(sourceTab, "Foute frames");
@@ -2734,6 +2742,7 @@ void FrameSnedeWindow::buildUi()
 	QHBoxLayout *scanHold = new QHBoxLayout();
 	scanHold->addWidget(sourceScanPauseButton);
 	scanHold->addWidget(sourceScanResumeButton);
+	scanHold->addStretch(1);
 	faultSearchLayout->addLayout(scanHold);
 	sourceLayout->addWidget(faultSearchGroup);
 	QGroupBox *dupGroup = i18nGroup(sourceTab, "Dubbele frames");
@@ -2752,6 +2761,7 @@ void FrameSnedeWindow::buildUi()
 	QHBoxLayout *dupHold = new QHBoxLayout();
 	dupHold->addWidget(dupPauseButton);
 	dupHold->addWidget(dupResumeButton);
+	dupHold->addStretch(1);
 	dupLayout->addLayout(dupHold);
 	dupLayout->addWidget(dupEta);
 	dupLayout->addWidget(dupSummary);
@@ -2767,6 +2777,7 @@ void FrameSnedeWindow::buildUi()
 	QHBoxLayout *rescanHold = new QHBoxLayout();
 	rescanHold->addWidget(sourceRescanPauseButton);
 	rescanHold->addWidget(sourceRescanResumeButton);
+	rescanHold->addStretch(1);
 	rescanLayout->addLayout(rescanHold);
 	QHBoxLayout *sourceRangeRow = new QHBoxLayout();
 	sourceRangeRow->addWidget(sourceRangeFrom, 1);
@@ -2776,6 +2787,7 @@ void FrameSnedeWindow::buildUi()
 	QHBoxLayout *rangeHold = new QHBoxLayout();
 	rangeHold->addWidget(sourceRangePauseButton);
 	rangeHold->addWidget(sourceRangeResumeButton);
+	rangeHold->addStretch(1);
 	rescanLayout->addLayout(rangeHold);
 	sourceLayout->addWidget(rescanGroup);
 	sourceLayout->addStretch(1);
@@ -2851,6 +2863,7 @@ void FrameSnedeWindow::buildUi()
 	QHBoxLayout *formatButtons = new QHBoxLayout();
 	formatButtons->addWidget(useFormatButton);
 	formatButtons->addWidget(deleteFormatButton);
+	formatButtons->addStretch(1);
 	formatLayout->addLayout(formatButtons);
 	lineLayout->addWidget(formatGroup);
 	lineLayout->addStretch(1);
@@ -2883,6 +2896,7 @@ void FrameSnedeWindow::buildUi()
 	QHBoxLayout *moveRow = new QHBoxLayout();
 	moveRow->addWidget(wipeButton);
 	moveRow->addWidget(moveButton);
+	moveRow->addStretch(1);
 	moveLayout->addLayout(moveRow);
 	moveLayout->addWidget(faultList, 1);
 	faultLayout->addWidget(moveGroup, 1);
@@ -2916,12 +2930,14 @@ void FrameSnedeWindow::buildUi()
 	filterRemoveButton = i18n(new QPushButton(this), "Verwijderen");
 	filterButtons->addWidget(filterAddButton);
 	filterButtons->addWidget(filterRemoveButton);
+	filterButtons->addStretch(1);
 	filterListLayout->addLayout(filterButtons);
 	QHBoxLayout *filterMoveButtons = new QHBoxLayout();
 	filterUpButton = i18n(new QPushButton(this), "Omhoog");
 	filterDownButton = i18n(new QPushButton(this), "Omlaag");
 	filterMoveButtons->addWidget(filterUpButton);
 	filterMoveButtons->addWidget(filterDownButton);
+	filterMoveButtons->addStretch(1);
 	filterListLayout->addLayout(filterMoveButtons);
 	filterLayout->addWidget(filterListGroup, 1);
 	filterValueLabel = i18n(new QLabel(this), "Waarde");
@@ -3007,6 +3023,7 @@ void FrameSnedeWindow::buildUi()
 	QHBoxLayout *imprintAddRow = new QHBoxLayout();
 	imprintAddRow->addWidget(addImprintButton);
 	imprintAddRow->addWidget(removeImprintButton);
+	imprintAddRow->addStretch(1);
 	textLayout->addLayout(imprintAddRow);
 	textLayout->addWidget(imprintText);
 	QFormLayout *imprintForm = new QFormLayout();
@@ -3092,9 +3109,7 @@ void FrameSnedeWindow::buildUi()
 	fillCornerLabel = new QLabel(fillGroup);
 	fillCornerLabel->setAlignment(Qt::AlignCenter);
 	fillCornerLabel->setMinimumWidth(28);
-	fillCornerLabel->setStyleSheet(
-			"QLabel { color: #f2d48a; font-weight: 600; background: #333333; padding: 2px 4px;"
-			" border: 3px inset #c8c8c8; }");
+	paintDisplay(fillCornerLabel);
 	fillDrawButton = i18n(new QPushButton(fillGroup), "Teken opvuldeel");
 	fillClearButton = i18n(new QPushButton(fillGroup), "Wis opvuldeel");
 	QHBoxLayout *fillChoice = new QHBoxLayout();
@@ -3104,6 +3119,7 @@ void FrameSnedeWindow::buildUi()
 	QHBoxLayout *fillRow = new QHBoxLayout();
 	fillRow->addWidget(fillDrawButton);
 	fillRow->addWidget(fillClearButton);
+	fillRow->addStretch(1);
 	fillLayout->addLayout(fillRow);
 	perfLayout->addWidget(fillGroup);
 	QGroupBox *repairGroup = i18nGroup(perfTab, "Herstel");
@@ -3111,6 +3127,7 @@ void FrameSnedeWindow::buildUi()
 	QHBoxLayout *repairRow = new QHBoxLayout();
 	repairRow->addWidget(repairButton);
 	repairRow->addWidget(clearRepairButton);
+	repairRow->addStretch(1);
 	repairLayout->addLayout(repairRow);
 	QHBoxLayout *featherRow = new QHBoxLayout();
 	featherRow->addWidget(i18n(new QLabel(repairGroup), "Zachte rand"));
@@ -3125,6 +3142,7 @@ void FrameSnedeWindow::buildUi()
 	QHBoxLayout *spotRow = new QHBoxLayout();
 	spotRow->addWidget(spotButton);
 	spotRow->addWidget(clearSpotButton);
+	spotRow->addStretch(1);
 	spotLayout->addLayout(spotRow);
 	QHBoxLayout *spotRangeRow = new QHBoxLayout();
 	spotRangeRow->addWidget(i18n(new QLabel(spotGroup), "Vulbereik"));
@@ -3636,9 +3654,15 @@ void FrameSnedeWindow::buildUi()
 		if(plainButtons.at(i)->styleSheet().isEmpty())
 			paintPlain(plainButtons.at(i));
 	}
-	statusLabel->setStyleSheet(
-			"QLabel { background: #333333; color: #f0f0f0; padding: 2px 4px;"
-			" border: 3px inset #c8c8c8; }");
+	paintDisplay(statusLabel);
+	paintOpen(chooseSourceButton);
+	paintOpen(chooseOutputButton);
+	paintOpen(fillDrawButton);
+	paintOpen(clonePrevButton);
+	paintOpen(cloneNextButton);
+	paintOpen(restoreFixedButton);
+	paintOpen(restoreDamagedButton);
+	paintOpen(watermarkLogoButton);
 	paintButtons();
 	syncView();
 	ButtonHelp::apply(this);
@@ -3758,32 +3782,65 @@ void FrameSnedeWindow::fitSidePanel()
 		width = tabs->tabBar()->sizeHint().width();
 	width += 8;
 	int panel = width;
-	const QList<QPushButton *> buttons = sidePanel->findChildren<QPushButton *>();
-	int textWidth = 0;
+	const QList<QPushButton *> buttons = findChildren<QPushButton *>();
 	int textHeight = 0;
+	for(int i = 0; i < buttons.size(); ++i)
+	{
+		const QFontMetrics metrics(buttons.at(i)->font());
+		textHeight = qMax(textHeight, metrics.height());
+	}
+	const int buttonHeight = textHeight + 12;
+	int widest = 0;
 	for(int i = 0; i < buttons.size(); ++i)
 	{
 		QPushButton *button = buttons.at(i);
 		const QFontMetrics metrics(button->font());
-		textWidth = qMax(textWidth, metrics.boundingRect(button->text()).width());
-		textHeight = qMax(textHeight, metrics.height());
+		const int buttonWidth = metrics.boundingRect(button->text()).width() + 22;
+		button->setFixedSize(buttonWidth, buttonHeight);
+		button->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+		if(sidePanel->isAncestorOf(button) && !button->isHidden())
+			widest = qMax(widest, buttonWidth);
 	}
-	const char *alternates[] = {
-		"Sleep het opvuldeel", "Vervang opvuldeel", "Teken opvuldeel",
-		"Sleep het vlak", "Ja, wis", "Kopieer van vorig frame",
-		"Kopieer van volgend frame", "Wis formaat", "Wis frame"
-	};
-	if(!buttons.isEmpty())
+	panel = qMax(panel, widest + 28);
+	const QList<QHBoxLayout *> rows = sidePanel->findChildren<QHBoxLayout *>();
+	for(int i = 0; i < rows.size(); ++i)
 	{
-		const QFontMetrics metrics(buttons.first()->font());
-		for(int i = 0; i < 9; ++i)
-			textWidth = qMax(textWidth, metrics.boundingRect(tr(alternates[i])).width());
+		QHBoxLayout *row = rows.at(i);
+		int need = 0;
+		int shown = 0;
+		for(int j = 0; j < row->count(); ++j)
+		{
+			QWidget *widget = row->itemAt(j)->widget();
+			if(!widget || widget->isHidden())
+				continue;
+			if(qobject_cast<QPushButton *>(widget))
+				need += widget->width();
+			else if(widget->sizePolicy().horizontalPolicy() == QSizePolicy::Expanding
+					|| widget->sizePolicy().horizontalPolicy() == QSizePolicy::MinimumExpanding)
+				need += 72;
+			else
+				need += widget->minimumSizeHint().width();
+			++shown;
+		}
+		if(shown > 1)
+			need += row->spacing() * (shown - 1);
+		panel = qMax(panel, need + 36);
 	}
-	const int buttonWidth = textWidth + 18;
-	const int buttonHeight = textHeight + 16;
-	for(int i = 0; i < buttons.size(); ++i)
-		buttons.at(i)->setFixedSize(buttonWidth, buttonHeight);
-	panel = qMax(panel, buttonWidth * 2 + 28);
+	const QList<QLayout *> layouts = findChildren<QLayout *>();
+	for(int i = 0; i < layouts.size(); ++i)
+	{
+		QLayout *layout = layouts.at(i);
+		for(int j = 0; j < layout->count(); ++j)
+		{
+			QWidget *widget = layout->itemAt(j)->widget();
+			if(!qobject_cast<QPushButton *>(widget))
+				continue;
+			if(widget == chooseSourceButton || widget == chooseOutputButton)
+				layout->setAlignment(widget, Qt::AlignRight | Qt::AlignVCenter);
+			else
+				layout->setAlignment(widget, Qt::AlignLeft | Qt::AlignVCenter);
+		}
+	}
 	const QList<QCheckBox *> boxes = sidePanel->findChildren<QCheckBox *>();
 	for(int i = 0; i < boxes.size(); ++i)
 	{
@@ -4108,10 +4165,11 @@ void FrameSnedeWindow::setStatus(const QString &text, bool error)
 {
 	const QByteArray bytes = text.toUtf8();
 	statusLabel->setText(QCoreApplication::translate("QDialog", bytes.constData()));
-	statusLabel->setStyleSheet(QString(
-			"QLabel { background: #333333; color: %1; padding: 2px 4px;"
-			" border: 3px inset #c8c8c8; }")
-			.arg(error ? QString("#e15b4c") : QString("#f0f0f0")));
+	paintDisplay(statusLabel);
+	if(error)
+		statusLabel->setStyleSheet(
+				"QLabel { background: transparent; color: #e15b4c; font-weight: 700;"
+				" padding: 3px 6px; border: 1px solid #8a8a8a; }");
 }
 
 void FrameSnedeWindow::paintButtons()
@@ -4388,6 +4446,7 @@ void FrameSnedeWindow::paintButtons()
 	{
 		lineHint->setText(tr("Teken frame zet het kader met een rechthoek. Het groene vlak dekt de perforatie tot de rand. Sleep een zijde om die rand bij te stellen. Het kader volgt die hoek. De lijnen mogen een deel van de perforatie meenemen, links en rechts. Dat stuk wordt gevuld met het beeld ernaast."));
 	}
+	fitSidePanel();
 }
 
 void FrameSnedeWindow::syncView()
