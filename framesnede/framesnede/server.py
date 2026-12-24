@@ -42,7 +42,16 @@ from .watermark import clean_watermark
 from .pair import choose_reference, clean_pair, hole_from_rect, partner_for_placed, pitch_partner, side_of_hole
 from .filters import clean_filters
 from .repair import clean_repair
-from .framefix import apply_fix, damaged_names, find_frame, fixed_names, restore_damaged, restore_fixed, sequence_names
+from .framefix import (
+    apply_fix,
+    damaged_names,
+    find_frame,
+    fixed_names,
+    restore_damaged,
+    restore_fixed,
+    restored_for_crop,
+    sequence_names,
+)
 from .sequence import insert_frame, name_between, remove_frame
 from .tween import frames_between
 from .picker import pick_folder, windows_drives
@@ -79,6 +88,10 @@ def _idle_job() -> dict:
         "sensitivity": None,
         "band_fraction": None,
         "duplicates": [],
+        "frames": None,
+        "fixed": None,
+        "damaged": None,
+        "order": None,
     }
 
 
@@ -435,6 +448,10 @@ def _job_payload() -> dict:
     payload["skipped"] = [] if running else list(job_skipped)
     payload["duplicates"] = [] if running else duplicates
     payload["checked"] = [] if running else checked
+    if not running:
+        for key in ("frames", "fixed", "damaged", "order"):
+            if job.get(key) is not None:
+                payload[key] = list(job[key])
     return payload
 
 
@@ -1531,6 +1548,11 @@ def _start_job(payload: dict) -> dict:
                 raise ValueError("De uitsnede is te smal.")
             if batch_offsets.bottom - batch_offsets.top < 8:
                 raise ValueError("De uitsnede is te laag.")
+    if payload.get("place_fixed"):
+        range_names = set(restored_for_crop(input_dir))
+        _replace_open_frames(input_dir)
+        skip -= range_names
+        selection_batches = None
     STATE.cancel.clear()
     with STATE.lock:
         _remember_job(payload)
@@ -1662,6 +1684,11 @@ def _start_job(payload: dict) -> dict:
                     STATE.held = None
                 if save_error:
                     STATE.job["error"] = save_error
+                if payload.get("place_fixed") and input_dir is not None:
+                    STATE.job["frames"] = [path.name for path in list_frames(input_dir)]
+                    STATE.job["fixed"] = fixed_names(input_dir)
+                    STATE.job["damaged"] = damaged_names(input_dir)
+                    STATE.job["order"] = sequence_names(input_dir)
             STATE.pause_request = None
         except Exception as error:
             with STATE.lock:

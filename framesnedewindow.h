@@ -207,6 +207,8 @@ private:
 	void saveClone();
 	void restoreFixedFrames();
 	void restoreDamagedFrames();
+	void cropFixedFrames();
+	void noteFixLists(const QJsonObject &result);
 	void showCloneRects();
 	void takeFrameOrder(const QJsonObject &result);
 	QString neighborName(const QString &name, int direction) const;
@@ -493,7 +495,9 @@ private:
 	QPushButton *cloneNextButton = 0;
 	QPushButton *restoreFixedButton = 0;
 	QPushButton *restoreDamagedButton = 0;
+	QPushButton *cropFixedButton = 0;
 	QLabel *fixSummary = 0;
+	QStringList fixedNames;
 	QString cloneFrom;
 	QString cloneNeighbor;
 	QString cloneTarget;
@@ -672,6 +676,7 @@ private:
 	bool faultEditDirty = false;
 	bool faultCropHeld = false;
 	bool placingFixes = false;
+	bool placingFixed = false;
 	int sharedLeft = 0;
 	int sharedRight = 0;
 	int sharedTop = 0;

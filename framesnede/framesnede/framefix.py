@@ -162,6 +162,17 @@ def sequence_names(input_dir: Path) -> list[str]:
     return sorted(names, key=natural_key)
 
 
+def restored_for_crop(input_dir: Path) -> list[str]:
+    """Zet de goedgekeurde herstelde frames terug, zodat ze uitgesneden kunnen worden."""
+
+    input_dir = input_dir.resolve()
+    names = fixed_names(input_dir)
+    if not names:
+        raise ValueError("Er zijn geen herstelde frames om uit te snijden.")
+    restore_fixed(input_dir)
+    return names
+
+
 def restore_fixed(input_dir: Path) -> dict:
     """Zet de herstelde frames terug bij de andere filmframes."""
 

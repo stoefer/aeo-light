@@ -981,3 +981,93 @@ def test_each_selection_batch_keeps_its_own_frame_and_perforation(tmp_path: Path
         server.shutdown()
         server.server_close()
         reset_state()
+
+
+def test_approved_restored_frame_is_cropped_into_the_output(tmp_path: Path):
+    reset_state()
+    server = serve(0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        source = tmp_path / "scans"
+        source.mkdir()
+        for index, shift in enumerate(DEMO_SHIFTS[:3], start=1):
+            image, _ = make_scan(shift=shift)
+            Image.fromarray(image, mode="RGB").save(source / f"frame_{index:04d}.png")
+
+        opened = _request(base, "/api/open", {"path": str(source)})
+        assert opened["count"] == 3
+        first = _request(base, "/api/frame?index=0&side=left&band=0.36")
+        perf = first["perforation"]
+        box = first["suggestion"]
+        offsets = {
+            "left": box["left"] - perf["anchor_x"],
+            "right": box["right"] - perf["anchor_x"],
+            "top": box["top"] - perf["anchor_y"],
+            "bottom": box["bottom"] - perf["anchor_y"],
+        }
+        target = tmp_path / "uitsnede"
+        job_body = {
+            "output_dir": str(target),
+            "side": "left",
+            "band": 0.36,
+            "offsets": offsets,
+            "reference_size": {"width": first["width"], "height": first["height"]},
+        }
+        _request(base, "/api/process", job_body)
+        deadline = time.time() + 30
+        job = {}
+        while time.time() < deadline:
+            job = _request(base, "/api/job")
+            if not job["running"]:
+                break
+            time.sleep(0.05)
+        assert job["succeeded"] == 3
+        previous = (target / "frame_0002.png").read_bytes()
+        Image.new("RGB", (12, 12), (1, 2, 3)).save(target / "frame_0002.png")
+        stale = (target / "frame_0002.png").read_bytes()
+
+        fixed = _request(
+            base,
+            "/api/frame/fix",
+            {
+                "name": "frame_0002.png",
+                "patches": [{"neighbor": "frame_0001.png", "left": 40, "top": 40, "right": 80, "bottom": 80}],
+            },
+        )
+        assert "frame_0002.png" not in fixed["frames"]
+        assert "frame_0002.png" in fixed["fixed"]
+        restored = source / "fixed frames" / "frame_0002.png"
+        picture = Image.open(restored).convert("RGB")
+        mark = (220, 30, 40)
+        for x in range(picture.size[0] // 2 - 4, picture.size[0] // 2 + 4):
+            for y in range(picture.size[1] // 2 - 4, picture.size[1] // 2 + 4):
+                picture.putpixel((x, y), mark)
+        picture.save(restored)
+
+        _request(base, "/api/process", {**job_body, "place_fixed": True})
+        deadline = time.time() + 30
+        job = {}
+        while time.time() < deadline:
+            job = _request(base, "/api/job")
+            if not job["running"]:
+                break
+            time.sleep(0.05)
+        assert job.get("error") in (None, "")
+        assert job["succeeded"] == 1
+        assert "frame_0002.png" in job["frames"]
+        assert job["fixed"] == []
+        assert (source / "frame_0002.png").is_file()
+        assert not (source / "fixed frames" / "frame_0002.png").exists()
+        assert (source / "Beschadigde frames" / "frame_0002.png").is_file()
+        cropped = Image.open(target / "frame_0002.png").convert("RGB")
+        assert (target / "frame_0002.png").read_bytes() != stale
+        assert (target / "frame_0002.png").read_bytes() != previous
+        colors = {cropped.getpixel((x, y)) for x in range(cropped.size[0]) for y in range(cropped.size[1])}
+        assert mark in colors
+        assert (target / "frame_0001.png").is_file()
+    finally:
+        server.shutdown()
+        server.server_close()
+        reset_state()

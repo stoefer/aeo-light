@@ -895,5 +895,12 @@ static const Phrase kPhrases[] = {
 	{ "Groot", "Large", "" },
 	{ "Extra groot", "Extra large", "" },
 	{ "Voor 4K-schermen kun je een groter lettertype kiezen. Dat geldt voor alle teksten.", "For 4K screens you can choose a larger font. It applies to every text.", "" },
+	{ "Snij herstelde frames uit", "Crop restored frames", "" },
+	{ "Snij de goedgekeurde herstelde frames uit en bewaar ze in de doelmap.", "Crop the approved restored frames and save them in the output folder.", "" },
+	{ "Sleep een vlak. Dat stuk komt van het vorige of volgende frame op precies dezelfde plaats. Het herstelde frame gaat naar fixed frames. Het origineel gaat naar Beschadigde frames. Een getekend opvuldeel of vulvlak kun je verslepen en aan de randen groter of kleiner maken. Snij herstelde frames uit zet de goedgekeurde frames terug bij de film en bewaart de uitsnede in de doelmap.", "Drag an area. That piece comes from the previous or next frame in exactly the same place. The restored frame goes to fixed frames. The original goes to Beschadigde frames. A drawn fill piece or fill area can be dragged, and its edges change the size. Crop restored frames puts the approved frames back with the film and saves the crop in the output folder.", "" },
+	{ "Er zijn geen herstelde frames om uit te snijden.", "There are no restored frames to crop.", "" },
+	{ "Bezig met uitsnijden van de herstelde frames...", "Cropping the restored frames...", "" },
+	{ "%1 herstelde frames uitgesneden, %2 overgeslagen.", "%1 restored frames cropped, %2 skipped.", "" },
+	{ "Zet eerst de kant van de perforatie vast.", "Set the side of the perforation first.", "" },
 };
-static const int kPhraseCount = 896;
+static const int kPhraseCount = 903;
