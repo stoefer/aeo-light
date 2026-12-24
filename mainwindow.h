@@ -712,8 +712,9 @@ private:
 private:
 	void InstallFrameSnedeProjectMenu();
 	void InstallAppTabs();
-	FrameSnedeWindow *EnsureFrameSnede();
+	FrameSnedeWindow *EnsureFrameSnede(bool activate = true);
 	void OpenLinkedFrameSnede();
+	void SyncProgramPreviews();
 	void installLanguageChoice();
 	void attachCropStatus();
 	void retranslateChrome();

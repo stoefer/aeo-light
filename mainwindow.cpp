@@ -3949,6 +3949,7 @@ void MainWindow::SetupEmbeddedPreviewDock(const QString &sourceTitle)
 	frame_window->show();
 	previewDockWidget->show();
 	ApplyEmbeddedPreviewDockSizing(false);
+	SyncProgramPreviews();
 }
 
 void MainWindow::PositionPreviewWindowBesideMainWindow()
@@ -5173,7 +5174,9 @@ bool MainWindow::NewSource(QString filename, SourceFormat ft)
 				frame_window->show();
 				PositionPreviewWindowBesideMainWindow();
 			}
+			SyncProgramPreviews();
 			qApp->processEvents();
+			SyncProgramPreviews();
 
 			traceCurrentOperation = "Updating GUI controls for new source";
 			ui->frameInSpinBox->setValue(this->scan.inFile.FirstFrame());
@@ -12147,33 +12150,43 @@ void MainWindow::InstallAppTabs()
 		if(crop)
 			EnsureFrameSnede();
 		attachCropStatus();
-		if(crop)
-		{
-			if(previewDockWidget && previewDockWidget->isVisible())
-			{
-				previewHiddenForCrop = true;
-				previewDockWidget->hide();
-			}
-			else if(!previewDockWidget && frame_window && frame_window->isVisible())
-			{
-				previewHiddenForCrop = true;
-				frame_window->hide();
-			}
-		}
-		else if(previewHiddenForCrop)
-		{
-			previewHiddenForCrop = false;
-			if(previewDockWidget)
-				previewDockWidget->show();
-			else if(frame_window)
-				frame_window->show();
-		}
+		SyncProgramPreviews();
 	});
 }
 
-FrameSnedeWindow *MainWindow::EnsureFrameSnede()
+void MainWindow::SyncProgramPreviews()
 {
-	if(appTabs && framesnedePage)
+	const bool crop = appTabs && framesnedePage && appTabs->currentWidget() == framesnedePage;
+	if(crop)
+	{
+		if(previewDockWidget && previewDockWidget->isVisible())
+		{
+			previewHiddenForCrop = true;
+			previewDockWidget->hide();
+		}
+		if(frame_window && frame_window->isVisible())
+		{
+			previewHiddenForCrop = true;
+			frame_window->hide();
+		}
+		return;
+	}
+	if(!previewHiddenForCrop)
+		return;
+	previewHiddenForCrop = false;
+	if(previewDockWidget)
+		previewDockWidget->show();
+	if(frame_window)
+	{
+		frame_window->show();
+		if(!previewDockWidget)
+			PositionPreviewWindowBesideMainWindow();
+	}
+}
+
+FrameSnedeWindow *MainWindow::EnsureFrameSnede(bool activate)
+{
+	if(activate && appTabs && framesnedePage)
 		appTabs->setCurrentWidget(framesnedePage);
 	const QString folder = FrameSnedeDirectory();
 	if(folder.isEmpty())
@@ -12200,10 +12213,12 @@ FrameSnedeWindow *MainWindow::EnsureFrameSnede()
 			layout->addWidget(framesnedeWindow);
 		}
 	}
-	framesnedeWindow->show();
+	if(!appTabs || !framesnedePage || appTabs->currentWidget() == framesnedePage)
+		framesnedeWindow->show();
 	ButtonHelp::apply(framesnedeWindow);
 	attachCropStatus();
 	AppFont::apply(framesnedeWindow);
+	SyncProgramPreviews();
 	return framesnedeWindow;
 }
 
@@ -12211,12 +12226,13 @@ void MainWindow::OpenLinkedFrameSnede()
 {
 	if(pendingFrameSnedeProject.isEmpty())
 		return;
-	FrameSnedeWindow *window = EnsureFrameSnede();
+	FrameSnedeWindow *window = EnsureFrameSnede(false);
 	if(!window)
 		return;
 	window->setLinkedAeoProject(currentProjectFile);
 	window->setSuppressAeoLink(true);
 	window->openNamedProject(pendingFrameSnedeProject);
+	SyncProgramPreviews();
 }
 
 void MainWindow::OpenLinkedAeoProject(const QString &path)
