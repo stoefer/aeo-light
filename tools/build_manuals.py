@@ -77,7 +77,7 @@ EN = {
         (
             "What this program does",
             [
-                "Film restoration has two tabs. AEO-Light extracts the optical soundtrack and can write a video. Frame crop cuts each scanned frame to the picture, using the perforation as the anchor. F1 opens AEO-Light. F2 opens Frame crop. In Preferences, Window layout can put the preview full screen on a second monitor. The same choice can put AEO-Light on one screen and Frame crop on the other, without a full preview. Select language opens the language choice. Preferences also holds the language, the light or dark theme, the font, the font size, and the shortcuts.",
+                "Film restoration has two tabs. AEO-Light extracts the optical soundtrack and can write a video. Frame crop cuts each scanned frame to the picture, using the perforation as the anchor. F1 opens AEO-Light. F2 opens Frame crop. In Preferences, Window layout can put the preview full screen on a second monitor. The same choice can put AEO-Light on one screen and Frame crop on the other, without a full preview. Select language opens the language choice. Preferences also holds the language, the light or dark theme, the font, the font size, and the shortcuts. Preferences opens on the General tab, and the other tabs stay visible.",
                 "The program file is still named AEO-Light.exe. The window title follows the language: Film restoration in English, and Film restauratie in Dutch.",
             ],
             [],
@@ -169,7 +169,7 @@ NL = {
         (
             "Wat dit programma doet",
             [
-                "Film restauratie heeft twee tabbladen. AEO-Light haalt het optische geluid uit de film en kan een video schrijven. Frame crop snijdt elk gescand frame uit tot het beeld, met de perforatie als anker. F1 opent AEO-Light. F2 opent Frame crop. Onder Voorkeuren kan Vensterlayout de preview op volledig scherm op een tweede monitor zetten. Dezelfde keuze kan AEO-Light op het ene scherm en Frame crop op het andere scherm zetten, zonder volledige preview. Select language opent de taalkeuze. Voorkeuren bevat ook de taal, het lichte of donkere thema, het lettertype, de lettergrootte en de sneltoetsen.",
+                "Film restauratie heeft twee tabbladen. AEO-Light haalt het optische geluid uit de film en kan een video schrijven. Frame crop snijdt elk gescand frame uit tot het beeld, met de perforatie als anker. F1 opent AEO-Light. F2 opent Frame crop. Onder Voorkeuren kan Vensterlayout de preview op volledig scherm op een tweede monitor zetten. Dezelfde keuze kan AEO-Light op het ene scherm en Frame crop op het andere scherm zetten, zonder volledige preview. Select language opent de taalkeuze. Voorkeuren bevat ook de taal, het lichte of donkere thema, het lettertype, de lettergrootte en de sneltoetsen. Voorkeuren opent op het tabblad Algemeen, en de andere tabbladen blijven zichtbaar.",
                 "Het programmabestand heet nog AEO-Light.exe. De venstertitel volgt de taal: Film restauratie in het Nederlands, en Film restoration in het Engels.",
             ],
             [],
