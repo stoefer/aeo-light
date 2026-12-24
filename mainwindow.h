@@ -715,6 +715,9 @@ private:
 	FrameSnedeWindow *EnsureFrameSnede(bool activate = true);
 	void OpenLinkedFrameSnede();
 	void SyncProgramPreviews();
+	void ApplyProgramScreens();
+	QString windowLayoutMode() const;
+	bool cropOnOtherScreen() const;
 	void installLanguageChoice();
 	void attachCropStatus();
 	void retranslateChrome();
@@ -735,6 +738,8 @@ private:
 	QAction *frameOpenAction = 0;
 	QAction *frameCloseAction = 0;
 	QWidget *framesnedePage = 0;
+	QLabel *cropAwayLabel = 0;
+	bool cropDetached = false;
 
 };
 

@@ -3956,6 +3956,12 @@ void MainWindow::PositionPreviewWindowBesideMainWindow()
 {
 	if(!frame_window) return;
 	if(previewDockWidget) return;
+	if(!cropOnOtherScreen() && appTabs && framesnedePage
+			&& appTabs->currentWidget() == framesnedePage)
+	{
+		SyncProgramPreviews();
+		return;
+	}
 	if(!frame_window->isVisible()) return;
 	if(applyingWindowLayout) return;
 
@@ -4027,7 +4033,7 @@ void MainWindow::PositionPreviewWindowBesideMainWindow()
 	settings.endGroup();
 
 	const QList<QScreen*> screens = QGuiApplication::screens();
-	if(layoutMode == "dual" && screens.size() >= 2)
+	if((layoutMode == "dual" || layoutMode == "dual-full") && screens.size() >= 2)
 	{
 		int mainScreenIndex = dualSwap ? 1 : 0;
 		int previewScreenIndex = dualSwap ? 0 : 1;
@@ -4038,6 +4044,42 @@ void MainWindow::PositionPreviewWindowBesideMainWindow()
 
 		const QRect mainArea = screens.at(mainScreenIndex)->availableGeometry();
 		const QRect previewArea = screens.at(previewScreenIndex)->availableGeometry();
+		if(this->geometry() != mainArea)
+			this->setGeometry(mainArea);
+		if(layoutMode == "dual-full")
+		{
+			frame_window->setScreen(screens.at(previewScreenIndex));
+			frame_window->showFullScreen();
+		}
+		else
+		{
+			if(frame_window->visibility() == QWindow::FullScreen)
+				frame_window->showNormal();
+			placePreviewInArea(previewArea);
+		}
+		applyingWindowLayout = false;
+		return;
+	}
+	if(frame_window->visibility() == QWindow::FullScreen)
+		frame_window->showNormal();
+
+	if(layoutMode == "split-programs" && screens.size() >= 2)
+	{
+		int mainScreenIndex = dualSwap ? 1 : 0;
+		mainScreenIndex = std::max(0, std::min(mainScreenIndex, screens.size() - 1));
+		const QRect available = screens.at(mainScreenIndex)->availableGeometry();
+		const int splitGap = 10;
+		const int minMainWidth = std::max(560, available.width() / 3);
+		int previewFrameWidth = std::max(240, available.width() / 3);
+		int mainWidth = available.width() - splitGap - previewFrameWidth;
+		if(mainWidth < minMainWidth)
+			mainWidth = minMainWidth;
+		const QRect mainArea(available.left(), available.top(), mainWidth, available.height());
+		const QRect previewArea(
+				mainArea.right() + 1 + splitGap,
+				available.top(),
+				std::max(160, available.right() - (mainArea.right() + splitGap) + 1),
+				available.height());
 		if(this->geometry() != mainArea)
 			this->setGeometry(mainArea);
 		placePreviewInArea(previewArea);
@@ -12147,28 +12189,139 @@ void MainWindow::InstallAppTabs()
 	installLanguageChoice();
 	connect(appTabs, &QTabWidget::currentChanged, this, [this](int index) {
 		const bool crop = appTabs && appTabs->widget(index) == framesnedePage;
+		if(crop && cropOnOtherScreen())
+		{
+			EnsureFrameSnede(false);
+			ApplyProgramScreens();
+			if(!framesnedeWindow.isNull())
+			{
+				framesnedeWindow->show();
+				framesnedeWindow->raise();
+				framesnedeWindow->activateWindow();
+			}
+			appTabs->setCurrentIndex(0);
+			return;
+		}
 		if(crop)
 			EnsureFrameSnede();
 		attachCropStatus();
 		SyncProgramPreviews();
 	});
+	ApplyProgramScreens();
+}
+
+QString MainWindow::windowLayoutMode() const
+{
+	QSettings settings;
+	settings.beginGroup("ui");
+	QString mode = settings.value("window-layout-mode", "").toString().toLower().trimmed();
+	if(mode.isEmpty())
+	{
+		if(settings.value("window-layout-dual-screen", false).toBool())
+			mode = "dual";
+		else if(settings.value("window-layout-single-fill", false).toBool())
+			mode = "single";
+		else
+			mode = "single";
+	}
+	settings.endGroup();
+	return mode;
+}
+
+bool MainWindow::cropOnOtherScreen() const
+{
+	return windowLayoutMode() == "split-programs" && QGuiApplication::screens().size() >= 2;
+}
+
+void MainWindow::ApplyProgramScreens()
+{
+	const QList<QScreen *> screens = QGuiApplication::screens();
+	const bool split = cropOnOtherScreen();
+	QSettings settings;
+	settings.beginGroup("ui");
+	const bool dualSwap = settings.value("window-layout-dual-swap", false).toBool();
+	settings.endGroup();
+
+	if(split)
+	{
+		EnsureFrameSnede(false);
+		if(framesnedeWindow.isNull() || !framesnedePage)
+			return;
+		int mainIndex = dualSwap ? 1 : 0;
+		int cropIndex = dualSwap ? 0 : 1;
+		mainIndex = std::max(0, std::min(mainIndex, screens.size() - 1));
+		cropIndex = std::max(0, std::min(cropIndex, screens.size() - 1));
+		if(mainIndex == cropIndex)
+			cropIndex = (mainIndex + 1) % screens.size();
+		if(!cropDetached)
+		{
+			if(framesnedePage->layout())
+				framesnedePage->layout()->removeWidget(framesnedeWindow);
+			framesnedeWindow->hide();
+			framesnedeWindow->setParent(0);
+			framesnedeWindow->setWindowFlags(Qt::Window
+					| Qt::WindowTitleHint
+					| Qt::WindowSystemMenuHint
+					| Qt::WindowMinimizeButtonHint
+					| Qt::WindowMaximizeButtonHint
+					| Qt::WindowCloseButtonHint);
+			framesnedeWindow->setWindowTitle(tr("Frame crop"));
+			framesnedeWindow->keepStatusInWindow();
+			cropDetached = true;
+		}
+		if(!cropAwayLabel && framesnedePage->layout())
+		{
+			cropAwayLabel = new QLabel(tr("Frame crop staat op het andere scherm."), framesnedePage);
+			cropAwayLabel->setAlignment(Qt::AlignCenter);
+			cropAwayLabel->setWordWrap(true);
+			framesnedePage->layout()->addWidget(cropAwayLabel);
+		}
+		if(cropAwayLabel)
+			cropAwayLabel->show();
+		this->setGeometry(screens.at(mainIndex)->availableGeometry());
+		framesnedeWindow->setGeometry(screens.at(cropIndex)->availableGeometry());
+		framesnedeWindow->show();
+		if(appTabs)
+			appTabs->setCurrentIndex(0);
+		attachCropStatus();
+		SyncProgramPreviews();
+		return;
+	}
+
+	if(cropDetached && !framesnedeWindow.isNull() && framesnedePage)
+	{
+		framesnedeWindow->hide();
+		framesnedeWindow->setParent(framesnedePage);
+		framesnedeWindow->setWindowFlags(Qt::Widget);
+		if(framesnedePage->layout())
+			framesnedePage->layout()->addWidget(framesnedeWindow);
+		cropDetached = false;
+		if(appTabs && appTabs->currentWidget() == framesnedePage)
+			framesnedeWindow->show();
+	}
+	if(cropAwayLabel)
+		cropAwayLabel->hide();
+	attachCropStatus();
+	SyncProgramPreviews();
 }
 
 void MainWindow::SyncProgramPreviews()
 {
-	const bool crop = appTabs && framesnedePage && appTabs->currentWidget() == framesnedePage;
+	const bool crop = !cropOnOtherScreen()
+			&& appTabs && framesnedePage && appTabs->currentWidget() == framesnedePage;
 	if(crop)
 	{
-		if(previewDockWidget && previewDockWidget->isVisible())
-		{
-			previewHiddenForCrop = true;
+		if(previewDockWidget)
 			previewDockWidget->hide();
-		}
-		if(frame_window && frame_window->isVisible())
+		if(frame_window)
 		{
-			previewHiddenForCrop = true;
+			if(frame_window->visibility() == QWindow::FullScreen)
+				frame_window->showNormal();
 			frame_window->hide();
 		}
+		previewHiddenForCrop = previewDockWidget || frame_window;
+		raise();
+		activateWindow();
 		return;
 	}
 	if(!previewHiddenForCrop)
@@ -12213,7 +12366,7 @@ FrameSnedeWindow *MainWindow::EnsureFrameSnede(bool activate)
 			layout->addWidget(framesnedeWindow);
 		}
 	}
-	if(!appTabs || !framesnedePage || appTabs->currentWidget() == framesnedePage)
+	if(cropDetached || !appTabs || !framesnedePage || appTabs->currentWidget() == framesnedePage)
 		framesnedeWindow->show();
 	ButtonHelp::apply(framesnedeWindow);
 	attachCropStatus();
@@ -12485,6 +12638,11 @@ void MainWindow::attachCropStatus()
 	QWidget *corner = appTabs->cornerWidget(Qt::TopRightCorner);
 	if(!strip || !corner)
 		return;
+	if(cropDetached)
+	{
+		framesnedeWindow->keepStatusInWindow();
+		return;
+	}
 	QHBoxLayout *cornerLayout = qobject_cast<QHBoxLayout *>(corner->layout());
 	if(!cornerLayout)
 		return;
@@ -14189,7 +14347,9 @@ void MainWindow::on_actionPreferences_triggered()
 		AppFont::applyAll();
 		if(previewDockWidget)
 			ApplyEmbeddedPreviewDockSizing(true);
+		ApplyProgramScreens();
 		PositionPreviewWindowBesideMainWindow();
+		SyncProgramPreviews();
 		const bool isEmbeddedPreviewEnabled = IsEmbeddedPreviewEnabled();
 		if(wasEmbeddedPreviewEnabled != isEmbeddedPreviewEnabled)
 		{

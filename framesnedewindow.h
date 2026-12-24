@@ -86,6 +86,7 @@ public:
 	void noteCropOutput();
 	void applyStoredAeoSettings(const QJsonObject &project);
 	QWidget *statusStrip() const;
+	void keepStatusInWindow();
 	void reject() override;
 
 private:

@@ -425,6 +425,16 @@
             <string>2 monitoren (gescheiden)</string>
            </property>
           </item>
+          <item>
+           <property name="text">
+            <string>2 monitoren: preview op volledig scherm</string>
+           </property>
+          </item>
+          <item>
+           <property name="text">
+            <string>2 monitoren: AEO-Light en Frame crop</string>
+           </property>
+          </item>
          </widget>
         </item>
        </layout>
@@ -453,7 +463,7 @@
       <item>
        <widget class="QLabel" name="windowLayoutHelpLabel">
         <property name="text">
-         <string>Standaard: vrij verschuiven zoals vroeger. 1 monitor split werkt ook als je 2 monitoren hebt (via doelmonitor). 2 monitoren: gebruik Swap om hoofdvenster en preview om te wisselen.</string>
+         <string>Standaard: vrij verschuiven zoals vroeger. 1 monitor split werkt ook als je 2 monitoren hebt (via doelmonitor). 2 monitoren: preview op het andere scherm. Preview op volledig scherm vult het tweede scherm. AEO-Light en Frame crop zet elk programma op een eigen scherm, zonder volledige preview. Swap wisselt de twee schermen.</string>
         </property>
         <property name="wordWrap">
          <bool>true</bool>

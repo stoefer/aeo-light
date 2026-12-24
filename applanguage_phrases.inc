@@ -247,9 +247,13 @@ static const Phrase kPhrases[] = {
 	{ "Standaard (monitor-onafhankelijk)", "Standard (independent of the monitor)", "" },
 	{ "1 monitor split (UI + preview)", "1 monitor split (UI + preview)", "" },
 	{ "2 monitoren (gescheiden)", "2 monitors (separate)", "" },
+	{ "2 monitoren: preview op volledig scherm", "2 monitors: preview on the full screen", "" },
+	{ "2 monitoren: AEO-Light en Frame crop", "2 monitors: AEO-Light and Frame crop", "" },
 	{ "Doelmonitor", "Target monitor", "" },
 	{ "Swap vensters tussen monitor 1 en 2", "Swap the windows between monitor 1 and 2", "" },
 	{ "Standaard: vrij verschuiven zoals vroeger. 1 monitor split werkt ook als je 2 monitoren hebt (via doelmonitor). 2 monitoren: gebruik Swap om hoofdvenster en preview om te wisselen.", "Standard: move the windows freely. The one-monitor split also works with two monitors, through the target monitor. With two monitors, Swap exchanges the main window and the preview.", "" },
+	{ "Standaard: vrij verschuiven zoals vroeger. 1 monitor split werkt ook als je 2 monitoren hebt (via doelmonitor). 2 monitoren: preview op het andere scherm. Preview op volledig scherm vult het tweede scherm. AEO-Light en Frame crop zet elk programma op een eigen scherm, zonder volledige preview. Swap wisselt de twee schermen.", "Standard: move the windows freely. The one-monitor split also works with two monitors, through the target monitor. Two monitors puts the preview on the other screen. Full-screen preview fills the second screen. AEO-Light and Frame crop puts each program on its own screen, without a full preview. Swap exchanges the two screens.", "" },
+	{ "Frame crop staat op het andere scherm.", "Frame crop is on the other screen.", "" },
 	{ "20 - 35mm Standard", "", "20 - standaard 35mm" },
 	{ "26 - 16mm Standard", "", "26 - standaard 16mm" },
 	{ "1:1 (Square)", "", "1:1 (vierkant)" },
@@ -903,4 +907,4 @@ static const Phrase kPhrases[] = {
 	{ "%1 herstelde frames uitgesneden, %2 overgeslagen.", "%1 restored frames cropped, %2 skipped.", "" },
 	{ "Zet eerst de kant van de perforatie vast.", "Set the side of the perforation first.", "" },
 };
-static const int kPhraseCount = 903;
+static const int kPhraseCount = 907;
