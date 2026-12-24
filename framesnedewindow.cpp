@@ -2693,7 +2693,7 @@ void FrameSnedeWindow::buildUi()
 	openProjectButton = i18n(new QPushButton(this), "Open project");
 	closeProjectButton = i18n(new QPushButton(this), "Close project");
 	projectNameEdit = new QLineEdit(this);
-	projectList = new QComboBox(this);
+	projectList = new QListWidget(this);
 	paintOpen(scanButton);
 	paintFresh(folderButton);
 	paintDanger(wipeButton);
@@ -2984,14 +2984,21 @@ void FrameSnedeWindow::buildUi()
 	projectGroupLayout->addWidget(projectHint);
 	projectGroupLayout->addWidget(projectNameEdit);
 	projectGroupLayout->addWidget(saveProjectButton);
-	projectGroupLayout->addWidget(projectList);
 	QHBoxLayout *projectButtons = new QHBoxLayout();
 	projectButtons->addWidget(openProjectButton);
 	projectButtons->addWidget(closeProjectButton);
 	projectButtons->addStretch(1);
 	projectGroupLayout->addLayout(projectButtons);
 	projectLayout->addWidget(projectGroup);
-	projectLayout->addStretch(1);
+	QGroupBox *savedProjects = i18nGroup(projectTab, "Bewaarde projecten");
+	QVBoxLayout *savedLayout = new QVBoxLayout(savedProjects);
+	QLabel *savedHint = i18n(new QLabel(savedProjects), "Klik een project om het te kiezen. Open project leest dat project.");
+	savedHint->setWordWrap(true);
+	savedLayout->addWidget(savedHint);
+	projectList->setMinimumHeight(160);
+	projectList->setSelectionMode(QAbstractItemView::SingleSelection);
+	savedLayout->addWidget(projectList, 1);
+	projectLayout->addWidget(savedProjects, 1);
 
 	QWidget *sourceTab = new QWidget(this);
 	QVBoxLayout *sourceLayout = new QVBoxLayout(sourceTab);
@@ -3890,8 +3897,13 @@ void FrameSnedeWindow::buildUi()
 	connect(moveButton, &QPushButton::clicked, this, [this]() { armMove(ConfirmMove); });
 	connect(saveProjectButton, &QPushButton::clicked, this, [this]() { saveLinkedProject(); });
 	connect(openProjectButton, &QPushButton::clicked, this, [this]() {
-		openNamedProject(projectList->currentData().toString());
+		openNamedProject(selectedProject());
 	});
+	connect(projectList, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *item) {
+		if(item)
+			openNamedProject(item->data(Qt::UserRole).toString());
+	});
+	connect(projectList, &QListWidget::currentRowChanged, this, [this](int) { paintButtons(); });
 	connect(closeProjectButton, &QPushButton::clicked, this, [this]() { closeLinkedProject(); });
 	connect(findDupButton, &QPushButton::clicked, this, [this]() { armDuplicates(); });
 	connect(extractDupButton, &QPushButton::clicked, this, [this]() { armExtract(); });
@@ -4849,7 +4861,7 @@ void FrameSnedeWindow::paintButtons()
 	dupList->setVisible(!duplicateNames.isEmpty());
 	shiftSpin->setEnabled(!jobActive && !frames.isEmpty());
 	saveProjectButton->setEnabled(engineReady && !jobActive && !inputDir.isEmpty());
-	openProjectButton->setEnabled(engineReady && !jobActive && projectList->count() > 0);
+	openProjectButton->setEnabled(engineReady && !jobActive && !selectedProject().isEmpty());
 	closeProjectButton->setEnabled(engineReady && !jobActive);
 	if(confirmKind != ConfirmWipe)
 		wipeButton->setText(tr("Wis frame"));
@@ -5185,6 +5197,19 @@ bool FrameSnedeWindow::applyOffsets(int left, int right, int top, int bottom, bo
 
 void FrameSnedeWindow::applyInfo(const QJsonObject &info)
 {
+	const bool hadOutline = haveOffsets;
+	QRect keptHole;
+	QString keptSide;
+	QRect keptCrop;
+	if(hadOutline)
+	{
+		const bool tied = anchorModeHole && (realPerf || haveManual);
+		keptHole = realPerf ? perfRect : manualRect;
+		keptSide = realPerf ? perfSide : manualSide;
+		const int ax = tied ? anchorX : 0;
+		const int ay = tied ? anchorY : 0;
+		keptCrop = QRect(ax + offLeft, ay + offTop, offRight - offLeft, offBottom - offTop);
+	}
 	const QString frameName = info.value("name").toString();
 	const bool sameFrame = !shownFrame.isEmpty() && shownFrame == frameName;
 	const bool hadHole = (realPerf && !rawPerf.isNull())
@@ -5220,6 +5245,7 @@ void FrameSnedeWindow::applyInfo(const QJsonObject &info)
 			if(!pendingSelectionReference.isEmpty())
 				applySelectionReference();
 			refreshPairVector();
+			keepOutlinesInside();
 			syncView();
 			paintButtons();
 			return;
@@ -5227,6 +5253,7 @@ void FrameSnedeWindow::applyInfo(const QJsonObject &info)
 		if(!pendingSelectionReference.isEmpty())
 			applySelectionReference();
 		refreshPairVector();
+		keepOutlinesInside();
 		setStatus(tr("De perforatie van dit frame is niet opnieuw gemeten. De lijnen en het perforatievlak blijven staan."), true);
 		syncView();
 		paintButtons();
@@ -5387,8 +5414,17 @@ void FrameSnedeWindow::applyInfo(const QJsonObject &info)
 	}
 	else
 		syncView();
-	if(!pendingSelectionReference.isEmpty())
+	const bool applyingFix = !pendingSelectionReference.isEmpty();
+	if(applyingFix)
 		applySelectionReference();
+	if(!realPerf)
+	{
+		if(!applyingFix && hadOutline && keptCrop.width() >= 8 && keptCrop.height() >= 8)
+			restoreHeldOutline(keptHole, keptSide, keptCrop);
+		keepOutlinesInside();
+		if(!applyingFix)
+			setStatus(tr("Geen perforatie gevonden. Het kader en het groene vlak blijven binnen het beeld."), true);
+	}
 	refreshPairVector();
 	if(pairOn)
 		syncView();
@@ -10692,13 +10728,113 @@ void FrameSnedeWindow::applyRestore(const QJsonObject &project)
 		collectSkipped();
 }
 
+QString FrameSnedeWindow::selectedProject() const
+{
+	if(!projectList || !projectList->currentItem())
+		return QString();
+	return projectList->currentItem()->data(Qt::UserRole).toString();
+}
+
+void FrameSnedeWindow::fitRectInside(QRect &rect, int minSize) const
+{
+	if(fullW < minSize || fullH < minSize || rect.width() < 1 || rect.height() < 1)
+		return;
+	int width = qMin(rect.width(), fullW);
+	int height = qMin(rect.height(), fullH);
+	width = qMax(width, qMin(minSize, fullW));
+	height = qMax(height, qMin(minSize, fullH));
+	int x = rect.x();
+	int y = rect.y();
+	if(x < 0)
+		x = 0;
+	if(y < 0)
+		y = 0;
+	if(x + width > fullW)
+		x = fullW - width;
+	if(y + height > fullH)
+		y = fullH - height;
+	rect = QRect(qMax(0, x), qMax(0, y), width, height);
+}
+
+void FrameSnedeWindow::restoreHeldOutline(const QRect &hole, const QString &side, const QRect &crop)
+{
+	if(hole.width() >= 4 && hole.height() >= 4 && !side.isEmpty())
+	{
+		realPerf = false;
+		haveManual = true;
+		manualSide = side;
+		rawManual = hole;
+		manualRect = hole;
+		padLeft = 0;
+		padTop = 0;
+		padRight = 0;
+		padBottom = 0;
+		applyHolePad();
+		anchorModeHole = true;
+	}
+	const bool tied = anchorModeHole && (realPerf || haveManual);
+	const int ax = tied ? anchorX : 0;
+	const int ay = tied ? anchorY : 0;
+	offLeft = crop.x() - ax;
+	offRight = crop.x() + crop.width() - ax;
+	offTop = crop.y() - ay;
+	offBottom = crop.y() + crop.height() - ay;
+	haveOffsets = true;
+	fallback = false;
+	syncView();
+}
+
+void FrameSnedeWindow::keepOutlinesInside()
+{
+	if(fullW < 8 || fullH < 8 || !haveOffsets)
+		return;
+	const bool measured = realPerf && !perfRect.isNull();
+	const bool manual = !measured && haveManual && !manualRect.isNull();
+	QRect hole = measured ? perfRect : manualRect;
+	const bool tied = anchorModeHole && (measured || manual);
+	const int ax = tied ? anchorX : 0;
+	const int ay = tied ? anchorY : 0;
+	QRect crop(ax + offLeft, ay + offTop, offRight - offLeft, offBottom - offTop);
+	const QRect beforeCrop = crop;
+	const QRect beforeHole = hole;
+	fitRectInside(crop, 8);
+	if(measured || manual)
+		fitRectInside(hole, 4);
+	if(crop == beforeCrop && hole == beforeHole)
+		return;
+	if((measured || manual) && hole != beforeHole)
+	{
+		if(measured)
+			rawPerf = hole;
+		else
+		{
+			rawManual = hole;
+			haveManual = true;
+		}
+		padLeft = 0;
+		padTop = 0;
+		padRight = 0;
+		padBottom = 0;
+		applyHolePad();
+	}
+	const bool nowTied = anchorModeHole && ((realPerf && !perfRect.isNull()) || (haveManual && !manualRect.isNull()));
+	const int nowX = nowTied ? anchorX : 0;
+	const int nowY = nowTied ? anchorY : 0;
+	offLeft = crop.x() - nowX;
+	offRight = crop.x() + crop.width() - nowX;
+	offTop = crop.y() - nowY;
+	offBottom = crop.y() + crop.height() - nowY;
+	haveOffsets = true;
+	syncView();
+}
+
 void FrameSnedeWindow::refreshProjects()
 {
-	if(!engineReady || baseUrl.isEmpty())
+	if(!engineReady || baseUrl.isEmpty() || !projectList)
 		return;
 	send("GET", "/api/projects", QByteArray(),
 			[this](const QJsonObject &result) {
-		const QString current = projectList->currentData().toString();
+		const QString current = selectedProject();
 		QSignalBlocker block(projectList);
 		projectList->clear();
 		const QJsonArray items = result.value("projects").toArray();
@@ -10706,13 +10842,25 @@ void FrameSnedeWindow::refreshProjects()
 		{
 			const QJsonObject item = items.at(i).toObject();
 			const QString name = item.value("name").toString();
-			if(!name.isEmpty())
-				projectList->addItem(name, name);
+			if(name.isEmpty())
+				continue;
+			QListWidgetItem *row = new QListWidgetItem(name, projectList);
+			row->setData(Qt::UserRole, name);
 		}
 		const QString wanted = projectName.isEmpty() ? current : projectName;
-		const int pick = projectList->findData(wanted);
+		int pick = -1;
+		for(int i = 0; i < projectList->count(); ++i)
+		{
+			if(projectList->item(i)->data(Qt::UserRole).toString() == wanted)
+			{
+				pick = i;
+				break;
+			}
+		}
+		if(pick < 0 && projectList->count() > 0)
+			pick = 0;
 		if(pick >= 0)
-			projectList->setCurrentIndex(pick);
+			projectList->setCurrentRow(pick);
 		paintButtons();
 	},
 			[this](const QString &) {});

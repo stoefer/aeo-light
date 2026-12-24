@@ -867,5 +867,8 @@ static const Phrase kPhrases[] = {
 	{ "Er zijn geen gecorrigeerde frames om terug te plaatsen.", "There are no corrected frames to place back.", "" },
 	{ "Gecorrigeerde frames terugplaatsen...", "Placing corrected frames back...", "" },
 	{ "%1 gecorrigeerde frames teruggeplaatst, %2 nog fout.", "%1 corrected frames placed back, %2 still faulty.", "" },
+	{ "Bewaarde projecten", "Saved projects", "" },
+	{ "Klik een project om het te kiezen. Open project leest dat project.", "Click a project to choose it. Open project reads that project.", "" },
+	{ "Geen perforatie gevonden. Het kader en het groene vlak blijven binnen het beeld.", "No perforation found. The crop and the green box stay inside the picture.", "" },
 };
-static const int kPhraseCount = 868;
+static const int kPhraseCount = 871;
