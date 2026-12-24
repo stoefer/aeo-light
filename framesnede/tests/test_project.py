@@ -6,6 +6,7 @@ from pathlib import Path
 
 from framesnede.project import (
     clean_aeo_project,
+    create_project,
     default_project_name,
     delete_project,
     list_projects,
@@ -15,6 +16,7 @@ from framesnede.project import (
     save_project_order,
     write_project,
 )
+from framesnede.server import _save_project
 
 
 def test_default_name_comes_from_the_folder():
@@ -75,6 +77,40 @@ def test_a_project_can_be_renamed_deleted_and_ranked(tmp_path: Path, monkeypatch
     assert [item["name"] for item in list_projects()] == ["Gamma", "Alfa"]
     delete_project("Alfa")
     assert [item["name"] for item in list_projects()] == ["Gamma"]
+
+
+def test_a_new_project_keeps_later_actions(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("FRAMESNEDE_PROJECTS", str(tmp_path / "projecten"))
+    created = create_project("Filmrol")
+    assert created["name"] == "Filmrol"
+    assert load_project("Filmrol")["input_dir"] == ""
+    source = tmp_path / "bron"
+    source.mkdir()
+    saved = _save_project(
+        {
+            "partial": True,
+            "name": "Filmrol",
+            "input_dir": str(source),
+            "output_dir": str(tmp_path / "uit"),
+            "side": "left",
+            "offsets": {"left": 4, "right": 40, "top": 6, "bottom": 50},
+            "band": 0.3,
+            "sensitivity": 40,
+        }
+    )
+    assert saved["name"] == "Filmrol"
+    loaded = load_project("Filmrol")
+    assert loaded["input_dir"] == str(source.resolve())
+    assert loaded["offsets"]["right"] == 40
+    kept = _save_project({"partial": True, "name": "Filmrol", "input_dir": str(source)})
+    assert kept["name"] == "Filmrol"
+    assert load_project("Filmrol")["offsets"]["right"] == 40
+    try:
+        create_project("Filmrol")
+    except ValueError as error:
+        assert "bestaat al" in str(error)
+    else:
+        raise AssertionError("een bestaande naam moet geweigerd worden")
 
 
 def test_an_aeo_light_path_is_kept_with_the_project(tmp_path: Path, monkeypatch):

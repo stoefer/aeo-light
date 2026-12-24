@@ -240,6 +240,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(200, _resume_job())
             elif parsed.path == "/api/project":
                 self._send_json(200, _save_project(payload))
+            elif parsed.path == "/api/project/new":
+                created = project_store.create_project(str(payload.get("name") or ""))
+                self._send_json(200, {"ok": True, "name": created["name"], "projects": project_store.list_projects()})
             elif parsed.path == "/api/project/delete":
                 project_store.delete_project(str(payload.get("name") or ""))
                 self._send_json(200, {"ok": True, "projects": project_store.list_projects()})
@@ -1078,38 +1081,101 @@ def _resume_job() -> dict:
     raise ValueError("Er is niets om verder te zetten.")
 
 
+def _offsets_ready(offsets: CropOffsets) -> bool:
+    if offsets.right - offsets.left < 8 or offsets.bottom - offsets.top < 8:
+        return False
+    if offsets.has_soundtrack and offsets.sound_right - offsets.sound_left < 4:
+        return False
+    return True
+
+
+def _read_offsets(raw) -> CropOffsets | None:
+    if not isinstance(raw, dict) or not raw:
+        return None
+    try:
+        offsets = CropOffsets.from_dict(raw).normalized()
+    except (KeyError, TypeError, ValueError):
+        return None
+    return offsets if _offsets_ready(offsets) else None
+
+
 def _save_project(payload: dict) -> dict:
+    partial = bool(payload.get("partial"))
+    name = str(payload.get("name") or "").strip()
+    if partial and not name:
+        raise ValueError("Kies een projectnaam.")
+    if name:
+        name = project_store.safe_name(name)
+    try:
+        previous = project_store.load_project(name) if name else {}
+    except ValueError:
+        previous = {}
+    if partial and not previous:
+        raise ValueError("Dat project bestaat niet.")
     input_raw = str(payload.get("input_dir") or "").strip()
-    if not input_raw:
+    if not input_raw and partial:
+        input_raw = str(previous.get("input_dir") or "").strip()
+    input_dir = None
+    if input_raw:
+        input_dir = Path(input_raw).expanduser()
+        if not input_dir.is_dir():
+            raise ValueError("De bronmap bestaat niet.")
+        input_dir = input_dir.resolve()
+    elif not partial:
         raise ValueError("Open eerst een bronmap.")
-    input_dir = Path(input_raw).expanduser()
-    if not input_dir.is_dir():
-        raise ValueError("De bronmap bestaat niet.")
-    input_dir = input_dir.resolve()
     output_raw = str(payload.get("output_dir") or "").strip()
-    if not output_raw:
+    if not output_raw and partial:
+        output_raw = str(previous.get("output_dir") or "").strip()
+    if not output_raw and not partial:
         raise ValueError("Kies een doelmap.")
-    output_dir = Path(output_raw).expanduser()
+    output_dir = Path(output_raw).expanduser() if output_raw else None
     side = payload.get("side")
     if side not in SIDES:
-        raise ValueError("Zet eerst de kant van de perforatie vast.")
-    offsets = CropOffsets.from_dict(payload.get("offsets") or {}).normalized()
-    if offsets.right - offsets.left < 8 or offsets.bottom - offsets.top < 8:
+        if partial and previous.get("side") in SIDES:
+            side = previous.get("side")
+        elif partial:
+            side = ""
+        else:
+            raise ValueError("Zet eerst de kant van de perforatie vast.")
+    offsets = _read_offsets(payload.get("offsets"))
+    if offsets is None and partial:
+        offsets = _read_offsets(previous.get("offsets"))
+    if offsets is None and not partial:
+        raw_offsets = payload.get("offsets") or {}
+        try:
+            checked = CropOffsets.from_dict(raw_offsets).normalized()
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError("Zet eerst de uitsnedelijnen.") from error
+        if checked.has_soundtrack and checked.sound_right - checked.sound_left < 4:
+            raise ValueError("De geluidstrack is te smal.")
         raise ValueError("Zet eerst de uitsnedelijnen.")
-    if offsets.has_soundtrack and offsets.sound_right - offsets.sound_left < 4:
-        raise ValueError("De geluidstrack is te smal.")
-    name = str(payload.get("name") or "").strip() or project_store.default_project_name(str(input_dir))
-    name = project_store.safe_name(name)
-    band = float(payload.get("band", DEFAULT_BAND))
-    sensitivity = float(payload.get("sensitivity", DEFAULT_SENSITIVITY))
-    edge = _edge_name(payload.get("edge", "dark"))
+    if not name:
+        name = project_store.default_project_name(str(input_dir))
+        name = project_store.safe_name(name)
+        try:
+            previous = project_store.load_project(name)
+        except ValueError:
+            previous = {}
+    if "band" in payload:
+        band = float(payload.get("band", DEFAULT_BAND))
+    elif partial:
+        band = float(previous.get("band", DEFAULT_BAND))
+    else:
+        band = float(DEFAULT_BAND)
+    if "sensitivity" in payload:
+        sensitivity = float(payload.get("sensitivity", DEFAULT_SENSITIVITY))
+    elif partial:
+        sensitivity = float(previous.get("sensitivity", DEFAULT_SENSITIVITY))
+    else:
+        sensitivity = float(DEFAULT_SENSITIVITY)
+    edge = _edge_name(payload.get("edge", previous.get("edge", "dark") if partial else "dark"))
     size = payload.get("reference_size") or None
     reference = None
     if isinstance(size, dict) and size.get("width") and size.get("height"):
         reference = {"width": int(size["width"]), "height": int(size["height"])}
-    frames = list_frames(input_dir)
+    frames = list_frames(input_dir) if input_dir is not None else []
     present = {frame.name for frame in frames}
-    completed = project_store.finished_names(input_dir, output_dir if output_dir.is_dir() else None)
+    completed = project_store.finished_names(input_dir, output_dir if output_dir is not None and output_dir.is_dir() else None) if input_dir is not None else []
     total = len(frames)
     done = len(completed)
     remaining = total - done
@@ -1122,7 +1188,7 @@ def _save_project(payload: dict) -> dict:
     skipped = _clean_skipped(payload.get("skipped"), set(completed))
     if "skipped" not in payload:
         skipped = _clean_skipped(previous.get("skipped"), set(completed))
-        if not skipped and output_dir.is_dir():
+        if not skipped and output_dir is not None and output_dir.is_dir():
             skipped = _clean_skipped(report_skipped(output_dir), set(completed))
     if "faults" in payload:
         faults = _clean_faults(payload.get("faults"), present)
@@ -1168,15 +1234,15 @@ def _save_project(payload: dict) -> dict:
         "version": 1,
         "name": name,
         "saved_at": project_store.stamp(),
-        "input_dir": str(input_dir),
-        "output_dir": str(output_dir),
+        "input_dir": str(input_dir) if input_dir is not None else "",
+        "output_dir": str(output_dir) if output_dir is not None else "",
         "side": side,
         "band": band,
         "sensitivity": sensitivity,
         "edge": edge,
         "shift_pixels": _shift_pixels(payload),
         "manual_window": bool(payload.get("manual_window")),
-        "offsets": offsets.to_dict(),
+        "offsets": offsets.to_dict() if offsets is not None else {},
         "sound": bool(payload.get("sound")),
         "sound_attached": bool(payload.get("sound_attached")),
         "crop_locked": bool(payload.get("crop_locked")),

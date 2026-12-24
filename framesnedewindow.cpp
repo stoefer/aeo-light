@@ -2370,6 +2370,17 @@ FrameSnedeWindow::FrameSnedeWindow(const QString &folder, QWidget *parent, bool 
 		confirmKind = ConfirmNone;
 		paintButtons();
 	});
+	projectSaveTimer = new QTimer(this);
+	projectSaveTimer->setInterval(1500);
+	connect(projectSaveTimer, &QTimer::timeout, this, [this]() {
+		if(!projectSaved || holdingProjectSave || jobActive || !engineReady)
+			return;
+		const QByteArray now = QJsonDocument(projectPayload()).toJson(QJsonDocument::Compact);
+		if(now == lastProjectPayload)
+			return;
+		saveOpenProject();
+	});
+	projectSaveTimer->start();
 	buildUi();
 	startEngine();
 }
@@ -2693,6 +2704,7 @@ void FrameSnedeWindow::buildUi()
 	wipeButton = i18n(new QPushButton(this), "Wis frame");
 	moveButton = i18n(new QPushButton(this), "Verplaats frame");
 	saveProjectButton = i18n(new QPushButton(this), "Bewaar project");
+	newProjectButton = i18n(new QPushButton(this), "Nieuw project");
 	openProjectButton = i18n(new QPushButton(this), "Open project");
 	closeProjectButton = i18n(new QPushButton(this), "Close project");
 	projectNameEdit = new QLineEdit(this);
@@ -2704,6 +2716,7 @@ void FrameSnedeWindow::buildUi()
 	paintOpen(restoreButton);
 	paintOpen(moveButton);
 	paintDanger(saveProjectButton);
+	paintOpen(newProjectButton);
 	paintOpen(openProjectButton);
 	paintDarkRed(closeProjectButton);
 	findDupButton = i18n(new QPushButton(this), "Zoek identieke frames");
@@ -2982,12 +2995,13 @@ void FrameSnedeWindow::buildUi()
 	QVBoxLayout *projectLayout = new QVBoxLayout(projectTab);
 	QGroupBox *projectGroup = i18nGroup(projectTab, "Project");
 	QVBoxLayout *projectGroupLayout = new QVBoxLayout(projectGroup);
-	QLabel *projectHint = i18n(new QLabel(projectGroup), "Bewaar de bronmap, de doelmap, de lijnen en de foute frames onder een naam. Zonder naam gebruikt Frame crop de naam van de bronmap. Een bewaard AEO-Light-project opent dit project mee, en dit project opent dat AEO-Light-project.");
+	QLabel *projectHint = i18n(new QLabel(projectGroup), "Nieuw project vraagt een naam. Daarna worden de volgende acties in dat project bewaard. Bewaar project legt de bronmap, de doelmap, de lijnen en de foute frames vast. Zonder naam gebruikt Frame crop de naam van de bronmap. Een bewaard AEO-Light-project opent dit project mee, en dit project opent dat AEO-Light-project.");
 	projectHint->setWordWrap(true);
 	projectGroupLayout->addWidget(projectHint);
 	projectGroupLayout->addWidget(projectNameEdit);
 	projectGroupLayout->addWidget(saveProjectButton);
 	QHBoxLayout *projectButtons = new QHBoxLayout();
+	projectButtons->addWidget(newProjectButton);
 	projectButtons->addWidget(openProjectButton);
 	projectButtons->addWidget(closeProjectButton);
 	projectButtons->addStretch(1);
@@ -3901,6 +3915,7 @@ void FrameSnedeWindow::buildUi()
 	connect(wipeButton, &QPushButton::clicked, this, [this]() { armMove(ConfirmWipe); });
 	connect(moveButton, &QPushButton::clicked, this, [this]() { armMove(ConfirmMove); });
 	connect(saveProjectButton, &QPushButton::clicked, this, [this]() { saveLinkedProject(); });
+	connect(newProjectButton, &QPushButton::clicked, this, [this]() { newProject(); });
 	connect(openProjectButton, &QPushButton::clicked, this, [this]() {
 		openNamedProject(selectedProject());
 	});
@@ -4035,7 +4050,7 @@ void FrameSnedeWindow::buildUi()
 			this, [this](int) { writeImprintRow(); });
 	{
 		QList<QPushButton *> pressButtons;
-		pressButtons << saveProjectButton << openProjectButton << closeProjectButton << processButton
+		pressButtons << saveProjectButton << newProjectButton << openProjectButton << closeProjectButton << processButton
 				<< processPauseButton << processResumeButton
 				<< scanButton << rescanButton << folderButton << restoreButton
 				<< saveFixButton << placeFixButton
@@ -4869,6 +4884,7 @@ void FrameSnedeWindow::paintButtons()
 	dupList->setVisible(!duplicateNames.isEmpty());
 	shiftSpin->setEnabled(!jobActive && !frames.isEmpty());
 	saveProjectButton->setEnabled(engineReady && !jobActive && !inputDir.isEmpty());
+	newProjectButton->setEnabled(engineReady && !jobActive);
 	openProjectButton->setEnabled(engineReady && !jobActive && !selectedProject().isEmpty());
 	closeProjectButton->setEnabled(engineReady && !jobActive);
 	if(confirmKind != ConfirmWipe)
@@ -10271,7 +10287,17 @@ void FrameSnedeWindow::openSource(const QString &path)
 		}
 		setBrowseChecked(false);
 		if(restoring)
+		{
+			holdingProjectSave = true;
 			applyRestore(restore);
+			holdingProjectSave = false;
+			lastProjectPayload = QJsonDocument(projectPayload()).toJson(QJsonDocument::Compact);
+		}
+		else if(projectSaved && !projectName.isEmpty())
+		{
+			projectNameEdit->setText(projectName);
+			clearPair(false);
+		}
 		else
 		{
 			projectName = QDir(inputDir).dirName();
@@ -11051,6 +11077,138 @@ void FrameSnedeWindow::sortProjects(const QString &mode)
 	applyProjectList(saved.value("projects").toArray());
 }
 
+QJsonObject FrameSnedeWindow::projectPayload() const
+{
+	QJsonObject body = jobBody(false);
+	body.insert("partial", true);
+	body.insert("name", projectName);
+	body.insert("input_dir", inputDir);
+	body.insert("output_dir", outputDir);
+	body.insert("crop_locked", cropLocked);
+	body.insert("aeo_project", linkedAeoProject);
+	QJsonArray faultNames;
+	QJsonArray keptNames;
+	for(int i = 0; i < frames.size(); ++i)
+	{
+		const QString name = frames.at(i);
+		if(faults.contains(name))
+			faultNames.append(name);
+		if(kept.contains(name))
+			keptNames.append(name);
+	}
+	body.insert("faults", faultNames);
+	body.insert("kept_faults", keptNames);
+	body.insert("frame_fixes", faultFixPayload());
+	body.insert("crop_selections", selectionPayload());
+	return body;
+}
+
+bool FrameSnedeWindow::saveOpenProject()
+{
+	if(!projectSaved || projectName.isEmpty() || !engineReady || jobActive)
+		return false;
+	holdingProjectSave = true;
+	const QJsonObject body = projectPayload();
+	QJsonObject saved;
+	QString error;
+	const bool ok = waitForJson("POST", "/api/project", QJsonDocument(body).toJson(QJsonDocument::Compact), &saved, &error);
+	holdingProjectSave = false;
+	if(!ok)
+	{
+		setStatus(error, true);
+		return false;
+	}
+	lastProjectPayload = QJsonDocument(body).toJson(QJsonDocument::Compact);
+	return true;
+}
+
+void FrameSnedeWindow::showProjectShell(const QJsonObject &project)
+{
+	holdingProjectSave = true;
+	projectName = project.value("name").toString();
+	projectNameEdit->setText(projectName);
+	projectSaved = !projectName.isEmpty();
+	outputDir = project.value("output_dir").toString();
+	if(outputEdit)
+		outputEdit->setText(outputDir);
+	const QString fromFile = project.value("aeo_project").toString().trimmed();
+	if(!suppressAeoLink && !fromFile.isEmpty())
+		linkedAeoProject = fromFile;
+	suppressAeoLink = false;
+	holdingProjectSave = false;
+	lastProjectPayload = QJsonDocument(projectPayload()).toJson(QJsonDocument::Compact);
+	refreshProjects();
+	paintButtons();
+	setStatus(tr("Project geopend. Kies een bronmap."), false);
+}
+
+void FrameSnedeWindow::applyNewProject(const QString &name)
+{
+	projectName = name;
+	projectNameEdit->setText(name);
+	projectSaved = true;
+	lastProjectPayload.clear();
+	if(rememberLinkHandler && !projectName.isEmpty())
+		rememberLinkHandler(projectName);
+	refreshProjects();
+	paintButtons();
+	setStatus(tr("Project %1 is aangemaakt. De volgende acties worden in dit project bewaard.").arg(name), false);
+	chooseSource();
+}
+
+void FrameSnedeWindow::newProject()
+{
+	if(!engineReady)
+	{
+		setStatus(tr("FrameSnede is nog niet gestart."), true);
+		return;
+	}
+	if(jobActive)
+	{
+		setStatus(tr("Wacht tot de lopende verwerking klaar is."), true);
+		return;
+	}
+	bool ok = false;
+	const QString typed = QInputDialog::getText(
+			this,
+			tr("Nieuw project"),
+			tr("Naam van het nieuwe project"),
+			QLineEdit::Normal,
+			QString(),
+			&ok).trimmed();
+	if(!ok)
+		return;
+	if(typed.isEmpty())
+	{
+		setStatus(tr("Geef het project een naam."), true);
+		return;
+	}
+	QJsonObject body;
+	body.insert("name", typed);
+	QJsonObject saved;
+	QString error;
+	if(!waitForJson("POST", "/api/project/new", QJsonDocument(body).toJson(QJsonDocument::Compact), &saved, &error))
+	{
+		setStatus(error, true);
+		return;
+	}
+	const QString created = saved.value("name").toString();
+	if(created.isEmpty())
+	{
+		setStatus(tr("Geef het project een naam."), true);
+		return;
+	}
+	if(projectSaved)
+		saveOpenProject();
+	if(!inputDir.isEmpty() || !projectName.isEmpty())
+	{
+		pendingNewProject = created;
+		closeLinkedProject();
+		return;
+	}
+	applyNewProject(created);
+}
+
 void FrameSnedeWindow::openNamedProject(const QString &name)
 {
 	const QString clean = name.trimmed();
@@ -11076,7 +11234,15 @@ void FrameSnedeWindow::openNamedProject(const QString &name)
 		const QString folder = project.value("input_dir").toString();
 		if(folder.isEmpty())
 		{
-			setStatus(tr("Het project heeft geen bronmap."), true);
+			pendingShell = project;
+			if(inputDir.isEmpty())
+			{
+				const QJsonObject shell = pendingShell;
+				pendingShell = QJsonObject();
+				showProjectShell(shell);
+			}
+			else
+				closeLinkedProject();
 			return;
 		}
 		pendingRestore = project;
@@ -11142,6 +11308,7 @@ bool FrameSnedeWindow::saveLinkedProject()
 		projectName = typed;
 	projectNameEdit->setText(projectName);
 	projectSaved = true;
+	lastProjectPayload = QJsonDocument(projectPayload()).toJson(QJsonDocument::Compact);
 	if(rememberLinkHandler && !projectName.isEmpty())
 		rememberLinkHandler(projectName);
 	const QString message = saved.value("message").toString();
@@ -11153,6 +11320,8 @@ bool FrameSnedeWindow::saveLinkedProject()
 void FrameSnedeWindow::closeLinkedProject()
 {
 	clearHistory();
+	if(projectSaved)
+		saveOpenProject();
 	if(!engineReady)
 	{
 		setStatus(tr("FrameSnede is nog niet gestart."), true);
@@ -11230,6 +11399,7 @@ void FrameSnedeWindow::closeLinkedProject()
 		manualWindow = false;
 		projectName.clear();
 		projectSaved = false;
+		lastProjectPayload.clear();
 		linkedAeoProject.clear();
 		suppressAeoLink = false;
 		projectNameEdit->clear();
@@ -11242,9 +11412,27 @@ void FrameSnedeWindow::closeLinkedProject()
 		rebuildFaults();
 		updateTransport();
 		paintButtons();
+		if(!pendingShell.isEmpty())
+		{
+			const QJsonObject shell = pendingShell;
+			pendingShell = QJsonObject();
+			showProjectShell(shell);
+			return;
+		}
+		if(!pendingNewProject.isEmpty())
+		{
+			const QString created = pendingNewProject;
+			pendingNewProject.clear();
+			applyNewProject(created);
+			return;
+		}
 		setStatus(tr("Project gesloten."), false);
 	},
-			[this](const QString &message) { setStatus(message, true); });
+			[this](const QString &message) {
+		pendingNewProject.clear();
+		pendingShell = QJsonObject();
+		setStatus(message, true);
+	});
 }
 
 void FrameSnedeWindow::goToFrame()

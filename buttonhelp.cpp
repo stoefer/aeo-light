@@ -68,6 +68,7 @@ const HelpRow kHelp[] = {
 	{ "Ga naar", "Ga naar het gekozen framenummer." },
 	{ "Wis frame", "Haal dit frame uit de reeks." },
 	{ "Verplaats frame", "Zet dit frame in de map Foute frames." },
+	{ "Nieuw project", "Kies een naam. De volgende acties worden in dat project bewaard." },
 	{ "Bewaar project", "Bewaar bronmap, doelmap, lijnen en foute frames." },
 	{ "Open project", "Open een bewaard Frame crop-project." },
 	{ "Close project", "Sluit het project. De mappen blijven tot je een nieuwe bron kiest." },
