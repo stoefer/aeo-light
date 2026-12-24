@@ -595,6 +595,8 @@ private:
 	QString BuildOutputNameFromTemplate(const QString &ext) const;
 	void CaptureUiScaleBaseGeometry();
 	void UpdateAdaptiveUiScale();
+	void FitControlsToFont();
+	int panelContentWidth() const;
 	void ApplyGuideLineSliderColors();
 	void PositionExtractTabAuxSections();
 	void PositionTransportBarBelowTabs();
