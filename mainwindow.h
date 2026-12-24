@@ -719,6 +719,11 @@ private:
 	void OpenLinkedAeoProject(const QString &path);
 	void WriteFrameSnedeLink(const QString &name);
 	void BindFrameSnedeLink();
+	bool StartSharedProject();
+	void ShowSharedProjectName(const QString &name);
+	void ApplySharedAeoSettings(const QString &settings);
+	void UseCropOutputAsSource(const QString &folder);
+	QString sharedProjectName;
 	QTabWidget *appTabs = 0;
 	QComboBox *languageBox = 0;
 	QCheckBox *helpBox = 0;

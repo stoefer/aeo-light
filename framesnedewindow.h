@@ -65,17 +65,25 @@ public:
 	bool hasOpenFolder() const;
 	bool saveLinkedProject();
 	void newProject();
+	bool newProjectNamed(const QString &name);
 	void openNamedProject(const QString &name);
 	void setLinkedAeoProject(const QString &path);
 	void setSuppressAeoLink(bool on);
 	void setOpenAeoHandler(const std::function<void(const QString &)> &handler);
 	void setRememberLinkHandler(const std::function<void(const QString &)> &handler);
+	void setAeoSettingsHandlers(const std::function<QString()> &provider,
+			const std::function<void(const QString &)> &applier);
+	void setSharedNameHandler(const std::function<void(const QString &)> &handler);
+	void setOutputReadyHandler(const std::function<void(const QString &)> &handler);
 	void closeLinkedProject();
 	void showProjectPage();
 	void showProjectShell(const QJsonObject &project);
 	void applyNewProject(const QString &name);
 	bool saveOpenProject();
 	QJsonObject projectPayload() const;
+	void noteSharedProject();
+	void noteCropOutput();
+	void applyStoredAeoSettings(const QJsonObject &project);
 	void reject() override;
 
 private:
@@ -294,6 +302,12 @@ private:
 	QString linkedAeoProject;
 	std::function<void(const QString &)> openAeoHandler;
 	std::function<void(const QString &)> rememberLinkHandler;
+	std::function<QString()> aeoSettingsProvider;
+	std::function<void(const QString &)> aeoSettingsApplier;
+	std::function<void(const QString &)> sharedNameHandler;
+	std::function<void(const QString &)> outputReadyHandler;
+	QString queuedNewProject;
+	bool quietNewProject = false;
 	bool suppressAeoLink = false;
 	QString queuedProject;
 	QJsonObject pendingRestore;

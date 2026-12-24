@@ -4747,7 +4747,13 @@ void FrameSnedeWindow::pingEngine(int attempt)
 			setStatus(tr("FrameSnede is klaar."), false);
 			paintButtons();
 			refreshProjects();
-			if(!queuedProject.isEmpty())
+			if(!queuedNewProject.isEmpty())
+			{
+				const QString name = queuedNewProject;
+				queuedNewProject.clear();
+				newProjectNamed(name);
+			}
+			else if(!queuedProject.isEmpty())
 			{
 				const QString name = queuedProject;
 				queuedProject.clear();
@@ -7276,6 +7282,8 @@ void FrameSnedeWindow::finishProcess(const QJsonObject &job)
 		selectionRun = false;
 	refreshSelectionList();
 	refreshOutputCount();
+	if(!paused && !job.value("cancelled").toBool())
+		noteCropOutput();
 	if(!paused && !job.value("cancelled").toBool())
 		collectSkipped();
 }
@@ -10206,6 +10214,7 @@ void FrameSnedeWindow::chooseOutput()
 	paintButtons();
 	refreshOutputCount();
 	collectSkipped();
+	noteCropOutput();
 }
 
 void FrameSnedeWindow::openSource(const QString &path)
@@ -10456,6 +10465,23 @@ void FrameSnedeWindow::setOpenAeoHandler(const std::function<void(const QString 
 void FrameSnedeWindow::setRememberLinkHandler(const std::function<void(const QString &)> &handler)
 {
 	rememberLinkHandler = handler;
+}
+
+void FrameSnedeWindow::setAeoSettingsHandlers(const std::function<QString()> &provider,
+		const std::function<void(const QString &)> &applier)
+{
+	aeoSettingsProvider = provider;
+	aeoSettingsApplier = applier;
+}
+
+void FrameSnedeWindow::setSharedNameHandler(const std::function<void(const QString &)> &handler)
+{
+	sharedNameHandler = handler;
+}
+
+void FrameSnedeWindow::setOutputReadyHandler(const std::function<void(const QString &)> &handler)
+{
+	outputReadyHandler = handler;
 }
 
 bool FrameSnedeWindow::hasOpenFolder() const
@@ -10735,19 +10761,9 @@ void FrameSnedeWindow::applyRestore(const QJsonObject &project)
 	loadWatermark(project.value("watermark").toObject());
 	loadSelections(project.value("crop_selections").toArray());
 	refreshFilterLists();
-	{
-		const QString fromFile = project.value("aeo_project").toString().trimmed();
-		const QString keep = suppressAeoLink ? linkedAeoProject : QString();
-		linkedAeoProject = keep.isEmpty() ? fromFile : keep;
-		const bool openAeo = !suppressAeoLink && !linkedAeoProject.isEmpty();
-		const QString aeoPath = linkedAeoProject;
-		suppressAeoLink = false;
-		if(openAeo && openAeoHandler)
-		{
-			const auto handler = openAeoHandler;
-			QTimer::singleShot(0, this, [handler, aeoPath]() { handler(aeoPath); });
-		}
-	}
+	noteSharedProject();
+	noteCropOutput();
+	applyStoredAeoSettings(project);
 	refreshImprintList();
 	if(!imprints.isEmpty())
 		loadImprintRow(0);
@@ -11020,6 +11036,7 @@ void FrameSnedeWindow::renameSelectedProject()
 		projectName = renamed;
 		if(projectNameEdit)
 			projectNameEdit->setText(renamed);
+		noteSharedProject();
 	}
 	applyProjectList(saved.value("projects").toArray());
 	setStatus(tr("Project heet nu %1.").arg(renamed), false);
@@ -11100,7 +11117,47 @@ QJsonObject FrameSnedeWindow::projectPayload() const
 	body.insert("kept_faults", keptNames);
 	body.insert("frame_fixes", faultFixPayload());
 	body.insert("crop_selections", selectionPayload());
+	if(aeoSettingsProvider)
+	{
+		const QString settings = aeoSettingsProvider();
+		if(!settings.isEmpty())
+			body.insert("aeo_settings", settings);
+	}
 	return body;
+}
+
+void FrameSnedeWindow::noteSharedProject()
+{
+	if(sharedNameHandler && !projectName.isEmpty())
+		sharedNameHandler(projectName);
+}
+
+void FrameSnedeWindow::noteCropOutput()
+{
+	if(outputReadyHandler && !outputDir.trimmed().isEmpty())
+		outputReadyHandler(outputDir);
+}
+
+void FrameSnedeWindow::applyStoredAeoSettings(const QJsonObject &project)
+{
+	const QString settings = project.value("aeo_settings").toString();
+	if(!settings.isEmpty() && aeoSettingsApplier)
+	{
+		const auto applier = aeoSettingsApplier;
+		QTimer::singleShot(0, this, [applier, settings]() { applier(settings); });
+		return;
+	}
+	const QString fromFile = project.value("aeo_project").toString().trimmed();
+	const QString keep = suppressAeoLink ? linkedAeoProject : QString();
+	linkedAeoProject = keep.isEmpty() ? fromFile : keep;
+	const bool openAeo = !suppressAeoLink && !linkedAeoProject.isEmpty();
+	const QString aeoPath = linkedAeoProject;
+	suppressAeoLink = false;
+	if(openAeo && openAeoHandler)
+	{
+		const auto handler = openAeoHandler;
+		QTimer::singleShot(0, this, [handler, aeoPath]() { handler(aeoPath); });
+	}
 }
 
 bool FrameSnedeWindow::saveOpenProject()
@@ -11137,6 +11194,9 @@ void FrameSnedeWindow::showProjectShell(const QJsonObject &project)
 	suppressAeoLink = false;
 	holdingProjectSave = false;
 	lastProjectPayload = QJsonDocument(projectPayload()).toJson(QJsonDocument::Compact);
+	noteSharedProject();
+	noteCropOutput();
+	applyStoredAeoSettings(project);
 	refreshProjects();
 	paintButtons();
 	setStatus(tr("Project geopend. Kies een bronmap."), false);
@@ -11150,10 +11210,66 @@ void FrameSnedeWindow::applyNewProject(const QString &name)
 	lastProjectPayload.clear();
 	if(rememberLinkHandler && !projectName.isEmpty())
 		rememberLinkHandler(projectName);
+	noteSharedProject();
 	refreshProjects();
 	paintButtons();
 	setStatus(tr("Project %1 is aangemaakt. De volgende acties worden in dit project bewaard.").arg(name), false);
-	chooseSource();
+	if(!quietNewProject)
+		chooseSource();
+	quietNewProject = false;
+}
+
+bool FrameSnedeWindow::newProjectNamed(const QString &name)
+{
+	const QString typed = name.trimmed();
+	if(typed.isEmpty())
+	{
+		setStatus(tr("Geef het project een naam."), true);
+		return false;
+	}
+	if(!engineReady)
+	{
+		queuedNewProject = typed;
+		return true;
+	}
+	if(jobActive)
+	{
+		setStatus(tr("Wacht tot de lopende verwerking klaar is."), true);
+		return false;
+	}
+	QJsonObject body;
+	body.insert("name", typed);
+	QJsonObject saved;
+	QString error;
+	if(!waitForJson("POST", "/api/project/new", QJsonDocument(body).toJson(QJsonDocument::Compact), &saved, &error))
+	{
+		setStatus(error, true);
+		return false;
+	}
+	const QString created = saved.value("name").toString();
+	if(created.isEmpty())
+		return false;
+	if(projectSaved)
+		saveOpenProject();
+	quietNewProject = true;
+	if(!inputDir.isEmpty() || !projectName.isEmpty())
+	{
+		pendingNewProject = created;
+		closeLinkedProject();
+		return true;
+	}
+	projectName = created;
+	projectNameEdit->setText(created);
+	projectSaved = true;
+	lastProjectPayload.clear();
+	if(rememberLinkHandler)
+		rememberLinkHandler(created);
+	noteSharedProject();
+	refreshProjects();
+	paintButtons();
+	quietNewProject = false;
+	setStatus(tr("Project %1 is aangemaakt. De volgende acties worden in dit project bewaard.").arg(created), false);
+	return true;
 }
 
 void FrameSnedeWindow::newProject()
@@ -11282,6 +11398,12 @@ bool FrameSnedeWindow::saveLinkedProject()
 	body.insert("output_dir", outputDir);
 	body.insert("crop_locked", cropLocked);
 	body.insert("aeo_project", linkedAeoProject);
+	if(aeoSettingsProvider)
+	{
+		const QString settings = aeoSettingsProvider();
+		if(!settings.isEmpty())
+			body.insert("aeo_settings", settings);
+	}
 	QJsonArray faultNames;
 	QJsonArray keptNames;
 	for(int i = 0; i < frames.size(); ++i)

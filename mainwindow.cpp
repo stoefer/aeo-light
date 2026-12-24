@@ -5021,6 +5021,9 @@ int MainWindow::MaxFrequency() const
 
 void MainWindow::on_sourceButton_clicked()
 {
+	if(!StartSharedProject())
+		return;
+
 	// Ask for input source
 
 	static QString prevDir = "";
@@ -5267,6 +5270,8 @@ bool MainWindow::saveproject(QString fn)
 		framesnedeWindow->setLinkedAeoProject(currentProjectFile);
 	if(!framesnedeWindow.isNull() && framesnedeWindow->hasOpenFolder())
 		framesnedeWindow->saveLinkedProject();
+	else if(!framesnedeWindow.isNull())
+		framesnedeWindow->saveOpenProject();
 
 	QFile file(fn);
 	if(!file.open(QIODevice::WriteOnly))
@@ -12265,6 +12270,70 @@ void MainWindow::WriteFrameSnedeLink(const QString &name)
 	out << written;
 }
 
+bool MainWindow::StartSharedProject()
+{
+	bool ok = false;
+	const QString typed = QInputDialog::getText(
+			this,
+			tr("Nieuw project"),
+			tr("Naam van het nieuwe project"),
+			QLineEdit::Normal,
+			sharedProjectName,
+			&ok).trimmed();
+	if(!ok || typed.isEmpty())
+		return false;
+	FrameSnedeWindow *window = EnsureFrameSnede();
+	if(!window)
+		return false;
+	if(appTabs)
+		appTabs->setCurrentIndex(0);
+	return window->newProjectNamed(typed);
+}
+
+void MainWindow::ShowSharedProjectName(const QString &name)
+{
+	sharedProjectName = name.trimmed();
+	if(sharedProjectName.isEmpty())
+		setWindowTitle(tr("Film restoration"));
+	else
+		setWindowTitle(tr("Film restoration") + " - " + sharedProjectName);
+}
+
+void MainWindow::ApplySharedAeoSettings(const QString &settings)
+{
+	if(settings.trimmed().isEmpty())
+		return;
+	QTemporaryFile temp;
+	temp.setAutoRemove(true);
+	if(!temp.open())
+		return;
+	QTextStream out(&temp);
+	out << settings;
+	out.flush();
+	temp.flush();
+	suppressFrameSnedeLink = true;
+	LoadProjectSettings(temp.fileName());
+	suppressFrameSnedeLink = false;
+}
+
+void MainWindow::UseCropOutputAsSource(const QString &folder)
+{
+	const QDir dir(folder);
+	if(!dir.exists())
+		return;
+	const QStringList names = dir.entryList(
+			QStringList() << "*.png" << "*.tif" << "*.tiff" << "*.jpg" << "*.jpeg" << "*.dpx",
+			QDir::Files,
+			QDir::Name);
+	if(names.isEmpty())
+		return;
+	const QString first = dir.absoluteFilePath(names.first());
+	const QString current = QString::fromUtf8(scan.inFile.GetFileName().c_str());
+	if(!current.isEmpty() && QFileInfo(current).absolutePath() == dir.absolutePath())
+		return;
+	NewSource(first, SOURCE_UNKNOWN);
+}
+
 void MainWindow::BindFrameSnedeLink()
 {
 	if(framesnedeWindow.isNull())
@@ -12274,6 +12343,15 @@ void MainWindow::BindFrameSnedeLink()
 	});
 	framesnedeWindow->setRememberLinkHandler([this](const QString &name) {
 		WriteFrameSnedeLink(name);
+	});
+	framesnedeWindow->setAeoSettingsHandlers(
+			[this]() { return SerializeCurrentSettings(); },
+			[this](const QString &settings) { ApplySharedAeoSettings(settings); });
+	framesnedeWindow->setSharedNameHandler([this](const QString &name) {
+		ShowSharedProjectName(name);
+	});
+	framesnedeWindow->setOutputReadyHandler([this](const QString &folder) {
+		UseCropOutputAsSource(folder);
 	});
 	if(!currentProjectFile.isEmpty())
 		framesnedeWindow->setLinkedAeoProject(currentProjectFile);
@@ -12351,7 +12429,10 @@ void MainWindow::installLanguageChoice()
 
 void MainWindow::retranslateChrome()
 {
-	setWindowTitle(tr("Film restoration"));
+	if(sharedProjectName.isEmpty())
+		setWindowTitle(tr("Film restoration"));
+	else
+		setWindowTitle(tr("Film restoration") + " - " + sharedProjectName);
 	if(appTabs && framesnedePage)
 	{
 		const int aeo = appTabs->indexOf(appTabs->widget(0));
