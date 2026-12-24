@@ -67,6 +67,7 @@ private:
 	QComboBox *embeddedPreviewBadgeColorComboBox;
 	QComboBox *layoutResolutionProfileComboBox;
 	QCheckBox *layoutProfileBadgeCheckBox;
+	QComboBox *fontScaleComboBox;
 };
 
 #endif // PREFERENCESDIALOG_H

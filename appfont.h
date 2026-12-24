@@ -1,0 +1,19 @@
+#ifndef APPFONT_H
+#define APPFONT_H
+
+class QWidget;
+
+// Larger text for 4K screens. The choice is stored in the application settings.
+class AppFont
+{
+public:
+	static int percent();
+	static void setPercent(int percent);
+	static void apply(QWidget *root);
+	static void applyAll();
+
+private:
+	AppFont() = delete;
+};
+
+#endif

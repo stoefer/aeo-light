@@ -891,5 +891,9 @@ static const Phrase kPhrases[] = {
 	{ "Project %1 wissen?", "Delete project %1?", "" },
 	{ "Bevestigen", "Confirm", "" },
 	{ "Annuleren", "Cancel", "" },
+	{ "Lettertype", "Font", "" },
+	{ "Groot", "Large", "" },
+	{ "Extra groot", "Extra large", "" },
+	{ "Voor 4K-schermen kun je een groter lettertype kiezen. Dat geldt voor alle teksten.", "For 4K screens you can choose a larger font. It applies to every text.", "" },
 };
-static const int kPhraseCount = 892;
+static const int kPhraseCount = 896;

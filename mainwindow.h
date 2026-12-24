@@ -715,6 +715,7 @@ private:
 	FrameSnedeWindow *EnsureFrameSnede();
 	void OpenLinkedFrameSnede();
 	void installLanguageChoice();
+	void attachCropStatus();
 	void retranslateChrome();
 	void OpenLinkedAeoProject(const QString &path);
 	void WriteFrameSnedeLink(const QString &name);

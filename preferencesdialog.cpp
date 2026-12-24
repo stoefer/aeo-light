@@ -21,6 +21,7 @@
 // National Endowment for the Humanities
 //-----------------------------------------------------------------------------
 #include "applanguage.h"
+#include "appfont.h"
 #include "preferencesdialog.h"
 #include "ui_preferencesdialog.h"
 
@@ -69,7 +70,8 @@ preferencesdialog::preferencesdialog(QWidget *parent) :
 	embeddedPreviewStrictAspectCheckBox(NULL),
 	embeddedPreviewBadgeColorComboBox(NULL),
 	layoutResolutionProfileComboBox(NULL),
-	layoutProfileBadgeCheckBox(NULL)
+	layoutProfileBadgeCheckBox(NULL),
+	fontScaleComboBox(NULL)
 {
 	ui->setupUi(this);
 
@@ -299,6 +301,20 @@ preferencesdialog::preferencesdialog(QWidget *parent) :
 			ui->verticalLayoutWidget);
 	layoutProfileBadgeCheckBox->setChecked(showLayoutProfileBadge);
 	ui->verticalLayout->insertWidget(spacerIndex + 3, layoutProfileBadgeCheckBox);
+	QLabel *fontScaleLabel = new QLabel(tr("Lettertype"), ui->verticalLayoutWidget);
+	fontScaleComboBox = new QComboBox(ui->verticalLayoutWidget);
+	fontScaleComboBox->addItem(tr("Standaard"), 100);
+	fontScaleComboBox->addItem(tr("Groot"), 130);
+	fontScaleComboBox->addItem(tr("Extra groot"), 160);
+	const int fontIndex = fontScaleComboBox->findData(AppFont::percent());
+	fontScaleComboBox->setCurrentIndex(fontIndex < 0 ? 0 : fontIndex);
+	QLabel *fontScaleHelpLabel = new QLabel(
+			tr("Voor 4K-schermen kun je een groter lettertype kiezen. Dat geldt voor alle teksten."),
+			ui->verticalLayoutWidget);
+	fontScaleHelpLabel->setWordWrap(true);
+	ui->verticalLayout->insertWidget(spacerIndex + 4, fontScaleLabel);
+	ui->verticalLayout->insertWidget(spacerIndex + 5, fontScaleComboBox);
+	ui->verticalLayout->insertWidget(spacerIndex + 6, fontScaleHelpLabel);
 	if(generalScrollArea && ui->verticalLayoutWidget)
 	{
 		const int contentHeight = ui->verticalLayoutWidget->sizeHint().height();
@@ -576,6 +592,9 @@ void preferencesdialog::Save()
 			"show-layout-profile-badge",
 			layoutProfileBadgeCheckBox ?
 					layoutProfileBadgeCheckBox->isChecked() : true);
+	settings->setValue(
+			"font-scale",
+			fontScaleComboBox ? fontScaleComboBox->currentData().toInt() : 100);
 
 	// Keep legacy keys aligned for backwards compatibility.
 	settings->setValue(

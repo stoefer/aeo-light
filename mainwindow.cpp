@@ -118,6 +118,7 @@
 #include "preferencesdialog.h"
 #include "extractdialog.h"
 #include "applanguage.h"
+#include "appfont.h"
 #include "buttonhelp.h"
 #include "framesnedewindow.h"
 
@@ -1334,6 +1335,7 @@ MainWindow::MainWindow(QWidget *parent) :
 	setWindowTitle(tr("Film restoration"));
 	InstallFrameSnedeProjectMenu();
 	ApplyThemeFromSettings();
+	AppFont::applyAll();
 
     #ifdef Q_OS_WIN
 	QString fontsize = "18pt";
@@ -1623,6 +1625,7 @@ MainWindow::MainWindow(QWidget *parent) :
 	RestoreUiWindowSettings();
 	UpdateAdaptiveUiScale();
 	InstallAppTabs();
+	AppFont::applyAll();
 	QShortcut *aeoTabKey = new QShortcut(QKeySequence(Qt::Key_F1), this);
 	aeoTabKey->setContext(Qt::WindowShortcut);
 	connect(aeoTabKey, &QShortcut::activated, this, [this]() {
@@ -3590,6 +3593,7 @@ void MainWindow::UpdateAdaptiveUiScale()
 			(profile == RES_PROFILE_UHD) ? 108 : 100;
 	uiScaleLayoutActive = (profile != RES_PROFILE_FHD);
 	ApplyGuideLineSliderColors();
+	AppFont::applyAll();
 }
 
 void MainWindow::ApplyGuideLineSliderColors()
@@ -12142,6 +12146,7 @@ void MainWindow::InstallAppTabs()
 		const bool crop = appTabs && appTabs->widget(index) == framesnedePage;
 		if(crop)
 			EnsureFrameSnede();
+		attachCropStatus();
 		if(crop)
 		{
 			if(previewDockWidget && previewDockWidget->isVisible())
@@ -12197,6 +12202,8 @@ FrameSnedeWindow *MainWindow::EnsureFrameSnede()
 	}
 	framesnedeWindow->show();
 	ButtonHelp::apply(framesnedeWindow);
+	attachCropStatus();
+	AppFont::apply(framesnedeWindow);
 	return framesnedeWindow;
 }
 
@@ -12442,6 +12449,7 @@ void MainWindow::installLanguageChoice()
 	cornerLayout->addWidget(helpBox);
 	cornerLayout->addWidget(languageBox);
 	appTabs->setCornerWidget(corner, Qt::TopRightCorner);
+	attachCropStatus();
 	connect(helpBox, &QCheckBox::toggled, this, [](bool on) {
 		ButtonHelp::setEnabled(on);
 	});
@@ -12451,6 +12459,25 @@ void MainWindow::installLanguageChoice()
 			return;
 		AppLanguage::setCode(languageBox->itemData(row).toString());
 	});
+}
+
+void MainWindow::attachCropStatus()
+{
+	if(!appTabs || framesnedeWindow.isNull())
+		return;
+	QWidget *strip = framesnedeWindow->statusStrip();
+	QWidget *corner = appTabs->cornerWidget(Qt::TopRightCorner);
+	if(!strip || !corner)
+		return;
+	QHBoxLayout *cornerLayout = qobject_cast<QHBoxLayout *>(corner->layout());
+	if(!cornerLayout)
+		return;
+	if(cornerLayout->indexOf(strip) < 0)
+		cornerLayout->insertWidget(0, strip, 1);
+	const bool crop = appTabs->currentWidget() == framesnedePage;
+	strip->setVisible(crop);
+	if(crop)
+		strip->setMinimumWidth(360);
 }
 
 void MainWindow::retranslateChrome()
@@ -14143,6 +14170,7 @@ void MainWindow::on_actionPreferences_triggered()
 		ApplyThemeFromSettings();
 		ApplyCompactModePreference();
 		UpdateAdaptiveUiScale();
+		AppFont::applyAll();
 		if(previewDockWidget)
 			ApplyEmbeddedPreviewDockSizing(true);
 		PositionPreviewWindowBesideMainWindow();
