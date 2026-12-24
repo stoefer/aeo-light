@@ -28,7 +28,10 @@
 #include <QLineEdit>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QFontComboBox>
+#include <QKeySequenceEdit>
 #include <QSettings>
+#include <QVector>
 
 namespace Ui {
 class preferencesdialog;
@@ -68,6 +71,8 @@ private:
 	QComboBox *layoutResolutionProfileComboBox;
 	QCheckBox *layoutProfileBadgeCheckBox;
 	QComboBox *fontScaleComboBox;
+	QFontComboBox *fontFamilyComboBox;
+	QVector<QKeySequenceEdit *> shortcutEdits;
 };
 
 #endif // PREFERENCESDIALOG_H

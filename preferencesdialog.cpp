@@ -22,6 +22,7 @@
 //-----------------------------------------------------------------------------
 #include "applanguage.h"
 #include "appfont.h"
+#include "appshortcuts.h"
 #include "preferencesdialog.h"
 #include "ui_preferencesdialog.h"
 
@@ -37,6 +38,9 @@
 #include <QGuiApplication>
 #include <QScreen>
 #include <QComboBox>
+#include <QFontComboBox>
+#include <QFormLayout>
+#include <QKeySequenceEdit>
 #include <QLabel>
 #include <QScrollArea>
 #include <QFrame>
@@ -71,7 +75,8 @@ preferencesdialog::preferencesdialog(QWidget *parent) :
 	embeddedPreviewBadgeColorComboBox(NULL),
 	layoutResolutionProfileComboBox(NULL),
 	layoutProfileBadgeCheckBox(NULL),
-	fontScaleComboBox(NULL)
+	fontScaleComboBox(NULL),
+	fontFamilyComboBox(NULL)
 {
 	ui->setupUi(this);
 
@@ -305,7 +310,14 @@ preferencesdialog::preferencesdialog(QWidget *parent) :
 			ui->verticalLayoutWidget);
 	layoutProfileBadgeCheckBox->setChecked(showLayoutProfileBadge);
 	ui->verticalLayout->insertWidget(spacerIndex + 3, layoutProfileBadgeCheckBox);
-	QLabel *fontScaleLabel = new QLabel(tr("Lettertype"), ui->verticalLayoutWidget);
+	QLabel *fontFamilyLabel = new QLabel(tr("Lettertypekeuze"), ui->verticalLayoutWidget);
+	fontFamilyComboBox = new QFontComboBox(ui->verticalLayoutWidget);
+	const QString chosenFamily = AppFont::family();
+	if(!chosenFamily.isEmpty())
+		fontFamilyComboBox->setCurrentFont(QFont(chosenFamily));
+	ui->verticalLayout->insertWidget(spacerIndex + 4, fontFamilyLabel);
+	ui->verticalLayout->insertWidget(spacerIndex + 5, fontFamilyComboBox);
+	QLabel *fontScaleLabel = new QLabel(tr("Lettergrootte"), ui->verticalLayoutWidget);
 	fontScaleComboBox = new QComboBox(ui->verticalLayoutWidget);
 	fontScaleComboBox->addItem(tr("Standaard"), 100);
 	fontScaleComboBox->addItem(tr("Groot"), 130);
@@ -316,9 +328,20 @@ preferencesdialog::preferencesdialog(QWidget *parent) :
 			tr("Voor 4K-schermen kun je een groter lettertype kiezen. Dat geldt voor alle teksten."),
 			ui->verticalLayoutWidget);
 	fontScaleHelpLabel->setWordWrap(true);
-	ui->verticalLayout->insertWidget(spacerIndex + 4, fontScaleLabel);
-	ui->verticalLayout->insertWidget(spacerIndex + 5, fontScaleComboBox);
-	ui->verticalLayout->insertWidget(spacerIndex + 6, fontScaleHelpLabel);
+	ui->verticalLayout->insertWidget(spacerIndex + 6, fontScaleLabel);
+	ui->verticalLayout->insertWidget(spacerIndex + 7, fontScaleComboBox);
+	ui->verticalLayout->insertWidget(spacerIndex + 8, fontScaleHelpLabel);
+	QWidget *shortcutPage = new QWidget(ui->tabWidget);
+	QFormLayout *shortcutForm = new QFormLayout(shortcutPage);
+	const QVector<AppShortcut> shortcuts = AppShortcuts::all();
+	for(int i = 0; i < shortcuts.size(); ++i)
+	{
+		QKeySequenceEdit *edit = new QKeySequenceEdit(AppShortcuts::sequence(shortcuts.at(i).id), shortcutPage);
+		edit->setObjectName(shortcuts.at(i).id);
+		shortcutForm->addRow(tr(shortcuts.at(i).label.toUtf8().constData()), edit);
+		shortcutEdits.append(edit);
+	}
+	ui->tabWidget->addTab(shortcutPage, tr("Sneltoetsen"));
 	if(generalScrollArea && ui->verticalLayoutWidget)
 	{
 		const int contentHeight = ui->verticalLayoutWidget->sizeHint().height();
@@ -599,6 +622,14 @@ void preferencesdialog::Save()
 	settings->setValue(
 			"font-scale",
 			fontScaleComboBox ? fontScaleComboBox->currentData().toInt() : 100);
+	settings->setValue(
+			"font-family",
+			fontFamilyComboBox ? fontFamilyComboBox->currentFont().family() : QString());
+	settings->endGroup();
+	const QVector<AppShortcut> shortcuts = AppShortcuts::all();
+	for(int i = 0; i < shortcuts.size() && i < shortcutEdits.size(); ++i)
+		AppShortcuts::setSequence(shortcuts.at(i).id, shortcutEdits.at(i)->keySequence());
+	settings->beginGroup("ui");
 
 	// Keep legacy keys aligned for backwards compatibility.
 	settings->setValue(

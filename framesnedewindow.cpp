@@ -23,6 +23,7 @@
 
 #include "framesnedewindow.h"
 #include "appfont.h"
+#include "appshortcuts.h"
 #include "buttonhelp.h"
 
 #include <QSizePolicy>
@@ -3578,14 +3579,14 @@ void FrameSnedeWindow::buildUi()
 	tabs->addTab(scrollPage(filterTab), tr("Filters"));
 	tabs->setCurrentIndex(0);
 	keepTabTextWhole(tabs);
-	QShortcut *nextTabKey = new QShortcut(QKeySequence(Qt::Key_Tab), this);
+	nextTabKey = new QShortcut(AppShortcuts::sequence("next-tab"), this);
 	nextTabKey->setContext(Qt::WidgetWithChildrenShortcut);
 	connect(nextTabKey, &QShortcut::activated, this, [this]() {
 		if(!tabs || tabs->count() < 1)
 			return;
 		tabs->setCurrentIndex((tabs->currentIndex() + 1) % tabs->count());
 	});
-	QShortcut *prevTabKey = new QShortcut(QKeySequence(QString("Shift+Tab")), this);
+	prevTabKey = new QShortcut(AppShortcuts::sequence("prev-tab"), this);
 	prevTabKey->setContext(Qt::WidgetWithChildrenShortcut);
 	connect(prevTabKey, &QShortcut::activated, this, [this]() {
 		if(!tabs || tabs->count() < 1)
@@ -3771,10 +3772,10 @@ void FrameSnedeWindow::buildUi()
 	editBurstTimer = new QTimer(this);
 	editBurstTimer->setSingleShot(true);
 	connect(editBurstTimer, &QTimer::timeout, this, [this]() { editBurst = false; });
-	QShortcut *undoKeys = new QShortcut(QKeySequence(QString("Ctrl+Z")), this);
+	undoKeys = new QShortcut(AppShortcuts::sequence("undo"), this);
 	undoKeys->setContext(Qt::WidgetWithChildrenShortcut);
 	connect(undoKeys, &QShortcut::activated, this, [this]() { undoEdit(); });
-	QShortcut *redoKeys = new QShortcut(QKeySequence(QString("Alt+Z")), this);
+	redoKeys = new QShortcut(AppShortcuts::sequence("redo"), this);
 	redoKeys->setContext(Qt::WidgetWithChildrenShortcut);
 	connect(redoKeys, &QShortcut::activated, this, [this]() { redoEdit(); });
 	connect(watermarkText, &QLineEdit::textEdited, this, [this](const QString &) { writeWatermark(); });
@@ -10559,6 +10560,36 @@ QString FrameSnedeWindow::projectFolder() const
 QWidget *FrameSnedeWindow::statusStrip() const
 {
 	return statusBarStrip;
+}
+
+void FrameSnedeWindow::fitStatusToTabBar(int height)
+{
+	if(height < 24)
+		height = 24;
+	if(statusLabel)
+	{
+		statusLabel->setWordWrap(false);
+		statusLabel->setMinimumHeight(height);
+		statusLabel->setMaximumHeight(height);
+	}
+	if(statusEta)
+	{
+		statusEta->setWordWrap(false);
+		statusEta->setMinimumHeight(height);
+		statusEta->setMaximumHeight(height);
+	}
+}
+
+void FrameSnedeWindow::applyShortcuts()
+{
+	if(nextTabKey)
+		nextTabKey->setKey(AppShortcuts::sequence("next-tab"));
+	if(prevTabKey)
+		prevTabKey->setKey(AppShortcuts::sequence("prev-tab"));
+	if(undoKeys)
+		undoKeys->setKey(AppShortcuts::sequence("undo"));
+	if(redoKeys)
+		redoKeys->setKey(AppShortcuts::sequence("redo"));
 }
 
 void FrameSnedeWindow::keepStatusInWindow()
