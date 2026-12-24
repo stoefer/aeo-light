@@ -3115,7 +3115,8 @@ void FrameSnedeWindow::buildUi()
 	paintEta(mp4Eta);
 	mp4Layout->addWidget(mp4Eta);
 	sourceLayout->addWidget(mp4Group);
-	QGroupBox *faultSearchGroup = i18nGroup(sourceTab, "Foute frames");
+	sourceLayout->addStretch(1);
+	QGroupBox *faultSearchGroup = i18nGroup(this, "Foute frames");
 	QVBoxLayout *faultSearchLayout = new QVBoxLayout(faultSearchGroup);
 	QHBoxLayout *faultSearchRow = new QHBoxLayout();
 	faultSearchRow->addWidget(faultCountDisplay);
@@ -3126,8 +3127,7 @@ void FrameSnedeWindow::buildUi()
 	scanHold->addWidget(sourceScanResumeButton);
 	scanHold->addStretch(1);
 	faultSearchLayout->addLayout(scanHold);
-	sourceLayout->addWidget(faultSearchGroup);
-	QGroupBox *dupGroup = i18nGroup(sourceTab, "Dubbele frames");
+	QGroupBox *dupGroup = i18nGroup(this, "Dubbele frames");
 	QVBoxLayout *dupLayout = new QVBoxLayout(dupGroup);
 	QLabel *dupHint = i18n(new QLabel(dupGroup), "Zoek identieke frames vergelijkt opeenvolgende opnames. De afwijkende opname gaat naar de map dubbel in de bronmap. De andere blijft staan.");
 	dupHint->setWordWrap(true);
@@ -3149,8 +3149,7 @@ void FrameSnedeWindow::buildUi()
 	dupLayout->addWidget(dupSummary);
 	dupLayout->addWidget(dupList);
 	dupLayout->addWidget(extractDupButton);
-	sourceLayout->addWidget(dupGroup);
-	QGroupBox *rescanGroup = i18nGroup(sourceTab, "Her-scan");
+	QGroupBox *rescanGroup = i18nGroup(this, "Her-scan");
 	QVBoxLayout *rescanLayout = new QVBoxLayout(rescanGroup);
 	QLabel *rescanHint = i18n(new QLabel(rescanGroup), "Her-scan meet de map opnieuw. De hele map, of alleen de frames van tot en met.");
 	rescanHint->setWordWrap(true);
@@ -3171,8 +3170,6 @@ void FrameSnedeWindow::buildUi()
 	rangeHold->addWidget(sourceRangeResumeButton);
 	rangeHold->addStretch(1);
 	rescanLayout->addLayout(rangeHold);
-	sourceLayout->addWidget(rescanGroup);
-	sourceLayout->addStretch(1);
 
 	QWidget *perfTab = new QWidget(this);
 	QVBoxLayout *perfLayout = new QVBoxLayout(perfTab);
@@ -3257,26 +3254,24 @@ void FrameSnedeWindow::buildUi()
 
 	QWidget *faultTab = new QWidget(this);
 	QVBoxLayout *faultLayout = new QVBoxLayout(faultTab);
+	faultLayout->addWidget(faultSearchGroup);
+	faultLayout->addWidget(dupGroup);
+	faultLayout->addWidget(rescanGroup);
 	QGroupBox *faultSearchBox = i18nGroup(faultTab, "Zoeken");
 	QVBoxLayout *faultSearchBoxLayout = new QVBoxLayout(faultSearchBox);
 	faultSearchBoxLayout->addWidget(faultBrowseBox);
 	faultSearchBoxLayout->addWidget(scanButton);
 	faultSearchBoxLayout->addWidget(rescanButton);
-	faultSearchBoxLayout->addWidget(folderButton);
 	faultSearchBoxLayout->addWidget(restoreButton);
 	faultSearchBoxLayout->addWidget(saveFixButton);
 	faultSearchBoxLayout->addWidget(placeFixButton);
 	faultSearchBoxLayout->addWidget(scanEta);
 	faultSearchBoxLayout->addWidget(scanSummary);
 	faultLayout->addWidget(faultSearchBox);
-	QGroupBox *faultRangeGroup = i18nGroup(faultTab, "Her-scan");
-	QVBoxLayout *faultRangeLayout = new QVBoxLayout(faultRangeGroup);
-	QHBoxLayout *rangeRow = new QHBoxLayout();
-	rangeRow->addWidget(rangeFromSpin, 1);
-	rangeRow->addWidget(rangeToSpin, 1);
-	faultRangeLayout->addLayout(rangeRow);
-	faultRangeLayout->addWidget(rangeButton);
-	faultLayout->addWidget(faultRangeGroup);
+	folderButton->hide();
+	rangeFromSpin->hide();
+	rangeToSpin->hide();
+	rangeButton->hide();
 	QGroupBox *moveGroup = i18nGroup(faultTab, "Verplaatsen");
 	QVBoxLayout *moveLayout = new QVBoxLayout(moveGroup);
 	QLabel *moveHint = i18n(new QLabel(moveGroup), "Zet het kader en de perforatie op dit foute frame en bewaar de correctie. Doe dat voor elk fout frame. Plaats gecorrigeerde frames terug snijdt ze daarna uit met die bewaarde stand. Wis frame en Verplaats frame zetten het beeld in de map Foute frames in de bronmap. Het bestand blijft daar staan.");
@@ -4791,7 +4786,7 @@ void FrameSnedeWindow::paintButtons()
 	scanButton->setEnabled(canRun);
 	rescanButton->setVisible(count > 0);
 	rescanButton->setEnabled(canRun && count > 0);
-	folderButton->setVisible(true);
+	folderButton->setVisible(false);
 	folderButton->setEnabled(canRun);
 	sourceScanButton->setEnabled(canRun);
 	sourceRescanButton->setEnabled(canRun);
