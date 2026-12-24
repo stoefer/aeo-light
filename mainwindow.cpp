@@ -6924,6 +6924,11 @@ void MainWindow::on_saveprojectButton_clicked()
 		savDir = this->prevProjectDir;
 	}
 
+	if(!framesnedeWindow.isNull() && !framesnedeWindow->projectFolder().isEmpty())
+		savDir = framesnedeWindow->projectFolder();
+	if(!sharedProjectName.isEmpty())
+		savDir = QDir(savDir).filePath(sharedProjectName + ".aeo");
+
 	QString fileName = QFileDialog::getSaveFileName(this,
 			tr("Save AEO Light Project"), savDir,
 			tr("AEO Settings Files (*.aeo)"));
@@ -12334,6 +12339,26 @@ void MainWindow::UseCropOutputAsSource(const QString &folder)
 	NewSource(first, SOURCE_UNKNOWN);
 }
 
+void MainWindow::SaveSharedAeoProject(const QString &name)
+{
+	if(framesnedeWindow.isNull())
+		return;
+	const QString folder = framesnedeWindow->projectFolder();
+	const QString clean = name.trimmed();
+	if(folder.isEmpty() || clean.isEmpty())
+		return;
+	const QString path = QDir(folder).filePath(clean + ".aeo");
+	QFile file(path);
+	if(!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+		return;
+	QTextStream out(&file);
+	saveproject(out);
+	file.close();
+	currentProjectFile = QFileInfo(path).absoluteFilePath();
+	prevProjectDir = QFileInfo(path).absolutePath();
+	framesnedeWindow->setLinkedAeoProject(currentProjectFile);
+}
+
 void MainWindow::BindFrameSnedeLink()
 {
 	if(framesnedeWindow.isNull())
@@ -12349,6 +12374,7 @@ void MainWindow::BindFrameSnedeLink()
 			[this](const QString &settings) { ApplySharedAeoSettings(settings); });
 	framesnedeWindow->setSharedNameHandler([this](const QString &name) {
 		ShowSharedProjectName(name);
+		SaveSharedAeoProject(name);
 	});
 	framesnedeWindow->setOutputReadyHandler([this](const QString &folder) {
 		UseCropOutputAsSource(folder);

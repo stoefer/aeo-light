@@ -302,6 +302,8 @@ const char *SourceFormatName[] {
 
 const char *FilmScan::GetFormatStr() const
 {
+	if(this->srcFormat < 0 || this->srcFormat > SOURCE_UNKNOWN)
+		return SourceFormatName[SOURCE_UNKNOWN];
 	return SourceFormatName[this->srcFormat];
 }
 

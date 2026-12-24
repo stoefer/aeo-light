@@ -181,7 +181,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/job":
                 self._send_json(200, _job_payload())
             elif path == "/api/projects":
-                self._send_json(200, {"projects": project_store.list_projects()})
+                self._send_json(200, {"projects": project_store.list_projects(), "folder": str(project_store.projects_dir())})
             elif path == "/api/project":
                 name = query.get("name", [""])[0]
                 self._send_json(200, _project_view(project_store.load_project(name)))
@@ -242,20 +242,20 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(200, _save_project(payload))
             elif parsed.path == "/api/project/new":
                 created = project_store.create_project(str(payload.get("name") or ""))
-                self._send_json(200, {"ok": True, "name": created["name"], "projects": project_store.list_projects()})
+                self._send_json(200, {"ok": True, "name": created["name"], "folder": str(project_store.projects_dir()), "projects": project_store.list_projects()})
             elif parsed.path == "/api/project/delete":
                 project_store.delete_project(str(payload.get("name") or ""))
-                self._send_json(200, {"ok": True, "projects": project_store.list_projects()})
+                self._send_json(200, {"ok": True, "folder": str(project_store.projects_dir()), "projects": project_store.list_projects()})
             elif parsed.path == "/api/project/rename":
                 renamed = project_store.rename_project(
                     str(payload.get("name") or ""),
                     str(payload.get("new_name") or ""),
                 )
-                self._send_json(200, {"ok": True, "name": renamed, "projects": project_store.list_projects()})
+                self._send_json(200, {"ok": True, "name": renamed, "folder": str(project_store.projects_dir()), "projects": project_store.list_projects()})
             elif parsed.path == "/api/project/order":
                 names = payload.get("names") if isinstance(payload.get("names"), list) else []
                 project_store.save_project_order(str(payload.get("mode") or ""), names)
-                self._send_json(200, {"ok": True, "projects": project_store.list_projects()})
+                self._send_json(200, {"ok": True, "folder": str(project_store.projects_dir()), "projects": project_store.list_projects()})
             else:
                 self._send_json(404, {"error": "Niet gevonden."})
         except Exception as error:

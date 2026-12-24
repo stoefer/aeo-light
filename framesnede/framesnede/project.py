@@ -157,6 +157,9 @@ def delete_project(name: str) -> None:
     if not path.is_file():
         raise ValueError("Dat project bestaat niet.")
     path.unlink()
+    sibling = path.with_suffix(".aeo")
+    if sibling.is_file():
+        sibling.unlink()
     order = _read_order()
     if order["mode"] == "custom":
         save_project_order("custom", [item for item in order["names"] if item != safe_name(name)])
@@ -175,6 +178,10 @@ def rename_project(name: str, new_name: str) -> str:
     write_project(data)
     if dest != source:
         source.unlink()
+        old_aeo = source.with_suffix(".aeo")
+        new_aeo = dest.with_suffix(".aeo")
+        if old_aeo.is_file() and not new_aeo.exists():
+            old_aeo.rename(new_aeo)
     order = _read_order()
     if order["mode"] == "custom":
         save_project_order(
