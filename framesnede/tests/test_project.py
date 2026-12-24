@@ -7,9 +7,12 @@ from pathlib import Path
 from framesnede.project import (
     clean_aeo_project,
     default_project_name,
+    delete_project,
     list_projects,
     load_project,
+    rename_project,
     safe_name,
+    save_project_order,
     write_project,
 )
 
@@ -50,6 +53,28 @@ def test_project_roundtrip(tmp_path: Path, monkeypatch):
     listed = list_projects()
     assert listed[0]["name"] == "JMD16MM002"
     assert listed[0]["done"] == 1
+
+
+def test_a_project_can_be_renamed_deleted_and_ranked(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("FRAMESNEDE_PROJECTS", str(tmp_path / "projecten"))
+    for name in ("Beta", "Alfa"):
+        write_project(
+            {
+                "version": 1,
+                "name": name,
+                "input_dir": str(tmp_path),
+                "output_dir": str(tmp_path / "uit"),
+                "offsets": {"left": 1, "right": 20, "top": 2, "bottom": 30},
+            }
+        )
+    assert rename_project("Beta", "Gamma") == "Gamma"
+    assert load_project("Gamma")["name"] == "Gamma"
+    save_project_order("name", [])
+    assert [item["name"] for item in list_projects()] == ["Alfa", "Gamma"]
+    save_project_order("custom", ["Gamma", "Alfa"])
+    assert [item["name"] for item in list_projects()] == ["Gamma", "Alfa"]
+    delete_project("Alfa")
+    assert [item["name"] for item in list_projects()] == ["Gamma"]
 
 
 def test_an_aeo_light_path_is_kept_with_the_project(tmp_path: Path, monkeypatch):

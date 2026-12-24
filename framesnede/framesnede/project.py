@@ -92,9 +92,77 @@ def load_project(name: str) -> dict:
     return data
 
 
+ORDER_FILE = "volgorde.json"
+
+
+def _order_path() -> Path:
+    return projects_dir() / ORDER_FILE
+
+
+def _read_order() -> dict:
+    path = _order_path()
+    if not path.is_file():
+        return {"mode": "recent", "names": []}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {"mode": "recent", "names": []}
+    if not isinstance(data, dict):
+        return {"mode": "recent", "names": []}
+    mode = data.get("mode") if data.get("mode") in ("recent", "name", "custom") else "recent"
+    names = [safe_name(name) for name in data.get("names") or [] if isinstance(name, str) and name.strip()]
+    return {"mode": mode, "names": names}
+
+
+def save_project_order(mode: str, names: list | None = None) -> dict:
+    if mode not in ("recent", "name", "custom"):
+        raise ValueError("Kies hoe de projecten gerangschikt worden.")
+    clean: list[str] = []
+    for name in names or []:
+        if not isinstance(name, str) or not name.strip():
+            continue
+        safe = safe_name(name)
+        if safe not in clean:
+            clean.append(safe)
+    _write_json(_order_path(), {"mode": mode, "names": clean})
+    return {"mode": mode, "names": clean}
+
+
+def delete_project(name: str) -> None:
+    path = project_path(name)
+    if not path.is_file():
+        raise ValueError("Dat project bestaat niet.")
+    path.unlink()
+    order = _read_order()
+    if order["mode"] == "custom":
+        save_project_order("custom", [item for item in order["names"] if item != safe_name(name)])
+
+
+def rename_project(name: str, new_name: str) -> str:
+    source = project_path(name)
+    if not source.is_file():
+        raise ValueError("Dat project bestaat niet.")
+    renamed = safe_name(new_name)
+    dest = project_path(renamed)
+    if dest != source and dest.exists():
+        raise ValueError("Er bestaat al een project met die naam.")
+    data = load_project(name)
+    data["name"] = renamed
+    write_project(data)
+    if dest != source:
+        source.unlink()
+    order = _read_order()
+    if order["mode"] == "custom":
+        save_project_order(
+            "custom",
+            [renamed if item == safe_name(name) else item for item in order["names"]],
+        )
+    return renamed
+
+
 def list_projects() -> list[dict]:
     folder = projects_dir()
-    files = [path for path in folder.glob("*.json") if path.is_file()]
+    files = [path for path in folder.glob("*.json") if path.is_file() and path.name != ORDER_FILE]
     files.sort(key=lambda path: path.stat().st_mtime, reverse=True)
     items: list[dict] = []
     for path in files:
@@ -115,6 +183,12 @@ def list_projects() -> list[dict]:
                 "output_dir": data.get("output_dir") or "",
             }
         )
+    order = _read_order()
+    if order["mode"] == "name":
+        items.sort(key=lambda item: str(item["name"]).lower())
+    elif order["mode"] == "custom":
+        rank = {name: index for index, name in enumerate(order["names"])}
+        items.sort(key=lambda item: (rank.get(safe_name(str(item["name"])), len(rank)), str(item["name"]).lower()))
     return items
 
 

@@ -85,12 +85,14 @@ private:
 		ConfirmExtract,
 		ConfirmRange,
 		ConfirmTween,
-		ConfirmDeleteFormat
+		ConfirmDeleteFormat,
+		ConfirmDeleteProject
 	};
 
 	void buildUi();
 	void retranslate();
 	void changeEvent(QEvent *event) override;
+	bool eventFilter(QObject *watched, QEvent *event) override;
 	void applyFieldTheme();
 	void showEvent(QShowEvent *event) override;
 	void fitSidePanel();
@@ -259,6 +261,12 @@ private:
 	void fitRectInside(QRect &rect, int minSize) const;
 	void restoreHeldOutline(const QRect &hole, const QString &side, const QRect &crop);
 	void keepOutlinesInside();
+	void showProjectMenu(const QPoint &pos);
+	void deleteSelectedProject();
+	void renameSelectedProject();
+	void moveSelectedProject(int delta);
+	void sortProjects(const QString &mode);
+	void applyProjectList(const QJsonArray &items);
 	void goToFrame();
 	void armMove(ConfirmKind kind);
 	void moveToFaultFolder(const QStringList &names);
@@ -699,6 +707,7 @@ private:
 	bool outputExists = false;
 	QString jobKind;
 	QString pendingFormatName;
+	QString pendingProjectName;
 	bool projectSaved = false;
 	ConfirmKind confirmKind = ConfirmNone;
 };
