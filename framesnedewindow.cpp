@@ -50,6 +50,7 @@
 #include <QHBoxLayout>
 #include <QImage>
 #include <QInputDialog>
+#include <QMessageBox>
 #include <QJsonArray>
 #include <QKeyEvent>
 #include <QMenu>
@@ -3009,7 +3010,7 @@ void FrameSnedeWindow::buildUi()
 	projectLayout->addWidget(projectGroup);
 	QGroupBox *savedProjects = i18nGroup(projectTab, "Bewaarde projecten");
 	QVBoxLayout *savedLayout = new QVBoxLayout(savedProjects);
-	QLabel *savedHint = i18n(new QLabel(savedProjects), "Klik een project om het te kiezen. Open project leest dat project. Delete wist het gekozen project. Rechtsklikken geeft verwijderen, hernoemen en rangschikken.");
+	QLabel *savedHint = i18n(new QLabel(savedProjects), "Klik een project om het te kiezen. Open project leest dat project. Delete en Wis project vragen eerst om bevestiging. Rechtsklikken geeft verwijderen, hernoemen en rangschikken.");
 	savedHint->setWordWrap(true);
 	savedLayout->addWidget(savedHint);
 	projectList->setMinimumHeight(160);
@@ -10976,17 +10977,15 @@ void FrameSnedeWindow::deleteSelectedProject()
 		setStatus(tr("Kies een project in de lijst."), true);
 		return;
 	}
-	if(confirmKind != ConfirmDeleteProject || pendingProjectName != name)
-	{
-		pendingProjectName = name;
-		confirmKind = ConfirmDeleteProject;
-		armTimer->start(5000);
-		setStatus(tr("Project %1 wordt gewist. Druk nogmaals op Delete of kies Wis project om te bevestigen.").arg(name), false);
+	QMessageBox box(this);
+	box.setWindowTitle(tr("Wis project"));
+	box.setText(tr("Project %1 wissen?").arg(name));
+	QPushButton *confirm = box.addButton(tr("Bevestigen"), QMessageBox::AcceptRole);
+	QPushButton *cancel = box.addButton(tr("Annuleren"), QMessageBox::RejectRole);
+	box.setDefaultButton(cancel);
+	box.exec();
+	if(box.clickedButton() != confirm)
 		return;
-	}
-	confirmKind = ConfirmNone;
-	pendingProjectName.clear();
-	armTimer->stop();
 	QJsonObject body;
 	body.insert("name", name);
 	QJsonObject saved;

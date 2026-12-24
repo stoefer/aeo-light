@@ -871,6 +871,7 @@ static const Phrase kPhrases[] = {
 	{ "Klik een project om het te kiezen. Open project leest dat project.", "Click a project to choose it. Open project reads that project.", "" },
 	{ "Geen perforatie gevonden. Het kader en het groene vlak blijven binnen het beeld.", "No perforation found. The crop and the green box stay inside the picture.", "" },
 	{ "Klik een project om het te kiezen. Open project leest dat project. Delete wist het gekozen project. Rechtsklikken geeft verwijderen, hernoemen en rangschikken.", "Click a project to choose it. Open project reads that project. Delete removes the chosen project. Right-click offers delete, rename and arrange.", "" },
+	{ "Klik een project om het te kiezen. Open project leest dat project. Delete en Wis project vragen eerst om bevestiging. Rechtsklikken geeft verwijderen, hernoemen en rangschikken.", "Click a project to choose it. Open project reads that project. Delete and Delete project first ask for confirmation. Right-click offers delete, rename and arrange.", "" },
 	{ "Wis project", "Delete project", "" },
 	{ "Hernoemen", "Rename", "" },
 	{ "Rangschikken", "Arrange", "" },
@@ -887,5 +888,8 @@ static const Phrase kPhrases[] = {
 	{ "Geef het project een naam.", "Give the project a name.", "" },
 	{ "Project %1 is aangemaakt. De volgende acties worden in dit project bewaard.", "Project %1 is created. The following actions are saved in this project.", "" },
 	{ "Project geopend. Kies een bronmap.", "Project opened. Choose a source folder.", "" },
+	{ "Project %1 wissen?", "Delete project %1?", "" },
+	{ "Bevestigen", "Confirm", "" },
+	{ "Annuleren", "Cancel", "" },
 };
-static const int kPhraseCount = 888;
+static const int kPhraseCount = 892;
