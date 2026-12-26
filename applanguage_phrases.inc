@@ -921,5 +921,7 @@ static const Phrase kPhrases[] = {
 	{ "Zet eerst de kant van de perforatie vast.", "Set the side of the perforation first.", "" },
 	{ "Frame crop-projecten", "Frame crop projects", "" },
 	{ "Default Frame crop project folder", "Default Frame crop project folder", "Standaardmap voor Frame crop-projecten" },
+	{ "Vorig frame", "Previous frame", "" },
+	{ "Volgend frame", "Next frame", "" },
 };
-static const int kPhraseCount = 922;
+static const int kPhraseCount = 924;

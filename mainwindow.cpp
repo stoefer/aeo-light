@@ -81,6 +81,7 @@
 #include <QShortcut>
 #include <QTabBar>
 #include <QTabWidget>
+#include <QSplitter>
 #include <QStatusBar>
 #include <QRegularExpression>
 #include <QHBoxLayout>
@@ -1878,6 +1879,7 @@ void MainWindow::resizeEvent(QResizeEvent *event)
 	UpdateAdaptiveUiScale();
 	if(previewDockWidget)
 		ApplyEmbeddedPreviewDockSizing(false);
+	ApplyAeoSplitSizes();
 	PositionPreviewWindowBesideMainWindow();
 }
 
@@ -4168,6 +4170,16 @@ void MainWindow::DestroyPreviewWindow()
 		previewContainerWidget = NULL;
 		previewBetaBadgeLabel = NULL;
 		frame_window = NULL;
+		previewHostedInPanel = false;
+		return;
+	}
+
+	if(previewHostedInPanel && previewContainerWidget)
+	{
+		delete previewContainerWidget;
+		previewContainerWidget = NULL;
+		frame_window = NULL;
+		previewHostedInPanel = false;
 		return;
 	}
 
@@ -4177,6 +4189,7 @@ void MainWindow::DestroyPreviewWindow()
 		delete frame_window;
 		frame_window = NULL;
 	}
+	previewHostedInPanel = false;
 }
 
 void MainWindow::SetupEmbeddedPreviewDock(const QString &sourceTitle)
@@ -4239,6 +4252,11 @@ void MainWindow::PositionPreviewWindowBesideMainWindow()
 {
 	if(!frame_window) return;
 	if(previewDockWidget) return;
+	if(previewHostedInPanel)
+	{
+		ApplyAeoSplitSizes();
+		return;
+	}
 	if(!cropOnOtherScreen() && appTabs && framesnedePage
 			&& appTabs->currentWidget() == framesnedePage)
 	{
@@ -5476,7 +5494,12 @@ bool MainWindow::NewSource(QString filename, SourceFormat ft)
 			traceCurrentOperation = "Resizing window to 640x640";
 			frame_window->resize(640, 640);
 
-			if(IsEmbeddedPreviewEnabled())
+			if(PreviewSharesMainWindow())
+			{
+				traceCurrentOperation = "Embedding frame window in the preview panel";
+				SetupPreviewInPanel(filename);
+			}
+			else if(IsEmbeddedPreviewEnabled())
 			{
 				traceCurrentOperation = "Embedding frame window in main panel";
 				SetupEmbeddedPreviewDock(filename);
@@ -5523,6 +5546,7 @@ bool MainWindow::NewSource(QString filename, SourceFormat ft)
 			ui->rightPixSpinBox->setValue(int(this->scan.inFile.Width() * 0.525));
 
 			ui->playSlider->setMaximum(this->scan.inFile.NumFrames()-1);
+			SyncPreviewFrameControls();
 
 			// finalize UI with user preferences
 			LoadDefaults();
@@ -7423,6 +7447,7 @@ void MainWindow::on_playSlider_sliderMoved(int position)
 	Load_Frame_Texture(position);
 	ui->frame_numberSpinBox->setValue(position);
 	ui->frameNumberTimeCodeLabel->setText( Compute_Timecode_String(position));
+	SyncPreviewFrameControls();
 
 }
 void MainWindow::on_markinButton_clicked()
@@ -9271,6 +9296,7 @@ void MainWindow::on_frame_numberSpinBox_valueChanged(int arg1)
 	Load_Frame_Texture(arg1);
     ui->playSlider->setValue(  arg1);
      ui->frameNumberTimeCodeLabel->setText( Compute_Timecode_String(arg1));
+	SyncPreviewFrameControls();
 
 }
 
@@ -12434,6 +12460,159 @@ void MainWindow::on_actionStartFrameSnede_triggered()
 	EnsureFrameSnede();
 }
 
+bool MainWindow::PreviewSharesMainWindow() const
+{
+	const QString mode = windowLayoutMode();
+	if((mode == "dual" || mode == "dual-full") && QGuiApplication::screens().size() >= 2)
+		return false;
+	return true;
+}
+
+void MainWindow::InstallAeoSplitPanel()
+{
+	if(aeoSplit || !appTabs || appTabs->count() < 1)
+		return;
+	QWidget *aeoPage = appTabs->widget(0);
+	if(!aeoPage)
+		return;
+	appTabs->removeTab(0);
+
+	aeoSplit = new QSplitter(Qt::Horizontal, appTabs);
+	aeoSplit->setObjectName("aeoSplit");
+	aeoSplit->setChildrenCollapsible(false);
+	aeoPage->setParent(aeoSplit);
+	aeoSplit->addWidget(aeoPage);
+
+	previewPanel = new QWidget(aeoSplit);
+	previewPanel->setObjectName("previewPanel");
+	QVBoxLayout *panelLayout = new QVBoxLayout(previewPanel);
+	panelLayout->setContentsMargins(6, 6, 6, 6);
+	panelLayout->setSpacing(6);
+
+	previewPanelHost = new QWidget(previewPanel);
+	previewPanelHost->setObjectName("previewPanelHost");
+	previewPanelHost->setMinimumSize(220, 180);
+	previewPanelHost->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+	QVBoxLayout *hostLayout = new QVBoxLayout(previewPanelHost);
+	hostLayout->setContentsMargins(0, 0, 0, 0);
+	panelLayout->addWidget(previewPanelHost, 1);
+
+	QWidget *frameBar = new QWidget(previewPanel);
+	QHBoxLayout *frameLayout = new QHBoxLayout(frameBar);
+	frameLayout->setContentsMargins(0, 0, 0, 0);
+	frameLayout->setSpacing(6);
+	previewPrevButton = new QPushButton(QString::fromUtf8("◀"), frameBar);
+	previewNextButton = new QPushButton(QString::fromUtf8("▶"), frameBar);
+	previewPrevButton->setToolTip(tr("Vorig frame"));
+	previewNextButton->setToolTip(tr("Volgend frame"));
+	previewPrevButton->setFixedWidth(42);
+	previewNextButton->setFixedWidth(42);
+	previewFrameSlider = new QSlider(Qt::Horizontal, frameBar);
+	previewFrameSlider->setMinimum(0);
+	previewFrameSlider->setMaximum(0);
+	frameLayout->addWidget(previewPrevButton);
+	frameLayout->addWidget(previewFrameSlider, 1);
+	frameLayout->addWidget(previewNextButton);
+	panelLayout->addWidget(frameBar);
+
+	connect(previewPrevButton, &QPushButton::clicked, this, [this]() {
+		StepPreviewFrame(-1);
+	});
+	connect(previewNextButton, &QPushButton::clicked, this, [this]() {
+		StepPreviewFrame(1);
+	});
+	connect(previewFrameSlider, &QSlider::valueChanged, this, [this](int value) {
+		if(!ui || !ui->frame_numberSpinBox)
+			return;
+		if(ui->frame_numberSpinBox->value() != value)
+			ui->frame_numberSpinBox->setValue(value);
+	});
+
+	aeoSplit->addWidget(previewPanel);
+	aeoSplit->setStretchFactor(0, 1);
+	aeoSplit->setStretchFactor(1, 1);
+	appTabs->insertTab(0, aeoSplit, tr("AEO-Light"));
+	appTabs->setCurrentIndex(0);
+}
+
+void MainWindow::FillScreenForSplit()
+{
+	if(!PreviewSharesMainWindow())
+		return;
+	ClearMainWindowWidthLimit();
+	if(!isMaximized())
+		showMaximized();
+}
+
+void MainWindow::ApplyAeoSplitSizes()
+{
+	if(!aeoSplit)
+		return;
+	const bool shared = PreviewSharesMainWindow();
+	if(previewPanel)
+		previewPanel->setVisible(shared);
+	if(!shared)
+		return;
+
+	const int total = std::max(aeoSplit->width(), width() - 24);
+	const int leftMin = (total <= 1440) ? 420 : 520;
+	int left = total / 2;
+	left = std::max(leftMin, std::min(left, total - 280));
+	QList<int> sizes;
+	sizes << left << std::max(280, total - left);
+	aeoSplit->setSizes(sizes);
+	FillControlPanelToWindow();
+}
+
+void MainWindow::SetupPreviewInPanel(const QString &sourceTitle)
+{
+	if(!frame_window || !previewPanelHost)
+		return;
+	if(previewContainerWidget)
+	{
+		delete previewContainerWidget;
+		previewContainerWidget = NULL;
+	}
+	previewContainerWidget = QWidget::createWindowContainer(frame_window, previewPanelHost);
+	previewContainerWidget->setFocusPolicy(Qt::StrongFocus);
+	previewContainerWidget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+	if(previewPanelHost->layout())
+		previewPanelHost->layout()->addWidget(previewContainerWidget);
+	previewHostedInPanel = true;
+	frame_window->setTitle(sourceTitle);
+	frame_window->show();
+	ApplyAeoSplitSizes();
+	SyncPreviewFrameControls();
+}
+
+void MainWindow::SyncPreviewFrameControls()
+{
+	if(!ui || !ui->playSlider || !previewFrameSlider)
+		return;
+	const int maximum = std::max(0, ui->playSlider->maximum());
+	const int value = ui->playSlider->value();
+	const QSignalBlocker block(previewFrameSlider);
+	previewFrameSlider->setMaximum(maximum);
+	previewFrameSlider->setValue(value);
+	const bool ready = maximum > 0 || (ui->frame_numberSpinBox && ui->frame_numberSpinBox->maximum() > 0);
+	if(previewPrevButton)
+		previewPrevButton->setEnabled(ready && value > previewFrameSlider->minimum());
+	if(previewNextButton)
+		previewNextButton->setEnabled(ready && value < maximum);
+	previewFrameSlider->setEnabled(ready);
+}
+
+void MainWindow::StepPreviewFrame(int delta)
+{
+	if(!ui || !ui->frame_numberSpinBox)
+		return;
+	const int next = ui->frame_numberSpinBox->value() + delta;
+	const int maximum = ui->playSlider ? ui->playSlider->maximum() : ui->frame_numberSpinBox->maximum();
+	if(next < ui->frame_numberSpinBox->minimum() || next > maximum)
+		return;
+	ui->frame_numberSpinBox->setValue(next);
+}
+
 void MainWindow::InstallAppTabs()
 {
 	if(appTabs || !ui || !ui->centralWidget)
@@ -12453,6 +12632,7 @@ void MainWindow::InstallAppTabs()
 			"QTabBar::tab { font-size: 14px; min-height: 28px; "
 			"min-width: 200px; padding: 8px 24px; }");
 	appTabs->addTab(aeoPage, tr("AEO-Light"));
+	InstallAeoSplitPanel();
 	framesnedePage = new QWidget(appTabs);
 	QVBoxLayout *hold = new QVBoxLayout(framesnedePage);
 	hold->setContentsMargins(12, 12, 12, 12);
@@ -12465,6 +12645,8 @@ void MainWindow::InstallAppTabs()
 	hold->addWidget(waiting);
 	appTabs->addTab(framesnedePage, tr("Frame crop"));
 	setCentralWidget(appTabs);
+	FillScreenForSplit();
+	ApplyAeoSplitSizes();
 	installLanguageChoice();
 	connect(appTabs, &QTabWidget::currentChanged, this, [this](int index) {
 		const bool crop = appTabs && appTabs->widget(index) == framesnedePage;
@@ -12581,6 +12763,8 @@ void MainWindow::ApplyProgramScreens()
 	if(cropAwayLabel)
 		cropAwayLabel->hide();
 	attachCropStatus();
+	FillScreenForSplit();
+	ApplyAeoSplitSizes();
 	SyncProgramPreviews();
 }
 
@@ -13037,7 +13221,8 @@ void MainWindow::changeEvent(QEvent *event)
 			ButtonHelp::apply(framesnedeWindow);
 	}
 	QMainWindow::changeEvent(event);
-	if(event->type() == QEvent::WindowStateChange && (isMaximized() || isFullScreen()))
+	if(event->type() == QEvent::WindowStateChange && (isMaximized() || isFullScreen())
+			&& !PreviewSharesMainWindow())
 	{
 		QTimer::singleShot(0, this, [this]() {
 			PositionPreviewWindowBesideMainWindow();
