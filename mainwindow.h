@@ -596,6 +596,7 @@ private:
 	void CaptureUiScaleBaseGeometry();
 	void UpdateAdaptiveUiScale();
 	void FitControlsToFont();
+	void FillControlPanelToWindow();
 	int panelContentWidth() const;
 	void ApplyGuideLineSliderColors();
 	void PositionExtractTabAuxSections();
