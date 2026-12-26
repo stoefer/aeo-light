@@ -12,12 +12,26 @@ from framesnede.project import (
     delete_project,
     list_projects,
     load_project,
+    projects_dir,
     rename_project,
     safe_name,
     save_project_order,
+    set_projects_dir,
     write_project,
 )
 from framesnede.server import _save_project
+
+
+def test_projects_folder_can_be_changed(tmp_path: Path, monkeypatch):
+    first = tmp_path / "eerste"
+    second = tmp_path / "tweede"
+    monkeypatch.setenv("FRAMESNEDE_PROJECTS", str(first))
+    assert projects_dir() == first
+    assert set_projects_dir(str(second)) == second
+    created = create_project("Nieuwe film")
+    assert created["name"] == "Nieuwe film"
+    assert (second / "Nieuwe film.json").is_file()
+    assert not (first / "Nieuwe film.json").exists()
 
 
 def test_default_name_comes_from_the_folder():

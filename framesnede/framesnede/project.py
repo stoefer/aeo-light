@@ -20,6 +20,15 @@ def projects_dir() -> Path:
     return path
 
 
+def set_projects_dir(folder: str) -> Path:
+    text = str(folder or "").strip()
+    if not text:
+        os.environ.pop("FRAMESNEDE_PROJECTS", None)
+    else:
+        os.environ["FRAMESNEDE_PROJECTS"] = text
+    return projects_dir()
+
+
 def safe_name(name: str) -> str:
     cleaned = _UNSAFE.sub(" ", str(name)).strip().rstrip(".")
     cleaned = re.sub(r"\s+", " ", cleaned)

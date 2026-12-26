@@ -42,6 +42,8 @@
 #include <QFormLayout>
 #include <QKeySequenceEdit>
 #include <QLabel>
+#include <QGridLayout>
+#include <QPushButton>
 #include <QScrollArea>
 #include <QFrame>
 #include <QTabWidget>
@@ -69,6 +71,7 @@ preferencesdialog::preferencesdialog(QWidget *parent) :
 	QDialog(parent),
 	ui(new Ui::preferencesdialog),
 	settingsSearchEdit(NULL),
+	frameCropProjectText(NULL),
 	compactModeCheckBox(NULL),
 	skipLicenseAgreementCheckBox(NULL),
 	embeddedPreviewCheckBox(NULL),
@@ -194,7 +197,40 @@ preferencesdialog::preferencesdialog(QWidget *parent) :
 	ui->projectText->setText(settings->value("project", sysWrite).toString());
     ui->exportText->setText(settings->value("export", sysWrite).toString());
     ui->importText->setText(settings->value("import", sysRead).toString());
+	QString frameCropProjects = settings->value("frame-crop-project").toString().trimmed();
+	if(frameCropProjects.isEmpty())
+		frameCropProjects = ui->projectText->text();
     settings->endGroup();
+
+	if(ui->gridLayout && ui->gridLayoutWidget)
+	{
+		if(ui->verticalSpacer)
+			ui->gridLayout->removeItem(ui->verticalSpacer);
+		QLabel *frameCropProjectLabel = new QLabel(tr("Frame crop-projecten"), ui->gridLayoutWidget);
+		frameCropProjectLabel->setAlignment(Qt::AlignRight | Qt::AlignTrailing | Qt::AlignVCenter);
+		frameCropProjectText = new QLineEdit(ui->gridLayoutWidget);
+		frameCropProjectText->setText(frameCropProjects);
+		QPushButton *browseFrameCropProject = new QPushButton(tr("Browse"), ui->gridLayoutWidget);
+		browseFrameCropProject->setAutoDefault(false);
+		ui->gridLayout->addWidget(frameCropProjectLabel, 4, 0);
+		ui->gridLayout->addWidget(frameCropProjectText, 4, 1);
+		ui->gridLayout->addWidget(browseFrameCropProject, 4, 2);
+		if(ui->verticalSpacer)
+			ui->gridLayout->addItem(ui->verticalSpacer, 5, 1);
+		QRect gridRect = ui->gridLayoutWidget->geometry();
+		const int rowHeight = std::max(32, frameCropProjectText->sizeHint().height() + 10);
+		gridRect.setHeight(std::max(gridRect.height(), rowHeight * 5 + 12));
+		ui->gridLayoutWidget->setGeometry(gridRect);
+		connect(browseFrameCropProject, &QPushButton::clicked, this, [this]() {
+			BrowseForFolder(
+					frameCropProjectText,
+					"Default Frame crop project folder",
+					sysWrite);
+		});
+		connect(frameCropProjectText, &QLineEdit::editingFinished, this, [this]() {
+			ValidateFolder(sysWrite);
+		});
+	}
 
 	const bool showHelpText = ReadShowHelpTextPreference(*settings, true);
 	settings->beginGroup("ui");
@@ -560,6 +596,8 @@ void preferencesdialog::Save()
 	settings->setValue("project",ui->projectText->text());
     settings->setValue("export",ui->exportText->text());
     settings->setValue("import",ui->importText->text());
+	if(frameCropProjectText)
+		settings->setValue("frame-crop-project", frameCropProjectText->text());
     settings->endGroup();
 
 	settings->beginGroup("audio-metadata");

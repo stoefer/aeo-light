@@ -919,5 +919,7 @@ static const Phrase kPhrases[] = {
 	{ "Bezig met uitsnijden van de herstelde frames...", "Cropping the restored frames...", "" },
 	{ "%1 herstelde frames uitgesneden, %2 overgeslagen.", "%1 restored frames cropped, %2 skipped.", "" },
 	{ "Zet eerst de kant van de perforatie vast.", "Set the side of the perforation first.", "" },
+	{ "Frame crop-projecten", "Frame crop projects", "" },
+	{ "Default Frame crop project folder", "Default Frame crop project folder", "Standaardmap voor Frame crop-projecten" },
 };
-static const int kPhraseCount = 920;
+static const int kPhraseCount = 922;
