@@ -310,6 +310,8 @@ private:
 	bool waitForJson(const QString &method, const QString &path, const QByteArray &body,
 			QJsonObject *out, QString *error);
 	void resetLines();
+	void resetHole();
+	void recoverLostHole();
 	void changeOffset(int edge, int value);
 	void changeCropSize();
 	void send(const QString &method, const QString &path, const QByteArray &body,
@@ -434,6 +436,7 @@ private:
 	QPushButton *saveFixButton = 0;
 	QPushButton *placeFixButton = 0;
 	QPushButton *resetButton = 0;
+	QPushButton *resetHoleButton = 0;
 	QPushButton *prevButton = 0;
 	QPushButton *nextButton = 0;
 	QComboBox *sideBox = 0;

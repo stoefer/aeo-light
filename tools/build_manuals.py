@@ -121,7 +121,7 @@ EN = {
         (
             "Perforation and crop lines",
             [
-                "The green box covers the perforation out to its edge. Drag a side of that box, or use the green edge values. The crop follows that corner. Drag inside the crop to move it.",
+                "The green box covers the perforation out to its edge. Drag a side of that box, or use the green edge values. The box stays inside the picture. Reset perforation searches for the hole again if the box is lost. The crop follows that corner. Drag inside the crop to move it. Saving the project also saves the AEO-Light settings. Opening the project restores those settings.",
                 "If no perforation is found, the crop and the green box stay on the previous place and fully inside the picture. You can still drag them.",
                 "On the Frames tab, Width and Height set the crop in pixels. The edge beside the perforation stays put. Those sizes follow the AEO-Light aspect ratio and resolution, and a change here updates the AEO-Light picture size.",
                 "Hide masks hides the lines and areas on the frame. The area of the chosen option stays visible. The fills stay.",
@@ -214,7 +214,7 @@ NL = {
         (
             "Perforatie en uitsnedelijnen",
             [
-                "Het groene vlak dekt de perforatie tot de rand. Sleep een zijde van dat vlak, of gebruik de groene randwaarden. Het kader volgt die hoek. Sleep in het kader om het te verplaatsen.",
+                "Het groene vlak dekt de perforatie tot de rand. Sleep een zijde van dat vlak, of gebruik de groene randwaarden. Het vlak blijft binnen het beeld. Zet perforatie terug zoekt het gat opnieuw als het vlak zoek is. Het kader volgt die hoek. Sleep in het kader om het te verplaatsen. Bewaar project bewaart ook de AEO-Light-instellingen. Open project zet die instellingen terug.",
                 "Vindt Frame crop geen perforatie, dan blijven het kader en het groene vlak op de vorige plaats en volledig binnen het beeld. Je kunt ze nog verslepen.",
                 "Op het tabblad Frames zetten Breedte en Hoogte de uitsnede in pixels. De rand bij de perforatie blijft staan. Die maten volgen de beeldverhouding en de resolutie van AEO-Light, en een aanpassing hier past de beeldmaat van AEO-Light aan.",
                 "Verberg maskers verbergt de lijnen en vlakken op het frame. Het vlak van de gekozen optie blijft zichtbaar. De opvullingen blijven staan.",
