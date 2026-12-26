@@ -1918,7 +1918,10 @@ void MainWindow::PositionExtractTabAuxSections()
 	if(!ui || !ui->tab_3) return;
 	const int margin = 10;
 	const int gap = 10;
-	const int tabWidth = std::max(280, ui->tab_3->width() - (2 * margin));
+	const int tabWidth = std::max(
+			280,
+			std::max(ui->tab_3->width(), ui->tabWidget ? ui->tabWidget->width() - 8 : 0) -
+					(2 * margin));
 	int nextY = margin;
 	if(ui->extractOutputGroupBox)
 	{
@@ -2629,8 +2632,8 @@ void MainWindow::SetupImageProcExtras()
 
 	imagePresetGroupBox = new QGroupBox(tr("Image Proc presets"), ui->tab_2);
 	QVBoxLayout *presetLayout = new QVBoxLayout(imagePresetGroupBox);
-	presetLayout->setContentsMargins(8, 8, 8, 8);
-	presetLayout->setSpacing(6);
+	presetLayout->setContentsMargins(10, 16, 10, 10);
+	presetLayout->setSpacing(8);
 	imagePresetComboBox = new QComboBox(imagePresetGroupBox);
 	imagePresetComboBox->setToolTip(
 			tr("Kies een vaste correctie of een opgeslagen eigen preset."));
@@ -2676,6 +2679,14 @@ void MainWindow::SetupImageProcExtras()
 	{
 		ui->autoOptimizeGroupBox->setParent(ui->tab_2);
 		ui->autoOptimizeColorCheckBox->setText(tr("Auto kleur"));
+		if(ui->autoOptimizeProfileComboBox)
+			ui->autoOptimizeProfileComboBox->setMinimumWidth(140);
+		if(ui->autoOptimizeGridLayout)
+		{
+			ui->autoOptimizeGridLayout->setHorizontalSpacing(12);
+			ui->autoOptimizeGridLayout->setVerticalSpacing(8);
+			ui->autoOptimizeGridLayout->setContentsMargins(10, 16, 10, 10);
+		}
 		ui->autoOptimizeColorCheckBox->setToolTip(
 				tr("Corrigeert de kleurbalans van het frame en de saturatie van de video-export."));
 		autoOptimizeContrastCheckBox = new QCheckBox(
@@ -2971,10 +2982,15 @@ void MainWindow::PositionTransportBarBelowTabs()
 		barHeight = uiScaleBaseGeometry.value(bar).height();
 	else if(bar->height() >= 90)
 		barHeight = bar->height();
+	if(AppFont::percent() > 100)
+		barHeight = std::max(barHeight, qRound(barHeight * (AppFont::percent() / 100.0)));
 
 	const int margin = 10;
 	const int gap = 8;
-	const int tabWidth = std::max(280, ui->tab_2->width() - (2 * margin));
+	const int tabWidth = std::max(
+			280,
+			std::max(ui->tab_2->width(), ui->tabWidget ? ui->tabWidget->width() - 8 : 0) -
+					(2 * margin));
 
 	if(ui->gridLayoutWidget_2 && ui->gridLayout)
 	{
@@ -2993,6 +3009,8 @@ void MainWindow::PositionTransportBarBelowTabs()
 		if(gridHeight > 0)
 		{
 			QRect gridRect = ui->gridLayoutWidget_2->geometry();
+			gridRect.setX(margin);
+			gridRect.setWidth(tabWidth);
 			gridRect.setHeight(gridHeight);
 			ui->gridLayoutWidget_2->setMinimumHeight(gridHeight);
 			ui->gridLayoutWidget_2->setGeometry(gridRect);
@@ -3001,9 +3019,12 @@ void MainWindow::PositionTransportBarBelowTabs()
 	if(ui->horizontalLayoutWidget && ui->gridLayoutWidget_2)
 	{
 		QRect rowRect = ui->horizontalLayoutWidget->geometry();
+		rowRect.setX(margin);
+		rowRect.setWidth(tabWidth);
 		rowRect.moveTop(ui->gridLayoutWidget_2->geometry().bottom() + 4);
-		if(rowRect.height() < 32)
-			rowRect.setHeight(32);
+		const int rowHeight = std::max(36, ui->horizontalLayoutWidget->sizeHint().height());
+		if(rowRect.height() < rowHeight)
+			rowRect.setHeight(rowHeight);
 		ui->horizontalLayoutWidget->setGeometry(rowRect);
 	}
 
@@ -3050,7 +3071,7 @@ void MainWindow::PositionTransportBarBelowTabs()
 			else
 				hinted = std::max(hinted, layout->sizeHint().height() + 30);
 		}
-		return std::max(minimumHeight, hinted + 8);
+		return std::max(minimumHeight, hinted + 16);
 	};
 	auto placeFooter = [&](QWidget *widget, int height)
 	{
@@ -3060,14 +3081,24 @@ void MainWindow::PositionTransportBarBelowTabs()
 		widget->setMinimumWidth(0);
 		widget->setMaximumWidth(QWIDGETSIZE_MAX);
 		widget->setGeometry(margin, footerY, tabWidth, height);
+		if(QLayout *layout = widget->layout())
+		{
+			layout->activate();
+			const int fitted = sectionHeight(widget, tabWidth, height);
+			if(fitted > height)
+			{
+				height = fitted;
+				widget->setGeometry(margin, footerY, tabWidth, height);
+			}
+		}
 		widget->show();
 		widget->raise();
 		footerY += height + gap;
 	};
-	placeFooter(imagePresetGroupBox, sectionHeight(imagePresetGroupBox, tabWidth, 150));
+	placeFooter(imagePresetGroupBox, sectionHeight(imagePresetGroupBox, tabWidth, 180));
 	placeFooter(
 			ui->autoOptimizeGroupBox,
-			std::min(480, sectionHeight(ui->autoOptimizeGroupBox, tabWidth, 300)));
+			sectionHeight(ui->autoOptimizeGroupBox, tabWidth, 320));
 
 	const int buttonTop = footerY;
 	auto placeImageButton = [&](QWidget *button)
@@ -3076,6 +3107,11 @@ void MainWindow::PositionTransportBarBelowTabs()
 		QRect rect = button->geometry();
 		if(rect.width() < 40)
 			rect.setWidth(127);
+		if(QPushButton *push = qobject_cast<QPushButton *>(button))
+		{
+			const int textWidth = push->fontMetrics().horizontalAdvance(push->text()) + 28;
+			rect.setWidth(std::max(rect.width(), textWidth));
+		}
 		if(rect.height() < 24)
 			rect.setHeight(32);
 		rect.moveTop(buttonTop);
@@ -3568,6 +3604,7 @@ void MainWindow::UpdateAdaptiveUiScale()
 		}
 	}
 
+	FillControlPanelToWindow();
 	PositionExtractTabAuxSections();
 	PositionTransportBarBelowTabs();
 	ArrangeQueueActionBar();
@@ -3583,6 +3620,9 @@ void MainWindow::UpdateAdaptiveUiScale()
 					ui->tabWidget->geometry().bottom() + 28);
 		targetContentHeight = std::max(tuning.contentMinHeight, targetContentHeight);
 		contentRect.setHeight(targetContentHeight);
+		contentRect.setWidth(std::max(
+				contentRect.width(),
+				ui->scrollAreaWidgetContents->width()));
 		ui->scrollAreaWidgetContents->setGeometry(contentRect);
 		ui->scrollAreaWidgetContents->setMinimumHeight(targetContentHeight);
 	}
@@ -3599,13 +3639,23 @@ void MainWindow::UpdateAdaptiveUiScale()
 	ApplyGuideLineSliderColors();
 	AppFont::applyAll();
 	FitControlsToFont();
+	FillControlPanelToWindow();
+	PositionExtractTabAuxSections();
+	PositionTransportBarBelowTabs();
 }
 
 int MainWindow::panelContentWidth() const
 {
 	int width = 760;
-	if(ui && ui->scrollAreaWidgetContents)
-		width = std::max(width, ui->scrollAreaWidgetContents->width() + 36);
+	if(ui && ui->scrollAreaWidgetContents &&
+			uiScaleBaseGeometry.contains(ui->scrollAreaWidgetContents))
+	{
+		width = std::max(
+				width,
+				uiScaleBaseGeometry.value(ui->scrollAreaWidgetContents).width() + 48);
+	}
+	if(AppFont::percent() > 100)
+		width = std::max(width, qRound(width * (AppFont::percent() / 100.0)));
 	if(appTabs)
 		width = std::max(width, appTabs->minimumSizeHint().width() + 24);
 	return width;
@@ -3613,39 +3663,63 @@ int MainWindow::panelContentWidth() const
 
 void MainWindow::FitControlsToFont()
 {
-	if(!ui || AppFont::percent() <= 100)
+	if(!ui)
 		return;
-	const double scale = AppFont::percent() / 100.0;
-	const QList<QWidget *> widgets = findChildren<QWidget *>();
-	for(int i = 0; i < widgets.size(); ++i)
+
+	const QList<QPushButton *> buttons = findChildren<QPushButton *>();
+	for(int i = 0; i < buttons.size(); ++i)
 	{
-		QWidget *widget = widgets.at(i);
-		if(!widget || widget == this)
+		QPushButton *button = buttons.at(i);
+		if(!button || button->text().trimmed().isEmpty())
 			continue;
-		if(qobject_cast<QTabWidget *>(widget) || qobject_cast<QTabBar *>(widget))
-			continue;
-		const QRect rect = widget->geometry();
-		if(rect.width() <= 0)
-			continue;
-		QRect fitted = rect;
-		fitted.moveLeft(qRound(rect.x() * scale));
-		fitted.setWidth(qRound(rect.width() * scale));
-		widget->setGeometry(fitted);
-		if(QPushButton *button = qobject_cast<QPushButton *>(widget))
-		{
-			const int textWidth = button->fontMetrics().horizontalAdvance(button->text()) + 24;
-			button->setMinimumWidth(std::max(button->minimumWidth(), textWidth));
-		}
+		const int textWidth = button->fontMetrics().horizontalAdvance(button->text()) + 28;
+		button->setMinimumWidth(std::max(button->minimumWidth(), textWidth));
+		QWidget *parent = button->parentWidget();
+		const bool layoutManaged = parent && parent->layout() &&
+				parent->layout()->indexOf(button) >= 0;
+		if(!layoutManaged && button->width() < textWidth)
+			button->resize(textWidth, std::max(button->height(), button->sizeHint().height()));
 	}
-	if(ui->scrollAreaWidgetContents)
+
+	const QList<QCheckBox *> checks = findChildren<QCheckBox *>();
+	for(int i = 0; i < checks.size(); ++i)
 	{
-		const int contentWidth = qRound(ui->scrollAreaWidgetContents->width() * scale);
-		ui->scrollAreaWidgetContents->setMinimumWidth(contentWidth);
-		ui->scrollAreaWidgetContents->resize(contentWidth, ui->scrollAreaWidgetContents->height());
+		QCheckBox *check = checks.at(i);
+		if(!check || check->text().trimmed().isEmpty())
+			continue;
+		const int textWidth = check->fontMetrics().horizontalAdvance(check->text()) + 28;
+		check->setMinimumWidth(std::max(check->minimumWidth(), textWidth));
 	}
-	setMinimumWidth(panelContentWidth());
-	if(width() < minimumWidth())
-		resize(minimumWidth(), height());
+
+	const QList<QLabel *> labels = findChildren<QLabel *>();
+	for(int i = 0; i < labels.size(); ++i)
+	{
+		QLabel *label = labels.at(i);
+		if(!label || label->wordWrap() || label->text().trimmed().isEmpty())
+			continue;
+		if(label->text().contains('<'))
+			continue;
+		QWidget *parent = label->parentWidget();
+		const bool layoutManaged = parent && parent->layout() &&
+				parent->layout()->indexOf(label) >= 0;
+		if(layoutManaged)
+			continue;
+		const int textWidth = label->fontMetrics().horizontalAdvance(label->text()) + 8;
+		if(label->width() < textWidth)
+			label->resize(textWidth, std::max(label->height(), label->sizeHint().height()));
+	}
+
+	int minimumPanelWidth = panelContentWidth();
+	QScreen *screen = this->screen();
+	if(!screen)
+		screen = QGuiApplication::primaryScreen();
+	if(screen)
+	{
+		minimumPanelWidth = std::min(
+				minimumPanelWidth,
+				std::max(560, screen->availableGeometry().width() / 2));
+	}
+	setMinimumWidth(minimumPanelWidth);
 	if(ui->tabWidget && ui->tabWidget->tabBar())
 	{
 		QTabBar *tabs = ui->tabWidget->tabBar();
@@ -3659,6 +3733,83 @@ void MainWindow::FitControlsToFont()
 				.arg(std::max(30, tabs->height()))
 				.arg(tabWidth));
 	}
+}
+
+void MainWindow::FillControlPanelToWindow()
+{
+	if(!ui || !ui->scrollAreaWidgetContents || !ui->tabWidget)
+		return;
+
+	QScrollArea *scroll = qobject_cast<QScrollArea *>(ui->centralWidget);
+	const int viewportWidth = scroll && scroll->viewport() ?
+			scroll->viewport()->width() : ui->scrollAreaWidgetContents->width();
+	const int viewportHeight = scroll && scroll->viewport() ?
+			scroll->viewport()->height() : ui->scrollAreaWidgetContents->height();
+	if(viewportWidth < 200 || viewportHeight < 200)
+		return;
+
+	const int margin = 10;
+	const int contentWidth = std::max(viewportWidth, 280);
+	int contentHeight = std::max(viewportHeight, ui->scrollAreaWidgetContents->height());
+
+	ui->scrollAreaWidgetContents->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
+	ui->scrollAreaWidgetContents->setMinimumWidth(contentWidth);
+	ui->scrollAreaWidgetContents->resize(contentWidth, contentHeight);
+
+	if(ui->appNameLabel)
+	{
+		QRect nameRect = ui->appNameLabel->geometry();
+		nameRect.setWidth(std::max(nameRect.width(), contentWidth - nameRect.x() - margin));
+		ui->appNameLabel->setGeometry(nameRect);
+	}
+	if(ui->logosLabel)
+	{
+		QRect logoRect = ui->logosLabel->geometry();
+		logoRect.moveLeft(std::max(margin, contentWidth - logoRect.width() - margin));
+		ui->logosLabel->setGeometry(logoRect);
+	}
+
+	QRect tabRect = ui->tabWidget->geometry();
+	tabRect.setWidth(std::max(tabRect.width(), contentWidth - tabRect.x() - margin));
+	const int tabBarHeight = ui->tabWidget->tabBar() ?
+			std::max(28, ui->tabWidget->tabBar()->height()) : 34;
+	const int roomBelow = contentHeight - tabRect.y() - margin;
+	if(roomBelow > tabRect.height())
+		tabRect.setHeight(roomBelow);
+	ui->tabWidget->setGeometry(tabRect);
+
+	const int pageWidth = std::max(280, tabRect.width() - 8);
+	const int pageHeight = std::max(200, tabRect.height() - tabBarHeight - 6);
+	for(int pageIndex = 0; pageIndex < ui->tabWidget->count(); ++pageIndex)
+	{
+		QWidget *page = ui->tabWidget->widget(pageIndex);
+		if(!page)
+			continue;
+		page->resize(pageWidth, std::max(page->height(), pageHeight));
+		const QList<QWidget *> children = page->findChildren<QWidget *>(
+				QString(), Qt::FindDirectChildrenOnly);
+		for(int childIndex = 0; childIndex < children.size(); ++childIndex)
+		{
+			QWidget *child = children.at(childIndex);
+			if(!child || child->isHidden())
+				continue;
+			QRect childRect = child->geometry();
+			const bool widePanel = childRect.width() >= 360 ||
+					childRect.right() >= 560;
+			if(!widePanel)
+				continue;
+			childRect.setWidth(std::max(
+					childRect.width(),
+					pageWidth - childRect.x() - margin));
+			child->setGeometry(childRect);
+		}
+	}
+
+	contentHeight = std::max(
+			contentHeight,
+			ui->tabWidget->geometry().bottom() + margin);
+	ui->scrollAreaWidgetContents->setMinimumHeight(contentHeight);
+	ui->scrollAreaWidgetContents->resize(contentWidth, contentHeight);
 }
 
 void MainWindow::ApplyGuideLineSliderColors()
@@ -4042,7 +4193,7 @@ void MainWindow::PositionPreviewWindowBesideMainWindow()
 	const int frameMarginsW = previewMargins.left() + previewMargins.right();
 	const int frameMarginsH = previewMargins.top() + previewMargins.bottom();
 
-	auto placePreviewInArea = [&](const QRect &area)
+	auto placePreviewInArea = [&](const QRect &area, bool alignLeft)
 	{
 		if(area.width() < 160 || area.height() < 160)
 			return;
@@ -4066,7 +4217,9 @@ void MainWindow::PositionPreviewWindowBesideMainWindow()
 
 		const int targetFrameW = targetContentW + frameMarginsW;
 		const int targetFrameH = targetContentH + frameMarginsH;
-		int frameX = area.left() + (area.width() - targetFrameW) / 2;
+		int frameX = alignLeft ?
+				area.left() :
+				area.left() + (area.width() - targetFrameW) / 2;
 		int frameY = area.top() + (area.height() - targetFrameH) / 2;
 
 		const int contentX = frameX + previewMargins.left();
@@ -4120,7 +4273,7 @@ void MainWindow::PositionPreviewWindowBesideMainWindow()
 		{
 			if(frame_window->visibility() == QWindow::FullScreen)
 				frame_window->showNormal();
-			placePreviewInArea(previewArea);
+			placePreviewInArea(previewArea, false);
 		}
 		applyingWindowLayout = false;
 		return;
@@ -4147,7 +4300,7 @@ void MainWindow::PositionPreviewWindowBesideMainWindow()
 				available.height());
 		if(this->geometry() != mainArea)
 			this->setGeometry(mainArea);
-		placePreviewInArea(previewArea);
+		placePreviewInArea(previewArea, false);
 		applyingWindowLayout = false;
 		return;
 	}
@@ -4158,7 +4311,7 @@ void MainWindow::PositionPreviewWindowBesideMainWindow()
 				0, std::min(targetMonitorIndex, screens.size() - 1));
 		const QRect available = screens.at(monitorIndex)->availableGeometry();
 		const int splitGap = 10;
-		const int minMainWidth = std::max(560, panelContentWidth());
+		const int minMainWidth = std::max(560, std::min(panelContentWidth(), available.width() / 2));
 		const int minFrameHeight = std::min(240, available.height());
 
 		auto previewFrameWidthForHeight = [&](int frameHeight)
@@ -4171,11 +4324,9 @@ void MainWindow::PositionPreviewWindowBesideMainWindow()
 
 		int commonFrameHeight = available.height();
 		int previewFrameWidth = previewFrameWidthForHeight(commonFrameHeight);
-		int mainWidth = minMainWidth;
-		if(mainWidth + splitGap + previewFrameWidth > available.width())
-			mainWidth = std::max(minMainWidth, available.width() - splitGap - previewFrameWidth);
+		int mainWidth = std::max(minMainWidth, available.width() - splitGap - previewFrameWidth);
 
-		if(mainWidth < minMainWidth)
+		if(mainWidth + splitGap + previewFrameWidth > available.width())
 		{
 			double maxContentHeightByWidth =
 					(static_cast<double>(available.width() - splitGap - minMainWidth - frameMarginsW) /
@@ -4184,31 +4335,24 @@ void MainWindow::PositionPreviewWindowBesideMainWindow()
 			commonFrameHeight = std::max(minFrameHeight,
 					std::min(commonFrameHeight, maxFrameHeightByWidth));
 			previewFrameWidth = previewFrameWidthForHeight(commonFrameHeight);
-			mainWidth = minMainWidth;
+			mainWidth = std::max(minMainWidth, available.width() - splitGap - previewFrameWidth);
 		}
 
 		if(mainWidth < 280)
 			mainWidth = 280;
+		previewFrameWidth = std::max(160, available.width() - splitGap - mainWidth);
 
-		previewFrameWidth = std::max(previewFrameWidth, available.width() - splitGap - mainWidth);
-		int totalWidth = mainWidth + splitGap + previewFrameWidth;
-		if(totalWidth > available.width())
-		{
-			previewFrameWidth = std::max(160, available.width() - splitGap - mainWidth);
-			totalWidth = mainWidth + splitGap + previewFrameWidth;
-		}
-
-		const int startX = available.left() + std::max(0, (available.width() - totalWidth) / 2);
-		const int startY = available.top() + std::max(0, (available.height() - commonFrameHeight) / 2);
-		const QRect mainArea(startX, startY, mainWidth, commonFrameHeight);
+		const int startX = available.left();
+		const int startY = available.top();
+		const QRect mainArea(startX, startY, mainWidth, available.height());
 		const QRect previewArea(
 				mainArea.right() + 1 + splitGap,
 				startY,
 				previewFrameWidth,
-				commonFrameHeight);
+				available.height());
 		if(this->geometry() != mainArea)
 			this->setGeometry(mainArea);
-		placePreviewInArea(previewArea);
+		placePreviewInArea(previewArea, true);
 		applyingWindowLayout = false;
 		return;
 	}
