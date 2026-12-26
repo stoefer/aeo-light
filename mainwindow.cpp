@@ -3598,6 +3598,67 @@ void MainWindow::UpdateAdaptiveUiScale()
 	uiScaleLayoutActive = (profile != RES_PROFILE_FHD);
 	ApplyGuideLineSliderColors();
 	AppFont::applyAll();
+	FitControlsToFont();
+}
+
+int MainWindow::panelContentWidth() const
+{
+	int width = 760;
+	if(ui && ui->scrollAreaWidgetContents)
+		width = std::max(width, ui->scrollAreaWidgetContents->width() + 36);
+	if(appTabs)
+		width = std::max(width, appTabs->minimumSizeHint().width() + 24);
+	return width;
+}
+
+void MainWindow::FitControlsToFont()
+{
+	if(!ui || AppFont::percent() <= 100)
+		return;
+	const double scale = AppFont::percent() / 100.0;
+	const QList<QWidget *> widgets = findChildren<QWidget *>();
+	for(int i = 0; i < widgets.size(); ++i)
+	{
+		QWidget *widget = widgets.at(i);
+		if(!widget || widget == this)
+			continue;
+		if(qobject_cast<QTabWidget *>(widget) || qobject_cast<QTabBar *>(widget))
+			continue;
+		const QRect rect = widget->geometry();
+		if(rect.width() <= 0)
+			continue;
+		QRect fitted = rect;
+		fitted.moveLeft(qRound(rect.x() * scale));
+		fitted.setWidth(qRound(rect.width() * scale));
+		widget->setGeometry(fitted);
+		if(QPushButton *button = qobject_cast<QPushButton *>(widget))
+		{
+			const int textWidth = button->fontMetrics().horizontalAdvance(button->text()) + 24;
+			button->setMinimumWidth(std::max(button->minimumWidth(), textWidth));
+		}
+	}
+	if(ui->scrollAreaWidgetContents)
+	{
+		const int contentWidth = qRound(ui->scrollAreaWidgetContents->width() * scale);
+		ui->scrollAreaWidgetContents->setMinimumWidth(contentWidth);
+		ui->scrollAreaWidgetContents->resize(contentWidth, ui->scrollAreaWidgetContents->height());
+	}
+	setMinimumWidth(panelContentWidth());
+	if(width() < minimumWidth())
+		resize(minimumWidth(), height());
+	if(ui->tabWidget && ui->tabWidget->tabBar())
+	{
+		QTabBar *tabs = ui->tabWidget->tabBar();
+		QFontMetrics metrics(tabs->font());
+		int widest = 0;
+		for(int i = 0; i < tabs->count(); ++i)
+			widest = std::max(widest, metrics.horizontalAdvance(tabs->tabText(i)));
+		const int tabWidth = std::max(tabs->width() / std::max(1, tabs->count()), widest + 24);
+		tabs->setStyleSheet(QString(
+				"QTabBar::tab { min-height: %1px; min-width: %2px; padding: 4px 8px; }")
+				.arg(std::max(30, tabs->height()))
+				.arg(tabWidth));
+	}
 }
 
 void MainWindow::ApplyGuideLineSliderColors()
@@ -4097,9 +4158,7 @@ void MainWindow::PositionPreviewWindowBesideMainWindow()
 				0, std::min(targetMonitorIndex, screens.size() - 1));
 		const QRect available = screens.at(monitorIndex)->availableGeometry();
 		const int splitGap = 10;
-		// Keep the UI readable on large displays: reserve a meaningful
-		// fraction of the monitor width for controls in split mode.
-		const int minMainWidth = std::max(560, available.width() / 3);
+		const int minMainWidth = std::max(560, panelContentWidth());
 		const int minFrameHeight = std::min(240, available.height());
 
 		auto previewFrameWidthForHeight = [&](int frameHeight)
@@ -4112,7 +4171,9 @@ void MainWindow::PositionPreviewWindowBesideMainWindow()
 
 		int commonFrameHeight = available.height();
 		int previewFrameWidth = previewFrameWidthForHeight(commonFrameHeight);
-		int mainWidth = available.width() - splitGap - previewFrameWidth;
+		int mainWidth = minMainWidth;
+		if(mainWidth + splitGap + previewFrameWidth > available.width())
+			mainWidth = std::max(minMainWidth, available.width() - splitGap - previewFrameWidth);
 
 		if(mainWidth < minMainWidth)
 		{
@@ -4123,16 +4184,17 @@ void MainWindow::PositionPreviewWindowBesideMainWindow()
 			commonFrameHeight = std::max(minFrameHeight,
 					std::min(commonFrameHeight, maxFrameHeightByWidth));
 			previewFrameWidth = previewFrameWidthForHeight(commonFrameHeight);
-			mainWidth = available.width() - splitGap - previewFrameWidth;
+			mainWidth = minMainWidth;
 		}
 
 		if(mainWidth < 280)
 			mainWidth = 280;
 
+		previewFrameWidth = std::max(previewFrameWidth, available.width() - splitGap - mainWidth);
 		int totalWidth = mainWidth + splitGap + previewFrameWidth;
 		if(totalWidth > available.width())
 		{
-			mainWidth = std::max(280, available.width() - splitGap - previewFrameWidth);
+			previewFrameWidth = std::max(160, available.width() - splitGap - mainWidth);
 			totalWidth = mainWidth + splitGap + previewFrameWidth;
 		}
 
@@ -5217,8 +5279,16 @@ bool MainWindow::NewSource(QString filename, SourceFormat ft)
 			else
 			{
 				traceCurrentOperation = "Showing frame window";
-				frame_window->show();
-				PositionPreviewWindowBesideMainWindow();
+				const bool crop = appTabs && framesnedePage
+						&& appTabs->currentWidget() == framesnedePage
+						&& !cropOnOtherScreen();
+				if(!crop)
+				{
+					frame_window->show();
+					PositionPreviewWindowBesideMainWindow();
+				}
+				else
+					frame_window->hide();
 			}
 			SyncProgramPreviews();
 			qApp->processEvents();
@@ -12413,6 +12483,8 @@ void MainWindow::OpenLinkedAeoProject(const QString &path)
 		currentProjectFile = clean;
 		prevProjectDir = QFileInfo(clean).absolutePath();
 	}
+	SyncProgramPreviews();
+	QTimer::singleShot(0, this, [this]() { SyncProgramPreviews(); });
 }
 
 void MainWindow::WriteFrameSnedeLink(const QString &name)
