@@ -45,6 +45,7 @@
 #include <QScrollArea>
 #include <QFrame>
 #include <QTabWidget>
+#include <QVBoxLayout>
 
 static bool ReadShowHelpTextPreference(QSettings &settings, bool defaultValue = true)
 {
@@ -85,9 +86,10 @@ preferencesdialog::preferencesdialog(QWidget *parent) :
 	const QRect baseButtonsRect = ui->horizontalLayoutWidget ?
 			ui->horizontalLayoutWidget->geometry() : QRect();
 	const int baseDialogHeight = height();
+	int tabTop = baseTabRect.y();
 	auto applyDialogHeight = [&](int targetHeight)
 	{
-		const int safeTargetHeight = std::max(baseDialogHeight, targetHeight);
+		const int safeTargetHeight = std::max(360, targetHeight);
 		if(safeTargetHeight != height())
 			resize(width(), safeTargetHeight);
 		const int delta = height() - baseDialogHeight;
@@ -100,7 +102,11 @@ preferencesdialog::preferencesdialog(QWidget *parent) :
 		if(ui->tabWidget && baseTabRect.isValid())
 		{
 			QRect tabRectGrow = baseTabRect;
-			tabRectGrow.setHeight(std::max(120, baseTabRect.height() + delta));
+			tabRectGrow.moveTop(tabTop);
+			const int bottom = ui->horizontalLayoutWidget ?
+					ui->horizontalLayoutWidget->geometry().top() - 8 :
+					height() - 50;
+			tabRectGrow.setHeight(std::max(120, bottom - tabTop));
 			ui->tabWidget->setGeometry(tabRectGrow);
 		}
 	};
@@ -114,8 +120,8 @@ preferencesdialog::preferencesdialog(QWidget *parent) :
 	settings->endGroup();
 	// Keep a comfortable minimum height so the General tab does not look clipped.
 	// If a previously saved geometry is smaller than this, we lift it safely.
-	const int preferredDialogHeight = 520;
-	int targetHeight = std::max(height(), preferredDialogHeight);
+	const int preferredDialogHeight = 640;
+	int targetHeight = preferredDialogHeight;
 	QScreen *screenForSize = this->screen();
 	if(!screenForSize) screenForSize = QGuiApplication::primaryScreen();
 	if(screenForSize)
@@ -150,9 +156,8 @@ preferencesdialog::preferencesdialog(QWidget *parent) :
 			AppLanguage::setCode(languageChoice->itemData(row).toString());
 	});
 	QRect tabRect = ui->tabWidget->geometry();
-	ui->tabWidget->setGeometry(
-			tabRect.x(), tabRect.y() + 32,
-			tabRect.width(), std::max(120, tabRect.height() - 32));
+	tabTop = tabRect.y() + 32;
+	applyDialogHeight(height());
 
 	// Make the General tab scrollable so added preference options never
 	// get clipped behind the tab panel frame on smaller windows/scales.
@@ -163,12 +168,15 @@ preferencesdialog::preferencesdialog(QWidget *parent) :
 		const QRect contentRect = generalContent->geometry();
 		generalScrollArea = new QScrollArea(ui->generalTab);
 		generalScrollArea->setObjectName("generalScrollArea");
-		generalScrollArea->setGeometry(contentRect);
 		generalScrollArea->setWidgetResizable(true);
 		generalScrollArea->setFrameShape(QFrame::NoFrame);
 		generalScrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 		generalContent->setParent(generalScrollArea);
 		generalScrollArea->setWidget(generalContent);
+		QVBoxLayout *generalLayout = new QVBoxLayout(ui->generalTab);
+		generalLayout->setContentsMargins(6, 6, 6, 6);
+		generalLayout->addWidget(generalScrollArea);
+		Q_UNUSED(contentRect);
 	}
 
 	QStringList l;
@@ -342,24 +350,12 @@ preferencesdialog::preferencesdialog(QWidget *parent) :
 		shortcutEdits.append(edit);
 	}
 	ui->tabWidget->addTab(shortcutPage, tr("Sneltoetsen"));
-	if(generalScrollArea && ui->verticalLayoutWidget)
+	applyDialogHeight(height());
+	if(ui->generalTab)
 	{
-		const int contentHeight = ui->verticalLayoutWidget->sizeHint().height();
-		const int viewportHeight = generalScrollArea->viewport()->height();
-		const int neededExtra = contentHeight - viewportHeight;
-		if(neededExtra > 0)
-		{
-			int expandedTargetHeight = height() + neededExtra + 10;
-			QScreen *fitScreen = this->screen();
-			if(!fitScreen) fitScreen = QGuiApplication::primaryScreen();
-			if(fitScreen)
-			{
-				const int maxSafeHeight = std::max(320,
-						fitScreen->availableGeometry().height() - 60);
-				expandedTargetHeight = std::min(expandedTargetHeight, maxSafeHeight);
-			}
-			applyDialogHeight(expandedTargetHeight);
-		}
+		const int generalIndex = ui->tabWidget->indexOf(ui->generalTab);
+		if(generalIndex >= 0)
+			ui->tabWidget->setCurrentIndex(generalIndex);
 	}
 
 	PopulateMonitorChoices();
