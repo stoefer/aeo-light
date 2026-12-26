@@ -856,5 +856,6 @@ static const Phrase kPhrases[] = {
 	{ " — nog niet verwerkt", " — not processed yet", "" },
 	{ " — verwerkt %1", " — processed %1", "" },
 	{ "Bezig met uitsnijden van de selecties...", "Cropping the selections...", "" },
+	{ "Breedte en hoogte zetten de uitsnede in pixels. De rand bij de perforatie blijft staan.", "Width and height set the crop in pixels. The edge beside the perforation stays put.", "" },
 };
-static const int kPhraseCount = 857;
+static const int kPhraseCount = 858;

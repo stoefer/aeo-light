@@ -121,6 +121,7 @@ EN = {
             "Perforation and crop lines",
             [
                 "The green box covers the perforation out to its edge. Drag a side of that box, or use the green edge values. The crop follows that corner. Drag inside the crop to move it.",
+                "On the Frames tab, Width and Height set the crop in pixels. The edge beside the perforation stays put.",
                 "Hide masks hides the lines and areas on the frame. The area of the chosen option stays visible. The fills stay.",
                 "Edge chooses a dark edge, a clear edge, or Automatic. Automatic looks at each frame and switches between a dark edge and a clear edge while the frames are measured or cropped.",
                 "Second reference uses the other perforation when the chosen hole is missing or weak. The lines and both perforation boxes must stay locked together. If you place the green box on a hole by hand, the second reference looks for the other hole from that box, even when the chosen side was wrong at first.",
@@ -210,6 +211,7 @@ NL = {
             "Perforatie en uitsnedelijnen",
             [
                 "Het groene vlak dekt de perforatie tot de rand. Sleep een zijde van dat vlak, of gebruik de groene randwaarden. Het kader volgt die hoek. Sleep in het kader om het te verplaatsen.",
+                "Op het tabblad Frames zetten Breedte en Hoogte de uitsnede in pixels. De rand bij de perforatie blijft staan.",
                 "Verberg maskers verbergt de lijnen en vlakken op het frame. Het vlak van de gekozen optie blijft zichtbaar. De opvullingen blijven staan.",
                 "Rand kiest een donkere rand, een doorzichtige rand, of Automatisch. Automatisch bekijkt elk frame en wisselt tussen een donkere en een doorzichtige rand terwijl de frames gemeten of uitgesneden worden.",
                 "Tweede referentie gebruikt de andere perforatie als het gekozen gat ontbreekt of zwak is. De lijnen en beide perforatievlakken moeten aan elkaar vast blijven zitten. Staat het groene vlak met de hand op een gat, dan zoekt de tweede referentie het andere gat vanaf dat vlak, ook als de gekozen kant eerst niet klopte.",

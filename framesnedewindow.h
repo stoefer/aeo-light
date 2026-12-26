@@ -250,6 +250,7 @@ private:
 			QJsonObject *out, QString *error);
 	void resetLines();
 	void changeOffset(int edge, int value);
+	void changeCropSize();
 	void send(const QString &method, const QString &path, const QByteArray &body,
 			const std::function<void(const QJsonObject &)> &ok,
 			const std::function<void(const QString &)> &fail);
@@ -367,6 +368,8 @@ private:
 	QSpinBox *spinRight = 0;
 	QSpinBox *spinTop = 0;
 	QSpinBox *spinBottom = 0;
+	QSpinBox *spinCropW = 0;
+	QSpinBox *spinCropH = 0;
 	QCheckBox *lockBox = 0;
 	QCheckBox *maskBox = 0;
 	QCheckBox *skippedBox = 0;
