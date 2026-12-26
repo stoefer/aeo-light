@@ -22,6 +22,7 @@
 //-----------------------------------------------------------------------------
 
 #include "framesnedewindow.h"
+#include "appfont.h"
 #include "buttonhelp.h"
 
 #include <QSizePolicy>
@@ -2616,6 +2617,7 @@ void FrameSnedeWindow::applyFieldTheme()
 		}
 	}
 	fieldThemeBusy = false;
+	AppFont::apply(this);
 }
 
 void FrameSnedeWindow::buildUi()
@@ -2989,8 +2991,8 @@ void FrameSnedeWindow::buildUi()
 	skippedBox = i18n(new QCheckBox(this), "Alleen door foute frames");
 	faultBrowseBox = i18n(new QCheckBox(this), "Alleen door foute frames");
 	statusLabel = new QLabel(this);
-	statusLabel->setWordWrap(true);
-	statusLabel->setMinimumHeight(36);
+	statusLabel->setWordWrap(false);
+	statusLabel->setMinimumWidth(180);
 
 	QWidget *projectTab = new QWidget(this);
 	QVBoxLayout *projectLayout = new QVBoxLayout(projectTab);
@@ -3702,7 +3704,13 @@ void FrameSnedeWindow::buildUi()
 	leftLayout->addWidget(frameSlider);
 	leftLayout->addLayout(transport);
 
-	QHBoxLayout *statusRow = new QHBoxLayout();
+	statusBarStrip = new QWidget(this);
+	statusBarStrip->setObjectName(QStringLiteral("cropStatusStrip"));
+	QHBoxLayout *statusRow = new QHBoxLayout(statusBarStrip);
+	statusRow->setContentsMargins(0, 0, 0, 0);
+	statusRow->setSpacing(6);
+	statusEta->setWordWrap(false);
+	statusEta->setMinimumWidth(128);
 	statusRow->addWidget(statusLabel, 1);
 	statusRow->addWidget(statusEta);
 	statusRow->addWidget(stopButton);
@@ -3712,7 +3720,8 @@ void FrameSnedeWindow::buildUi()
 	sideLayout->setContentsMargins(0, 0, 0, 0);
 	sideLayout->setSpacing(6);
 	sideLayout->addWidget(tabs, 1);
-	sideLayout->addLayout(statusRow);
+	if(!embedded)
+		sideLayout->addWidget(statusBarStrip);
 
 	split = new QSplitter(Qt::Horizontal, this);
 	split->addWidget(left);
@@ -3724,6 +3733,7 @@ void FrameSnedeWindow::buildUi()
 	QVBoxLayout *root = new QVBoxLayout(this);
 	root->addWidget(split, 1);
 	fitSidePanel();
+	AppFont::apply(this);
 
 	connect(chooseSourceButton, &QPushButton::clicked, this, [this]() { chooseSource(); });
 	connect(chooseOutputButton, &QPushButton::clicked, this, [this]() { chooseOutput(); });
@@ -10446,6 +10456,11 @@ QString FrameSnedeWindow::linkedProjectName() const
 QString FrameSnedeWindow::projectFolder() const
 {
 	return projectsFolder;
+}
+
+QWidget *FrameSnedeWindow::statusStrip() const
+{
+	return statusBarStrip;
 }
 
 void FrameSnedeWindow::setLinkedAeoProject(const QString &path)

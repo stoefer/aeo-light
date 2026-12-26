@@ -85,6 +85,7 @@ public:
 	void noteSharedProject();
 	void noteCropOutput();
 	void applyStoredAeoSettings(const QJsonObject &project);
+	QWidget *statusStrip() const;
 	void reject() override;
 
 private:
@@ -350,6 +351,7 @@ private:
 	FrameSnedeView *view = 0;
 	QTabWidget *tabs = 0;
 	QWidget *sidePanel = 0;
+	QWidget *statusBarStrip = 0;
 	QSplitter *split = 0;
 	QScrollArea *toolScroll = 0;
 
