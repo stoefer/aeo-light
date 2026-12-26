@@ -862,6 +862,7 @@ public:
 	std::function<void(int, int, int, int)> onFrame;
 	std::function<void(int, int, int, int)> onHole;
 	std::function<void(int, int, int, int)> onSecond;
+	std::function<void(int, int, int, int)> onPartner;
 	std::function<void()> onEditStart;
 	std::function<void()> onEditEnd;
 	std::function<void(const QString &, int, int, int, int)> onFillAdjust;
@@ -1285,6 +1286,7 @@ protected:
 				onEditStart();
 			drag = holeHit;
 			dragSecond = false;
+			dragPartner = false;
 			origin = widgetToFull(event->pos());
 			baseHole = hole;
 			return;
@@ -1296,6 +1298,7 @@ protected:
 				onEditStart();
 			drag = secondHit;
 			dragSecond = true;
+			dragPartner = false;
 			origin = widgetToFull(event->pos());
 			baseHole = second;
 			return;
@@ -1306,12 +1309,14 @@ protected:
 				onEditStart();
 			drag = DragPerfMove;
 			dragSecond = false;
+			dragPartner = true;
 			origin = widgetToFull(event->pos());
-			baseHole = hole;
+			baseHole = partner;
 			return;
 		}
 		drag = hit(event->pos());
 		dragSecond = false;
+		dragPartner = false;
 		if(drag == DragNone)
 			return;
 		if(onEditStart)
@@ -1431,8 +1436,11 @@ protected:
 			update();
 			return;
 		}
+		if(dragPartner && onPartner && !partner.isNull())
+			onPartner(partner.x(), partner.y(), partner.width(), partner.height());
 		drag = DragNone;
 		dragSecond = false;
+		dragPartner = false;
 		if(onEditEnd)
 			onEditEnd();
 		updateCursor(event->pos());
@@ -1510,6 +1518,12 @@ private:
 		}
 		else if(drag == DragPerfBottom)
 			h = qMax(8, (bottom + (fy - oy)) - y);
+		if(dragPartner)
+		{
+			partner = QRect(x, y, w, h);
+			update();
+			return;
+		}
 		if(dragSecond)
 		{
 			if(onSecond)
@@ -2291,6 +2305,7 @@ private:
 	bool showPartner = false;
 	bool showSecond = false;
 	bool dragSecond = false;
+	bool dragPartner = false;
 	QRect partner;
 	QRect second;
 	bool haveCrop = false;
@@ -2669,6 +2684,9 @@ void FrameSnedeWindow::buildUi()
 	};
 	view->onSecond = [this](int x, int y, int w, int h) {
 		placeSecondHole(x, y, w, h);
+	};
+	view->onPartner = [this](int x, int y, int w, int h) {
+		placePartnerHole(x, y, w, h);
 	};
 	view->onEditStart = [this]() {
 		if(jobActive || restoringHistory)
@@ -3209,7 +3227,7 @@ void FrameSnedeWindow::buildUi()
 	pairRow->addWidget(pairSlider, 1);
 	pairRow->addWidget(pairLabel);
 	addI18nRow(secondForm, "Wisselgevoeligheid", pairRow);
-	QLabel *pairHint = i18n(new QLabel(secondGroup), "De lijnen en beide perforatievierkanten moeten aan elkaar vastzitten. Lukt het ene gat niet, dan geldt het andere. 0 wisselt alleen als een gat ontbreekt. Hoger wisselt ook bij een zwakke meting.");
+	QLabel *pairHint = i18n(new QLabel(secondGroup), "De lijnen en beide perforatievierkanten moeten aan elkaar vastzitten. Lukt het ene gat niet, dan geldt het andere. Vindt Frame crop het tweede gat niet, sleep dan het gestreepte vlak op dat gat. 0 wisselt alleen als een gat ontbreekt. Hoger wisselt ook bij een zwakke meting.");
 	pairHint->setWordWrap(true);
 	secondForm->addRow(pairHint);
 	perfLayout->addWidget(secondGroup);
@@ -4883,7 +4901,7 @@ void FrameSnedeWindow::paintButtons()
 	sideBox->setEnabled(!frames.isEmpty() && !jobActive);
 	sensitivitySlider->setEnabled(!frames.isEmpty() && !jobActive);
 	pairBox->setEnabled(!frames.isEmpty() && !jobActive);
-	pairSlider->setEnabled(pairOn && !jobActive);
+	pairSlider->setEnabled((pairOn || pairPlacing) && !jobActive);
 	if(secondBox)
 		secondBox->setEnabled(!frames.isEmpty() && !jobActive);
 	if(secondSideBox)
@@ -5132,7 +5150,7 @@ void FrameSnedeWindow::syncView()
 		view->setPerforation(haveManual, manualRect);
 	{
 		const QRect partner = partnerRect();
-		view->setPartner(pairOn && !partner.isNull(), partner);
+		view->setPartner((pairOn || pairPlacing) && !partner.isNull(), partner);
 	}
 	view->setSecond(secondOn && !secondRect.isNull(), secondRect);
 	view->setDrawFrame(drawFrameMode && !jobActive);
@@ -5296,15 +5314,7 @@ void FrameSnedeWindow::applyInfo(const QJsonObject &info)
 				setStatus(tr("De twee perforaties en de lijnen zitten aan elkaar vast. Lukt het ene gat niet, dan geldt het andere."), false);
 			}
 			else
-			{
-				pairOn = false;
-				if(pairBox)
-				{
-					QSignalBlocker block(pairBox);
-					pairBox->setChecked(false);
-				}
-				setStatus(tr("Er is geen tweede perforatie op dit frame om vast te zetten."), true);
-			}
+				beginPairPlacement();
 			if(!pendingSelectionReference.isEmpty())
 				applySelectionReference();
 			refreshPairVector();
@@ -5414,15 +5424,7 @@ void FrameSnedeWindow::applyInfo(const QJsonObject &info)
 			setStatus(tr("De twee perforaties en de lijnen zitten aan elkaar vast. Lukt het ene gat niet, dan geldt het andere."), false);
 		}
 		else
-		{
-			pairOn = false;
-			if(pairBox)
-			{
-				QSignalBlocker block(pairBox);
-				pairBox->setChecked(false);
-			}
-			setStatus(tr("Er is geen tweede perforatie op dit frame om vast te zetten."), true);
-		}
+			beginPairPlacement();
 	}
 	if(secondOn && rawSecond.isNull())
 		setStatus(tr("Geen tweede perforatie op de gekozen kant."), true);
@@ -5491,6 +5493,8 @@ void FrameSnedeWindow::applyInfo(const QJsonObject &info)
 	refreshPairVector();
 	if(pairOn)
 		syncView();
+	if(pairPlacing)
+		beginPairPlacement();
 	if(!frameName.isEmpty())
 		shownFrame = frameName;
 	paintButtons();
@@ -8291,9 +8295,113 @@ bool FrameSnedeWindow::capturePair()
 	return true;
 }
 
+void FrameSnedeWindow::beginPairPlacement()
+{
+	const bool measured = realPerf && !perfRect.isNull();
+	const QRect hole = measured ? perfRect : manualRect;
+	const QString side = measured ? perfSide : manualSide;
+	pairOn = false;
+	pairPlacing = false;
+	pairPlaceRect = QRect();
+	if(hole.width() < 8 || hole.height() < 8 || side.isEmpty())
+	{
+		if(pairBox)
+		{
+			QSignalBlocker block(pairBox);
+			pairBox->setChecked(false);
+		}
+		setStatus(tr("Er is geen tweede perforatie op dit frame om vast te zetten."), true);
+		return;
+	}
+	const int pitch = qMax(8, qRound((side == QLatin1String("left") || side == QLatin1String("right")
+			? hole.height() : hole.width()) * 7.490 / 1.270));
+	QRect placed(hole);
+	if(side == QLatin1String("left") || side == QLatin1String("right"))
+	{
+		if(hole.y() - pitch >= 0)
+			placed.moveTop(hole.y() - pitch);
+		else
+			placed.moveTop(qMin(qMax(0, fullH - hole.height()), hole.y() + pitch));
+	}
+	else if(hole.x() - pitch >= 0)
+		placed.moveLeft(hole.x() - pitch);
+	else
+		placed.moveLeft(qMin(qMax(0, fullW - hole.width()), hole.x() + pitch));
+	if(fullW > 0 && fullH > 0)
+		placed = placed.intersected(QRect(0, 0, fullW, fullH));
+	if(placed.width() < 8 || placed.height() < 8)
+	{
+		if(pairBox)
+		{
+			QSignalBlocker block(pairBox);
+			pairBox->setChecked(false);
+		}
+		setStatus(tr("Er is geen tweede perforatie op dit frame om vast te zetten."), true);
+		return;
+	}
+	pairPlacing = true;
+	pairPlaceRect = placed;
+	if(pairBox)
+	{
+		QSignalBlocker block(pairBox);
+		pairBox->setChecked(true);
+	}
+	setStatus(tr("Sleep het gestreepte vlak op het bovenste perforatiegat. Laat los om de afstand vast te zetten."), false);
+	syncView();
+	paintButtons();
+}
+
+bool FrameSnedeWindow::lockPairFromRect(const QRect &partner)
+{
+	const bool measured = realPerf && !perfRect.isNull();
+	const QRect hole = measured ? perfRect : manualRect;
+	const QString side = measured ? perfSide : manualSide;
+	if(partner.width() < 8 || partner.height() < 8 || hole.width() < 4 || hole.height() < 4
+			|| side.isEmpty() || fullW < 1 || fullH < 1)
+		return false;
+	int partnerX = 0;
+	int partnerY = 0;
+	partnerAnchor(partner, side, partnerX, partnerY);
+	if(qAbs(partnerX - anchorX) < 4 && qAbs(partnerY - anchorY) < 4)
+		return false;
+	pairDx = partnerX - anchorX;
+	pairDy = partnerY - anchorY;
+	pairPx = double(anchorX) / double(fullW);
+	pairPy = double(anchorY) / double(fullH);
+	pairPw = hole.width();
+	pairPh = hole.height();
+	pairSide = side;
+	if(pairSlider)
+		pairSens = pairSlider->value();
+	return true;
+}
+
+void FrameSnedeWindow::placePartnerHole(int x, int y, int w, int h)
+{
+	if((!pairPlacing && !pairOn) || w < 8 || h < 8)
+		return;
+	const QRect placed(x, y, w, h);
+	if(!lockPairFromRect(placed))
+	{
+		setStatus(tr("Zet het gestreepte vlak op het andere perforatiegat."), true);
+		syncView();
+		return;
+	}
+	pairPlacing = false;
+	pairPlaceRect = QRect();
+	pairOn = true;
+	setStatus(tr("De twee perforaties en de lijnen zitten aan elkaar vast. Lukt het ene gat niet, dan geldt het andere."), false);
+	syncView();
+	paintButtons();
+	if(!frames.isEmpty())
+		loadFrame(index);
+}
+
 void FrameSnedeWindow::clearPair(bool reload)
 {
 	pairOn = false;
+	pairPlacing = false;
+	pairPlaceRect = QRect();
 	pairDx = 0;
 	pairDy = 0;
 	pairPx = 0.0;
@@ -8314,6 +8422,8 @@ void FrameSnedeWindow::clearPair(bool reload)
 
 QRect FrameSnedeWindow::partnerRect() const
 {
+	if(pairPlacing)
+		return pairPlaceRect;
 	if(!pairOn || !cropLocked)
 		return QRect();
 	const bool measured = realPerf && !perfRect.isNull();

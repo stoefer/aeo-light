@@ -191,6 +191,9 @@ private:
 	void setFrameRect(int x0, int y0, int x1, int y1);
 	void placeHole(int x, int y, int w, int h);
 	void placeSecondHole(int x, int y, int w, int h);
+	void placePartnerHole(int x, int y, int w, int h);
+	void beginPairPlacement();
+	bool lockPairFromRect(const QRect &partner);
 	void applyHolePad();
 	void tieCropToHole();
 	void setPairEnabled(bool on);
@@ -672,6 +675,8 @@ private:
 	bool hideMasks = false;
 	bool pairOn = false;
 	bool pairPending = false;
+	bool pairPlacing = false;
+	QRect pairPlaceRect;
 	QRect pendingManual;
 	bool secondOn = false;
 	bool haveDetect = false;
