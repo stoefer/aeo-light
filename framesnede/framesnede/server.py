@@ -253,6 +253,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(200, _resume_job())
             elif parsed.path == "/api/project":
                 self._send_json(200, _save_project(payload))
+            elif parsed.path == "/api/project/folder":
+                folder = project_store.set_projects_dir(str(payload.get("folder") or ""))
+                self._send_json(200, {"ok": True, "folder": str(folder), "projects": project_store.list_projects()})
             elif parsed.path == "/api/project/new":
                 created = project_store.create_project(str(payload.get("name") or ""))
                 self._send_json(200, {"ok": True, "name": created["name"], "folder": str(project_store.projects_dir()), "projects": project_store.list_projects()})

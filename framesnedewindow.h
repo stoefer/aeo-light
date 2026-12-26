@@ -64,6 +64,7 @@ public:
 	explicit FrameSnedeWindow(const QString &folder, QWidget *parent = 0, bool asPage = false);
 	QString linkedProjectName() const;
 	QString projectFolder() const;
+	void applyProjectsFolder();
 	bool hasOpenFolder() const;
 	bool saveLinkedProject();
 	void newProject();

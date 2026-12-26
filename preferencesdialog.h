@@ -63,6 +63,7 @@ private:
 	QString sysWrite;
 	QSettings *settings;
 	QLineEdit *settingsSearchEdit;
+	QLineEdit *frameCropProjectText;
 	QCheckBox *compactModeCheckBox;
 	QCheckBox *skipLicenseAgreementCheckBox;
 	QCheckBox *embeddedPreviewCheckBox;

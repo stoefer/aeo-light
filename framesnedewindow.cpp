@@ -409,6 +409,14 @@ QProcessEnvironment pythonEnvironment()
 	env.insert("PYTHONUNBUFFERED", "1");
 	env.insert("PYTHONIOENCODING", "utf-8");
 	env.insert("PYTHONUTF8", "1");
+	QSettings settings;
+	settings.beginGroup("default-folder");
+	QString projects = settings.value("frame-crop-project").toString().trimmed();
+	if(projects.isEmpty())
+		projects = settings.value("project").toString().trimmed();
+	settings.endGroup();
+	if(!projects.isEmpty())
+		env.insert("FRAMESNEDE_PROJECTS", projects);
 	return env;
 }
 
@@ -4758,19 +4766,22 @@ void FrameSnedeWindow::pingEngine(int attempt)
 			engineReady = true;
 			setStatus(tr("FrameSnede is klaar."), false);
 			paintButtons();
-			refreshProjects();
-			if(!queuedNewProject.isEmpty())
-			{
-				const QString name = queuedNewProject;
-				queuedNewProject.clear();
-				newProjectNamed(name);
-			}
-			else if(!queuedProject.isEmpty())
-			{
-				const QString name = queuedProject;
-				queuedProject.clear();
-				openNamedProject(name);
-			}
+			QTimer::singleShot(0, this, [this]() {
+				applyProjectsFolder();
+				refreshProjects();
+				if(!queuedNewProject.isEmpty())
+				{
+					const QString name = queuedNewProject;
+					queuedNewProject.clear();
+					newProjectNamed(name);
+				}
+				else if(!queuedProject.isEmpty())
+				{
+					const QString name = queuedProject;
+					queuedProject.clear();
+					openNamedProject(name);
+				}
+			});
 			return;
 		}
 		if(attempt >= 20)
@@ -10299,6 +10310,13 @@ void FrameSnedeWindow::chooseSource()
 		return;
 	QString start = inputDir;
 	if(start.isEmpty())
+	{
+		QSettings settings;
+		settings.beginGroup("default-folder");
+		start = settings.value("source").toString().trimmed();
+		settings.endGroup();
+	}
+	if(start.isEmpty() || !QDir(start).exists())
 		start = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
 	const QString picked = QFileDialog::getExistingDirectory(this, tr("Bronmap kiezen"), start);
 	if(!picked.isEmpty())
@@ -10313,6 +10331,13 @@ void FrameSnedeWindow::chooseOutput()
 	if(start.isEmpty())
 		start = inputDir;
 	if(start.isEmpty())
+	{
+		QSettings settings;
+		settings.beginGroup("default-folder");
+		start = settings.value("export").toString().trimmed();
+		settings.endGroup();
+	}
+	if(start.isEmpty() || !QDir(start).exists())
 		start = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
 	const QString picked = QFileDialog::getExistingDirectory(this, tr("Doelmap kiezen"), start);
 	if(picked.isEmpty())
@@ -10555,6 +10580,32 @@ QString FrameSnedeWindow::linkedProjectName() const
 QString FrameSnedeWindow::projectFolder() const
 {
 	return projectsFolder;
+}
+
+void FrameSnedeWindow::applyProjectsFolder()
+{
+	QSettings settings;
+	settings.beginGroup("default-folder");
+	QString folder = settings.value("frame-crop-project").toString().trimmed();
+	if(folder.isEmpty())
+		folder = settings.value("project").toString().trimmed();
+	settings.endGroup();
+	if(folder.isEmpty())
+		return;
+	QDir().mkpath(folder);
+	if(!engineReady || baseUrl.isEmpty())
+		return;
+	QJsonObject body;
+	body.insert("folder", folder);
+	QJsonObject saved;
+	QString error;
+	if(!waitForJson("POST", "/api/project/folder",
+			QJsonDocument(body).toJson(QJsonDocument::Compact), &saved, &error))
+		return;
+	const QString next = saved.value("folder").toString();
+	if(!next.isEmpty())
+		projectsFolder = next;
+	applyProjectList(saved.value("projects").toArray());
 }
 
 QWidget *FrameSnedeWindow::statusStrip() const
@@ -11397,6 +11448,7 @@ bool FrameSnedeWindow::newProjectNamed(const QString &name)
 		setStatus(tr("Wacht tot de lopende verwerking klaar is."), true);
 		return false;
 	}
+	applyProjectsFolder();
 	QJsonObject body;
 	body.insert("name", typed);
 	QJsonObject saved;
@@ -11462,6 +11514,7 @@ void FrameSnedeWindow::newProject()
 		setStatus(tr("Geef het project een naam."), true);
 		return;
 	}
+	applyProjectsFolder();
 	QJsonObject body;
 	body.insert("name", typed);
 	QJsonObject saved;

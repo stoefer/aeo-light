@@ -5324,24 +5324,21 @@ void MainWindow::on_sourceButton_clicked()
 	for(ft = 0; fileFilterArr[ft].fileType != SOURCE_UNKNOWN; ++ft)
 		fileTypeFilters += tr(fileFilterArr[ft].filter);
 
-	if(prevDir.isEmpty())
 	{
 		QSettings settings;
 		settings.beginGroup("default-folder");
-		srcDir = settings.value("source").toString();
-		if(srcDir.isEmpty())
-		{
-			QStringList l;
-			l = QStandardPaths::standardLocations(
-						QStandardPaths::DocumentsLocation);
-			if(l.size()) srcDir = l.at(0);
-			else srcDir = "/";
-		}
+		srcDir = settings.value("source").toString().trimmed();
 		settings.endGroup();
 	}
-	else
-	{
+	if(srcDir.isEmpty() || !QDir(srcDir).exists())
 		srcDir = prevDir;
+	if(srcDir.isEmpty())
+	{
+		QStringList l;
+		l = QStandardPaths::standardLocations(
+					QStandardPaths::DocumentsLocation);
+		if(l.size()) srcDir = l.at(0);
+		else srcDir = "/";
 	}
 
 	QString selectedType = "";
@@ -14620,6 +14617,8 @@ void MainWindow::on_actionPreferences_triggered()
 		UpdateAdaptiveUiScale();
 		AppFont::applyAll();
 		applyShortcuts();
+		if(!framesnedeWindow.isNull())
+			framesnedeWindow->applyProjectsFolder();
 		if(previewDockWidget)
 			ApplyEmbeddedPreviewDockSizing(true);
 		ApplyProgramScreens();
