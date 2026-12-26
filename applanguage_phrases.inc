@@ -939,5 +939,8 @@ static const Phrase kPhrases[] = {
 	{ "Hervat de gepauzeerde export.", "Resume the paused export.", "" },
 	{ "Druk de huidige extractie-instellingen af.", "Print the current extraction settings.", "" },
 	{ "Schrijf het WAV-bestand. Uit laat de video toch met geluid starten.", "Write the WAV file. Off still starts the video with sound.", "" },
+	{ "Sleep het gestreepte vlak op het bovenste perforatiegat. Laat los om de afstand vast te zetten.", "Drag the dashed box onto the upper perforation hole. Release to lock the distance.", "" },
+	{ "Zet het gestreepte vlak op het andere perforatiegat.", "Place the dashed box on the other perforation hole.", "" },
+	{ "De lijnen en beide perforatievierkanten moeten aan elkaar vastzitten. Lukt het ene gat niet, dan geldt het andere. Vindt Frame crop het tweede gat niet, sleep dan het gestreepte vlak op dat gat. 0 wisselt alleen als een gat ontbreekt. Hoger wisselt ook bij een zwakke meting.", "The lines and both perforation boxes must stay locked together. If one hole fails, the other one counts. If Frame crop does not find the second hole, drag the dashed box onto that hole. 0 switches only when a hole is missing. Higher also switches on a weak measurement.", "" },
 };
-static const int kPhraseCount = 940;
+static const int kPhraseCount = 943;
