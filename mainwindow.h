@@ -193,6 +193,9 @@ public:
 	{ static_cast<MainWindow *>(userData)->ApplyColorPick(mode, xNorm, yFromTop); }
 	void ApplyColorPick(int mode, float xNorm, float yFromTop);
 	void SetColorPickMode(int mode);
+	void WaitWhileExtractPaused(QProgressDialog *progress);
+	bool ExtractStopRequested() const;
+	void RequestExtractCancel();
 
 	ExtractedSound ExtractionParamsFromGUI();
 	void ExtractionParametersToGUI(const ExtractedSound &params);
@@ -640,7 +643,6 @@ private:
 	void PositionExtractTabAuxSections();
 	void InstallExtractRunControls();
 	void UpdateExtractRunButtons();
-	void WaitWhileExtractPaused(QProgressDialog *progress);
 	void RefreshExtractSettingsSummary();
 	void PrintExtractSettingsSummary();
 	bool AudioOutputEnabled() const;

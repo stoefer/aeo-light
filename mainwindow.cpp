@@ -991,7 +991,7 @@ static void EncodeVideoWithExternalFfmpeg(const QString &frameDir,
 		double autoSaturation,
 		int totalFrames,
 		QProgressDialog *progress, bool *wasCanceled,
-		bool allowCancel)
+		bool allowCancel, MainWindow *window)
 {
 	if(wasCanceled) *wasCanceled = false;
 
@@ -1169,8 +1169,9 @@ static void EncodeVideoWithExternalFfmpeg(const QString &frameDir,
 		}
 		updateFfmpegProgress();
 		qApp->processEvents();
-		WaitWhileExtractPaused(progress);
-		if(extractStopRequested)
+		if(window)
+			window->WaitWhileExtractPaused(progress);
+		if(window && window->ExtractStopRequested())
 		{
 			ffmpeg.terminate();
 			if(!ffmpeg.waitForFinished(2000))
@@ -1179,7 +1180,7 @@ static void EncodeVideoWithExternalFfmpeg(const QString &frameDir,
 				ffmpeg.waitForFinished(2000);
 			}
 			if(wasCanceled) *wasCanceled = true;
-			requestCancel = true;
+			window->RequestExtractCancel();
 			return;
 		}
 		if(allowCancel && progress && progress->wasCanceled())
@@ -2023,6 +2024,16 @@ void MainWindow::UpdateExtractRunButtons()
 		extractStopButton->setEnabled(extractRunning);
 	if(extractContinueButton)
 		extractContinueButton->setEnabled(extractRunning && extractPaused);
+}
+
+bool MainWindow::ExtractStopRequested() const
+{
+	return extractStopRequested || requestCancel;
+}
+
+void MainWindow::RequestExtractCancel()
+{
+	requestCancel = true;
 }
 
 void MainWindow::WaitWhileExtractPaused(QProgressDialog *progress)
@@ -12563,7 +12574,8 @@ bool MainWindow::WriteAudioToFile(const char *fn, const char *videoFn,
 					externalVideoFrameCount,
 					&progress,
 					&ffmpegCanceled,
-					!stoppedEarlyByUser);
+					!stoppedEarlyByUser,
+					this);
 			if(ffmpegCanceled)
 			{
 				this->requestCancel = true;
