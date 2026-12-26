@@ -10561,6 +10561,18 @@ QWidget *FrameSnedeWindow::statusStrip() const
 	return statusBarStrip;
 }
 
+void FrameSnedeWindow::keepStatusInWindow()
+{
+	if(!statusBarStrip || !sidePanel)
+		return;
+	QVBoxLayout *sideLayout = qobject_cast<QVBoxLayout *>(sidePanel->layout());
+	if(!sideLayout)
+		return;
+	if(sideLayout->indexOf(statusBarStrip) < 0)
+		sideLayout->addWidget(statusBarStrip);
+	statusBarStrip->show();
+}
+
 void FrameSnedeWindow::setLinkedAeoProject(const QString &path)
 {
 	linkedAeoProject = path.trimmed();

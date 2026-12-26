@@ -222,6 +222,10 @@ preferencesdialog::preferencesdialog(QWidget *parent) :
 		ui->windowLayoutModeComboBox->setCurrentIndex(1);
 	else if(mode == "dual")
 		ui->windowLayoutModeComboBox->setCurrentIndex(2);
+	else if(mode == "dual-full")
+		ui->windowLayoutModeComboBox->setCurrentIndex(3);
+	else if(mode == "split-programs")
+		ui->windowLayoutModeComboBox->setCurrentIndex(4);
 	else
 		ui->windowLayoutModeComboBox->setCurrentIndex(0);
 	ui->windowLayoutSwapCheckBox->setChecked(
@@ -599,7 +603,7 @@ void preferencesdialog::Save()
 	// Keep legacy keys aligned for backwards compatibility.
 	settings->setValue(
 			"window-layout-dual-screen",
-			layoutMode == "dual");
+			layoutMode == "dual" || layoutMode == "dual-full");
 	settings->setValue(
 			"window-layout-single-fill",
 			layoutMode == "single");
@@ -632,6 +636,8 @@ QString preferencesdialog::CurrentWindowLayoutModeKey() const
 	{
 	case 1: return "single";
 	case 2: return "dual";
+	case 3: return "dual-full";
+	case 4: return "split-programs";
 	default: return "standard";
 	}
 }
@@ -641,7 +647,8 @@ void preferencesdialog::UpdateWindowLayoutControls()
 	const QString mode = CurrentWindowLayoutModeKey();
 	ui->windowLayoutMonitorLabel->setEnabled(mode == "single");
 	ui->windowLayoutMonitorComboBox->setEnabled(mode == "single");
-	ui->windowLayoutSwapCheckBox->setEnabled(mode == "dual");
+	ui->windowLayoutSwapCheckBox->setEnabled(
+			mode == "dual" || mode == "dual-full" || mode == "split-programs");
 }
 
 void preferencesdialog::ApplyHelpTextVisibility(bool visible)
