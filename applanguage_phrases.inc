@@ -923,5 +923,9 @@ static const Phrase kPhrases[] = {
 	{ "Default Frame crop project folder", "Default Frame crop project folder", "Standaardmap voor Frame crop-projecten" },
 	{ "Vorig frame", "Previous frame", "" },
 	{ "Volgend frame", "Next frame", "" },
+	{ "Stabilisatiemethode", "Stabilization method", "" },
+	{ "Perforatie Frame crop", "Frame crop perforation", "" },
+	{ "Picture-strip", "Picture strip", "" },
+	{ "Perforatie Frame crop volgt de perforatie-instellingen van Frame crop. Picture-strip is de vorige stabilisatie.", "Frame crop perforation follows the Frame crop perforation settings. Picture strip is the previous stabilization.", "" },
 };
-static const int kPhraseCount = 924;
+static const int kPhraseCount = 928;

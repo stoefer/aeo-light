@@ -64,6 +64,8 @@ public:
 	explicit FrameSnedeWindow(const QString &folder, QWidget *parent = 0, bool asPage = false);
 	QString linkedProjectName() const;
 	QString projectFolder() const;
+	void currentPerforationSettings(
+			QString &side, QString &edge, int &sensitivity, int &bandPercent) const;
 	void applyProjectsFolder();
 	bool hasOpenFolder() const;
 	bool saveLinkedProject();

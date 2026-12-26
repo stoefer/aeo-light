@@ -103,6 +103,7 @@
 #include <stdexcept>
 #include <cstdint>
 #include <limits>
+#include <vector>
 
 #include <fcntl.h>
 #include <stdlib.h>
@@ -1786,6 +1787,7 @@ MainWindow::MainWindow(QWidget *parent) :
 		ui->menuFile->addAction(resetLayoutAction);
 	}
 	UpdateVideoStabilizationControls();
+	SetupStabilizationMethodChoice();
 	UpdateHorizontalPictureStabilizationControls();
 	if(ui->menuHelp)
 	{
@@ -4558,6 +4560,7 @@ void MainWindow::SaveDefaultsSoundtrack()
 	settings.setValue("videoframe/bottom", ui->videoFrameBottomSlider->value()/1000.0);
 	settings.setValue("video/stable-crop", ui->videoStableCropCheckBox->isChecked());
 	settings.setValue("video/drift-sensitivity", ui->videoDriftSensitivitySlider->value());
+	settings.setValue("video/stabilization-method", stabilizationMethod);
 	settings.setValue("video/horizontal-picture-stabilize",
 			ui->horizontalPictureStabilizationCheckBox->isChecked());
 	settings.setValue("video/horizontal-picture-stabilize-strength",
@@ -4685,6 +4688,10 @@ void MainWindow::LoadDefaults()
 			settings.value("video/stable-crop", true).toBool());
 	intv = settings.value("video/drift-sensitivity", 100).toInt();
 	ui->videoDriftSensitivitySlider->setValue(intv);
+	stabilizationMethod = ClampRangeInt(
+			settings.value("video/stabilization-method", 0).toInt(), 0, 1);
+	if(stabilizationMethodCombo)
+		stabilizationMethodCombo->setCurrentIndex(stabilizationMethod);
 	ui->horizontalPictureStabilizationCheckBox->setChecked(
 			settings.value("video/horizontal-picture-stabilize", false).toBool());
 	ui->horizontalPictureStabilizationStrengthSlider->setValue(
@@ -4715,6 +4722,8 @@ void MainWindow::LoadDefaults()
 	settings.endGroup();
 
 	// image processing settings
+	// Slider changes must not copy the soundtrack defaults into the picture look.
+	imageProcTargetSwitchLock = true;
 	settings.beginGroup("image");
 
 	intv = settings.value("lift",0).toInt();
@@ -4765,6 +4774,8 @@ void MainWindow::LoadDefaults()
 	}
 	settings.endGroup();
 	LoadImageProcTargets(true);
+	imageProcTargetSwitchLock = false;
+	ApplyImageProcTargetToControls(ActiveImageProcTarget());
 
 	// extraction/export parameters
 
@@ -5665,6 +5676,7 @@ bool MainWindow::saveproject(QTextStream &out)
 	out<<"Video Frame Bottom = "<<ui->videoFrameBottomSlider->value()<<"\n";
 	out<<"Video Stable Crop = "<<ui->videoStableCropCheckBox->isChecked()<<"\n";
 	out<<"Video Drift Sensitivity = "<<ui->videoDriftSensitivitySlider->value()<<"\n";
+	out<<"Stabilization Method = "<<stabilizationMethod<<"\n";
 	out<<"Horizontal Picture Stabilization = "
 			<<ui->horizontalPictureStabilizationCheckBox->isChecked()<<"\n";
 	out<<"Horizontal Picture Stabilization Strength = "
@@ -6859,11 +6871,13 @@ bool MainWindow::LoadProjectSettings(QString fn)
 	bool needMask = false;
 	bool gotMask = false;
 	bool sawImageBanks = false;
+	bool sawPictureBank = false;
 	bool sawVideoExport = false;
 	ImageProcTargetValues loadedOptical = imageProcOptical;
 	ImageProcTargetValues loadedPicture = imageProcPicture;
 	int loadedImageTarget = imageProcTargetMode;
 	applyingProjectSettings = true;
+	imageProcTargetSwitchLock = true;
 
 	auto assignImageField = [](ImageProcTargetValues &values,
 			const QString &field, const QString &fieldValue) -> bool
@@ -6911,7 +6925,10 @@ bool MainWindow::LoadProjectSettings(QString fn)
 			else if(rest.startsWith("Picture "))
 			{
 				if(assignImageField(loadedPicture, rest.mid(8), value))
+				{
 					sawImageBanks = true;
+					sawPictureBank = true;
+				}
 			}
 			continue;
 		}
@@ -6956,6 +6973,12 @@ bool MainWindow::LoadProjectSettings(QString fn)
 			ui->videoStableCropCheckBox->setChecked(value.toInt());
 		if (key == "Video Drift Sensitivity")
 			ui->videoDriftSensitivitySlider->setValue(value.toInt());
+		if (key == "Stabilization Method")
+		{
+			stabilizationMethod = ClampRangeInt(value.toInt(), 0, 1);
+			if(stabilizationMethodCombo)
+				stabilizationMethodCombo->setCurrentIndex(stabilizationMethod);
+		}
 		if (key == "Horizontal Picture Stabilization Max Shift")
 			ui->horizontalPictureStabilizationMaxShiftSpinBox->setValue(value.toInt());
 		if (key == "Horizontal Picture Stabilization Strength")
@@ -7232,7 +7255,9 @@ bool MainWindow::LoadProjectSettings(QString fn)
 	if(sawImageBanks)
 	{
 		imageProcOptical = loadedOptical;
-		imageProcPicture = loadedPicture;
+		// A project without a picture look starts neutral. Keeping the previous
+		// picture look made the scan too bright until Neutral was chosen.
+		imageProcPicture = sawPictureBank ? loadedPicture : FactoryImageProcTarget();
 		imageProcTargetMode = loadedImageTarget;
 		imageProcTargetsLoaded = true;
 		imageProcTargetSwitchLock = true;
@@ -7243,12 +7268,20 @@ bool MainWindow::LoadProjectSettings(QString fn)
 	}
 	else
 	{
-		CaptureImageProcTargetFromControls(ActiveImageProcTarget());
+		CaptureImageProcTargetFromControls(imageProcOptical);
+		imageProcPicture = FactoryImageProcTarget();
+		imageProcTargetsLoaded = true;
+		ApplyImageProcTargetToControls(ActiveImageProcTarget());
 	}
 	if(sawVideoExport)
 		UpdateVideoExportControls();
 	UpdateExtractOutputControls();
 	GPU_Params_Update(1);
+	horizontalPictureStabilizationReferenceReady = false;
+	verticalPerforationReferenceReady = false;
+	if(ui->frame_numberSpinBox && scan.inFile.IsReady())
+		Load_Frame_Texture(ui->frame_numberSpinBox->value());
+	imageProcTargetSwitchLock = false;
 	applyingProjectSettings = false;
 
 	return true;
@@ -7699,6 +7732,342 @@ void MainWindow::RefreshLeftPixSearchLabel()
 			tr("Linker lijn zoekradius in px; w = effectieve zoekbreedte in px."));
 }
 
+void MainWindow::SetupStabilizationMethodChoice()
+{
+	if(stabilizationMethodCombo || !ui || !ui->horizontalPictureStabilizationCheckBox)
+		return;
+	QWidget *parent = ui->horizontalPictureStabilizationCheckBox->parentWidget();
+	if(!parent)
+		return;
+	stabilizationMethodCombo = new QComboBox(parent);
+	stabilizationMethodCombo->addItem(tr("Perforatie Frame crop"), 0);
+	stabilizationMethodCombo->addItem(tr("Picture-strip"), 1);
+	stabilizationMethodCombo->setToolTip(tr(
+			"Perforatie Frame crop volgt de perforatie-instellingen van Frame crop. Picture-strip is de vorige stabilisatie."));
+	stabilizationMethodCombo->setCurrentIndex(stabilizationMethod);
+	if(QGridLayout *grid = qobject_cast<QGridLayout *>(parent->layout()))
+	{
+		QLabel *label = new QLabel(tr("Stabilisatiemethode"), parent);
+		label->setAlignment(Qt::AlignRight | Qt::AlignTrailing | Qt::AlignVCenter);
+		grid->addWidget(label, 7, 0);
+		grid->addWidget(stabilizationMethodCombo, 7, 1, 1, 3);
+	}
+	connect(stabilizationMethodCombo.data(),
+			static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
+			this,
+			[this](int index)
+	{
+		stabilizationMethod = ClampRangeInt(index, 0, 1);
+		horizontalPictureStabilizationReferenceReady = false;
+		verticalPerforationReferenceReady = false;
+		UpdateHorizontalPictureStabilizationControls();
+		if(ui->frame_numberSpinBox && scan.inFile.IsReady())
+			Load_Frame_Texture(ui->frame_numberSpinBox->value());
+	});
+}
+
+void MainWindow::ReadFrameCropPerforationSettings(
+		QString &side, QString &edge, int &sensitivity, int &bandPercent) const
+{
+	side = QString("auto");
+	edge = QString("dark");
+	sensitivity = 50;
+	bandPercent = 36;
+	if(!framesnedeWindow.isNull())
+	{
+		framesnedeWindow->currentPerforationSettings(side, edge, sensitivity, bandPercent);
+		if(side.isEmpty())
+			side = QString("auto");
+		if(edge.isEmpty())
+			edge = QString("dark");
+		return;
+	}
+	QString projectName = pendingFrameSnedeProject;
+	if(projectName.isEmpty() && !framesnedeWindow.isNull())
+		projectName = framesnedeWindow->linkedProjectName();
+	if(projectName.isEmpty())
+		return;
+	QString folder;
+	if(!framesnedeWindow.isNull())
+		folder = framesnedeWindow->projectFolder();
+	if(folder.isEmpty())
+	{
+		QSettings settings;
+		settings.beginGroup("default-folder");
+		folder = settings.value("frame-crop-project").toString().trimmed();
+		if(folder.isEmpty())
+			folder = settings.value("project").toString().trimmed();
+		settings.endGroup();
+	}
+	QFile file(QDir(folder).filePath(projectName + ".json"));
+	if(!file.open(QIODevice::ReadOnly))
+		return;
+	const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+	file.close();
+	if(!doc.isObject())
+		return;
+	const QJsonObject obj = doc.object();
+	const QString savedSide = obj.value("side").toString();
+	if(!savedSide.isEmpty())
+		side = savedSide;
+	const QString savedEdge = obj.value("edge").toString();
+	if(!savedEdge.isEmpty())
+		edge = savedEdge;
+	if(obj.contains("sensitivity"))
+		sensitivity = ClampRangeInt(int(obj.value("sensitivity").toDouble() + 0.5), 0, 100);
+	if(obj.contains("band"))
+	{
+		const double band = obj.value("band").toDouble(0.36);
+		bandPercent = ClampRangeInt(int((band <= 1.0 ? band * 100.0 : band) + 0.5), 8, 50);
+	}
+}
+
+bool MainWindow::EstimateFrameCropPerforationAnchor(
+		long absoluteFrameNumber, float &centerX, float &centerY)
+{
+	if(!scan.inFile.IsReady())
+		return false;
+	const int width = static_cast<int>(scan.inFile.Width());
+	const int height = static_cast<int>(scan.inFile.Height());
+	if(width < 16 || height < 16)
+		return false;
+	horizontalPictureStabilizationFrameBuffer = scan.inFile.GetFrame(
+			absoluteFrameNumber, horizontalPictureStabilizationFrameBuffer);
+	if(!horizontalPictureStabilizationFrameBuffer)
+		return false;
+
+	QString side;
+	QString edge;
+	int sensitivity = 50;
+	int bandPercent = 36;
+	ReadFrameCropPerforationSettings(side, edge, sensitivity, bandPercent);
+	sensitivity = ClampRangeInt(sensitivity, 0, 100);
+	bandPercent = ClampRangeInt(bandPercent, 8, 50);
+
+	auto sample = [&](int x, int y) -> double
+	{
+		return horizontalPictureStabilizationFrameBuffer[long(y) * width + x] * 255.0;
+	};
+
+	auto findOnSide = [&](const QString &which, const QString &edgeMode,
+			float &xOut, float &yOut, double &scoreOut) -> bool
+	{
+		int x0 = 0;
+		int y0 = 0;
+		int bandW = width;
+		int bandH = height;
+		if(which == "left")
+			bandW = std::max(8, std::min(width, width * bandPercent / 100));
+		else if(which == "right")
+		{
+			bandW = std::max(8, std::min(width, width * bandPercent / 100));
+			x0 = width - bandW;
+		}
+		else if(which == "top")
+			bandH = std::max(8, std::min(height, height * bandPercent / 100));
+		else if(which == "bottom")
+		{
+			bandH = std::max(8, std::min(height, height * bandPercent / 100));
+			y0 = height - bandH;
+		}
+		else
+			return false;
+
+		int hist[256];
+		std::fill(hist, hist + 256, 0);
+		int samples = 0;
+		for(int y = y0; y < y0 + bandH; y += 2)
+		{
+			for(int x = x0; x < x0 + bandW; x += 2)
+			{
+				const int level = ClampRangeInt(int(sample(x, y) + 0.5), 0, 255);
+				++hist[level];
+				++samples;
+			}
+		}
+		if(samples < 16)
+			return false;
+		const int rank = std::max(1, samples * 30 / 100);
+		int seen = 0;
+		int background = 0;
+		for(int level = 0; level < 256; ++level)
+		{
+			seen += hist[level];
+			if(seen >= rank)
+			{
+				background = level;
+				break;
+			}
+		}
+
+		const double shift = double(sensitivity) - 50.0;
+		const double bandLimit = 58.0 + shift * 0.8;
+		double threshold = 0.0;
+		if(edgeMode == "clear")
+		{
+			if(background < 70.0)
+				return false;
+			threshold = std::min(245.0, double(background) + std::max(8.0, 20.0 - shift * 0.10));
+		}
+		else
+		{
+			if(double(background) > bandLimit)
+				return false;
+			threshold = std::max(96.0, std::min(210.0, double(background) + 70.0));
+		}
+
+		const int bandArea = bandW * bandH;
+		const int minArea = std::max(36, int(bandArea * 0.0015));
+		const int maxArea = std::max(minArea + 1, int(bandArea * 0.28));
+		std::vector<unsigned char> mask(size_t(bandArea), 0);
+		for(int y = 0; y < bandH; ++y)
+		{
+			for(int x = 0; x < bandW; ++x)
+			{
+				if(sample(x0 + x, y0 + y) >= threshold)
+					mask[size_t(y) * bandW + x] = 1;
+			}
+		}
+
+		std::vector<int> stack;
+		stack.reserve(256);
+		double bestScore = -1.0;
+		float bestX = 0.0f;
+		float bestY = 0.0f;
+		for(int y = 0; y < bandH; ++y)
+		{
+			for(int x = 0; x < bandW; ++x)
+			{
+				const size_t start = size_t(y) * bandW + x;
+				if(mask[start] != 1)
+					continue;
+				int minX = x;
+				int maxX = x;
+				int minY = y;
+				int maxY = y;
+				int area = 0;
+				double sumX = 0.0;
+				double sumY = 0.0;
+				double sumLevel = 0.0;
+				stack.clear();
+				stack.push_back(int(start));
+				mask[start] = 2;
+				while(!stack.empty())
+				{
+					const int index = stack.back();
+					stack.pop_back();
+					const int cx = index % bandW;
+					const int cy = index / bandW;
+					++area;
+					sumX += cx;
+					sumY += cy;
+					sumLevel += sample(x0 + cx, y0 + cy);
+					minX = std::min(minX, cx);
+					maxX = std::max(maxX, cx);
+					minY = std::min(minY, cy);
+					maxY = std::max(maxY, cy);
+					const int nx[4] = { cx - 1, cx + 1, cx, cx };
+					const int ny[4] = { cy, cy, cy - 1, cy + 1 };
+					for(int n = 0; n < 4; ++n)
+					{
+						if(nx[n] < 0 || ny[n] < 0 || nx[n] >= bandW || ny[n] >= bandH)
+							continue;
+						const size_t next = size_t(ny[n]) * bandW + nx[n];
+						if(mask[next] != 1)
+							continue;
+						mask[next] = 2;
+						stack.push_back(int(next));
+					}
+				}
+				const int holeW = maxX - minX + 1;
+				const int holeH = maxY - minY + 1;
+				if(area < minArea || area > maxArea || holeW < 4 || holeH < 4)
+					continue;
+				const double fill = double(area) / double(holeW * holeH);
+				if(fill < 0.55)
+					continue;
+				const double aspect = double(std::max(holeW, holeH)) /
+						double(std::max(1, std::min(holeW, holeH)));
+				if(aspect > 3.2)
+					continue;
+				const bool verticalSide = which == "left" || which == "right";
+				const int outer = verticalSide
+						? (which == "left" ? minX : bandW - 1 - maxX)
+						: (which == "top" ? minY : bandH - 1 - maxY);
+				const int innerGap = verticalSide
+						? (which == "left" ? bandW - 1 - maxX : minX)
+						: (which == "top" ? bandH - 1 - maxY : minY);
+				if(innerGap < 2)
+					continue;
+				const double contrast = (sumLevel / double(area) - double(background)) / 255.0;
+				if(contrast < 0.18)
+					continue;
+				const double along = verticalSide
+						? (double(y0 + minY) + holeH * 0.5) / double(height)
+						: (double(x0 + minX) + holeW * 0.5) / double(width);
+				const double centerScore = 1.0 - std::min(std::fabs(along - 0.5) * 2.0, 1.0);
+				const double thickness = verticalSide ? double(bandW) : double(bandH);
+				const double outerScore = 1.0 - std::min(double(outer) / std::max(1.0, thickness), 1.0);
+				const double score = 0.45 * centerScore + 0.35 * outerScore + 0.20 * fill;
+				if(score > bestScore)
+				{
+					bestScore = score;
+					bestX = float(x0) + float(sumX / double(area));
+					bestY = float(y0) + float(sumY / double(area));
+				}
+			}
+		}
+		if(bestScore < 0.0)
+			return false;
+		xOut = bestX;
+		yOut = bestY;
+		scoreOut = bestScore;
+		return true;
+	};
+
+	auto findWithEdge = [&](const QString &edgeMode, float &xOut, float &yOut) -> bool
+	{
+		if(side == "left" || side == "right" || side == "top" || side == "bottom")
+		{
+			double score = 0.0;
+			return findOnSide(side, edgeMode, xOut, yOut, score);
+		}
+		float bestX = 0.0f;
+		float bestY = 0.0f;
+		double bestScore = -1.0;
+		const char *sides[] = { "left", "right", "top", "bottom" };
+		for(int i = 0; i < 4; ++i)
+		{
+			float x = 0.0f;
+			float y = 0.0f;
+			double score = 0.0;
+			if(!findOnSide(QString::fromLatin1(sides[i]), edgeMode, x, y, score))
+				continue;
+			if(score > bestScore)
+			{
+				bestScore = score;
+				bestX = x;
+				bestY = y;
+			}
+		}
+		if(bestScore < 0.0)
+			return false;
+		xOut = bestX;
+		yOut = bestY;
+		return true;
+	};
+
+	if(edge == "clear")
+		return findWithEdge(QString("clear"), centerX, centerY);
+	if(edge == "auto")
+	{
+		if(findWithEdge(QString("dark"), centerX, centerY))
+			return true;
+		return findWithEdge(QString("clear"), centerX, centerY);
+	}
+	return findWithEdge(QString("dark"), centerX, centerY);
+}
+
 void MainWindow::UpdateHorizontalPictureStabilizationControls()
 {
 	int strengthValue = ui->horizontalPictureStabilizationStrengthSlider->value();
@@ -7723,10 +8092,11 @@ void MainWindow::UpdateHorizontalPictureStabilizationControls()
 	verticalPerforationMaxShiftPixels = std::max(
 			0, ui->verticalPerforationMaxShiftSpinBox->value());
 	const bool pixTrackEnabled = ui->OverlapPixCheckBox->isChecked();
-	const bool stabilizationActive =
-			horizontalPictureStabilizationEnabled && pixTrackEnabled;
+	const bool frameCropMethod = stabilizationMethod == 0;
+	const bool stabilizationActive = frameCropMethod ||
+			(horizontalPictureStabilizationEnabled && pixTrackEnabled);
 	const bool perforationControlsActive =
-			perforationAwareStabilizationEnabled && pixTrackEnabled;
+			!frameCropMethod && perforationAwareStabilizationEnabled && pixTrackEnabled;
 	const bool verticalActive =
 			perforationControlsActive && verticalPerforationLockEnabled;
 	RefreshLeftPixSearchLabel();
@@ -7735,14 +8105,14 @@ void MainWindow::UpdateHorizontalPictureStabilizationControls()
 			QString("%1x").arg(
 					horizontalPictureStabilizationStrengthFactor, 0, 'f', 2));
 
-	ui->horizontalPictureStabilizationCheckBox->setEnabled(pixTrackEnabled);
+	ui->horizontalPictureStabilizationCheckBox->setEnabled(!frameCropMethod && pixTrackEnabled);
 	ui->horizontalPictureStabilizationStrengthSlider->setEnabled(
 			stabilizationActive);
 	ui->horizontalPictureStabilizationStrengthLabel->setEnabled(
 			stabilizationActive);
 	ui->horizontalPictureStabilizationMaxShiftSpinBox->setEnabled(
 			stabilizationActive);
-	ui->perforationAwareStabilizationCheckBox->setEnabled(pixTrackEnabled);
+	ui->perforationAwareStabilizationCheckBox->setEnabled(!frameCropMethod && pixTrackEnabled);
 	ui->perforationPolarityComboBox->setEnabled(perforationControlsActive);
 	ui->verticalPerforationLockCheckBox->setEnabled(perforationControlsActive);
 	ui->verticalPerforationMaxShiftSpinBox->setEnabled(verticalActive);
@@ -7918,18 +8288,19 @@ bool MainWindow::EstimatePictureStripAnchor(
 void MainWindow::ApplyHorizontalPictureStabilizationForFrame(int frameNum)
 {
 	if(!frame_window) return;
-	const bool horizontalActive = horizontalPictureStabilizationEnabled;
-	const bool verticalActive =
-			perforationAwareStabilizationEnabled &&
+	const bool frameCropMethod = stabilizationMethod == 0;
+	const bool horizontalActive = frameCropMethod || horizontalPictureStabilizationEnabled;
+	const bool verticalActive = frameCropMethod ||
+			(perforationAwareStabilizationEnabled &&
 			verticalPerforationLockEnabled &&
-			ui->OverlapPixCheckBox->isChecked();
+			ui->OverlapPixCheckBox->isChecked());
 	if(!horizontalActive && !verticalActive)
 	{
 		frame_window->horizontal_stabilize_shift = 0.0f;
 		frame_window->vertical_stabilize_shift = 0.0f;
 		return;
 	}
-	if(!ui->OverlapPixCheckBox->isChecked())
+	if(!frameCropMethod && !ui->OverlapPixCheckBox->isChecked())
 	{
 		frame_window->horizontal_stabilize_shift = 0.0f;
 		frame_window->vertical_stabilize_shift = 0.0f;
@@ -7939,7 +8310,10 @@ void MainWindow::ApplyHorizontalPictureStabilizationForFrame(int frameNum)
 	const long absoluteFrameNumber = scan.inFile.FirstFrame() + frameNum;
 	float centerX = 0.0f;
 	float centerY = 0.0f;
-	if(!EstimatePictureStripAnchor(absoluteFrameNumber, centerX, &centerY))
+	const bool found = frameCropMethod
+			? EstimateFrameCropPerforationAnchor(absoluteFrameNumber, centerX, centerY)
+			: EstimatePictureStripAnchor(absoluteFrameNumber, centerX, &centerY);
+	if(!found)
 	{
 		frame_window->horizontal_stabilize_shift = 0.0f;
 		frame_window->vertical_stabilize_shift = 0.0f;
@@ -14683,6 +15057,10 @@ void MainWindow::on_soundtrackResetButton_clicked()
 	ui->videoDriftSensitivitySlider->setValue(
 			settings.value("video/drift-sensitivity", 100).toInt());
 	UpdateVideoStabilizationControls();
+	stabilizationMethod = ClampRangeInt(
+			settings.value("video/stabilization-method", 0).toInt(), 0, 1);
+	if(stabilizationMethodCombo)
+		stabilizationMethodCombo->setCurrentIndex(stabilizationMethod);
 	ui->horizontalPictureStabilizationCheckBox->setChecked(
 			settings.value("video/horizontal-picture-stabilize", false).toBool());
 	ui->horizontalPictureStabilizationStrengthSlider->setValue(
