@@ -92,6 +92,8 @@
 #include <QSizePolicy>
 #include <QVariantMap>
 #include <QFontMetrics>
+#include <QGroupBox>
+#include <QMargins>
 
 #include <cstdio>
 #include <exception>
@@ -792,7 +794,10 @@ static QString BuildDarkThemeStyleSheet()
 			"QProgressBar { border: 1px solid #555555; text-align: center; "
 				"background-color: #1f1f1f; color: #e8e8e8; }"
 			"QProgressBar::chunk { background-color: #4f8cc9; }"
-			"QGroupBox::title { font-weight: 700; }");
+			"QGroupBox { margin-top: 22px; padding-top: 8px; }"
+			"QGroupBox::title { subcontrol-origin: margin; "
+				"subcontrol-position: top left; left: 10px; padding: 0 4px; "
+				"font-weight: 700; }");
 }
 
 static QString BuildLightThemeStyleSheet()
@@ -802,7 +807,10 @@ static QString BuildLightThemeStyleSheet()
 				"padding: 6px; border: 1px solid #b8b8b8; border-bottom: none; }"
 			"QTabBar::tab:selected { background-color: #2f5f9f; color: #ffffff; "
 				"font-weight: 700; border-color: #4f78b4; }"
-			"QGroupBox::title { font-weight: 700; }");
+			"QGroupBox { margin-top: 22px; padding-top: 8px; }"
+			"QGroupBox::title { subcontrol-origin: margin; "
+				"subcontrol-position: top left; left: 10px; padding: 0 4px; "
+				"font-weight: 700; }");
 }
 
 static int ClampRangeInt(int value, int minValue, int maxValue)
@@ -3475,15 +3483,36 @@ void MainWindow::UpdateAdaptiveUiScale()
 	}
 	if(ui->opticalAudioOuterLayout)
 		ui->opticalAudioOuterLayout->setSpacing(tuning.opticalOuterSpacing);
+	const int textHeight = std::max(16, fontMetrics().height());
+	const int titleRoom = textHeight + 10;
+	const int pairRowHeight = textHeight * 2 + 20;
+	auto giveGroupTitleRoom = [&](QGroupBox *box)
+	{
+		if(!box || !box->layout())
+			return;
+		QMargins margins = box->layout()->contentsMargins();
+		box->layout()->setContentsMargins(
+				std::max(8, margins.left()),
+				std::max(margins.top(), titleRoom),
+				std::max(8, margins.right()),
+				std::max(8, margins.bottom()));
+	};
+	giveGroupTitleRoom(ui->opticalAudioGroupBox);
+	giveGroupTitleRoom(ui->audioTrackGroupBox);
+	giveGroupTitleRoom(ui->framePitchGroupBox);
+	giveGroupTitleRoom(ui->videoGroupBox);
+	giveGroupTitleRoom(imagePresetGroupBox);
+	giveGroupTitleRoom(ui->autoOptimizeGroupBox);
 	if(ui->audioTrackGridLayout)
 	{
-		ui->audioTrackGridLayout->setVerticalSpacing(tuning.audioTrackGridSpacing);
-		ui->audioTrackGridLayout->setContentsMargins(8, 10, 8, 10);
+		ui->audioTrackGridLayout->setVerticalSpacing(
+				tuning.audioTrackGridSpacing + textHeight / 4);
+		ui->audioTrackGridLayout->setContentsMargins(8, titleRoom, 8, 10);
 		// Rows 1 and 2 each stack two spinboxes and two sliders.
-		ui->audioTrackGridLayout->setRowMinimumHeight(0, 24);
-		ui->audioTrackGridLayout->setRowMinimumHeight(1, 56);
-		ui->audioTrackGridLayout->setRowMinimumHeight(2, 56);
-		ui->audioTrackGridLayout->setRowMinimumHeight(3, 32);
+		ui->audioTrackGridLayout->setRowMinimumHeight(0, textHeight + 8);
+		ui->audioTrackGridLayout->setRowMinimumHeight(1, pairRowHeight);
+		ui->audioTrackGridLayout->setRowMinimumHeight(2, pairRowHeight);
+		ui->audioTrackGridLayout->setRowMinimumHeight(3, textHeight + 12);
 	}
 	if(ui->verticalLayout_2)
 		ui->verticalLayout_2->setSpacing(tuning.pairedControlSpacing);
@@ -3495,24 +3524,28 @@ void MainWindow::UpdateAdaptiveUiScale()
 		ui->verticalLayout_6->setSpacing(tuning.pairedControlSpacing);
 	if(ui->framePitchGridLayout)
 	{
-		ui->framePitchGridLayout->setVerticalSpacing(tuning.framePitchGridSpacing);
-		ui->framePitchGridLayout->setContentsMargins(8, 10, 8, 10);
-		ui->framePitchGridLayout->setRowMinimumHeight(0, 56);
-		ui->framePitchGridLayout->setRowMinimumHeight(1, 32);
-		ui->framePitchGridLayout->setRowMinimumHeight(2, 34);
+		ui->framePitchGridLayout->setVerticalSpacing(
+				tuning.framePitchGridSpacing + textHeight / 4);
+		ui->framePitchGridLayout->setContentsMargins(8, titleRoom, 8, 10);
+		ui->framePitchGridLayout->setRowMinimumHeight(0, pairRowHeight);
+		ui->framePitchGridLayout->setRowMinimumHeight(1, textHeight + 12);
+		ui->framePitchGridLayout->setRowMinimumHeight(2, textHeight + 14);
 	}
 	if(ui->videoGridLayout)
 	{
-		ui->videoGridLayout->setVerticalSpacing(tuning.videoGridSpacing);
-		ui->videoGridLayout->setContentsMargins(8, 10, 8, 10);
-		ui->videoGridLayout->setRowMinimumHeight(0, 56);
+		ui->videoGridLayout->setVerticalSpacing(
+				tuning.videoGridSpacing + textHeight / 4);
+		ui->videoGridLayout->setContentsMargins(8, titleRoom, 8, 10);
+		ui->videoGridLayout->setRowMinimumHeight(0, pairRowHeight);
 		for(int row = 1; row <= 5; ++row)
-			ui->videoGridLayout->setRowMinimumHeight(row, 30);
-		ui->videoGridLayout->setRowMinimumHeight(6, 42);
+			ui->videoGridLayout->setRowMinimumHeight(row, textHeight + 10);
+		ui->videoGridLayout->setRowMinimumHeight(6, textHeight + 18);
 	}
 
-	const int audioTrackMinHeight = 24 + 56 + 56 + 32 + 28;
-	const int framePitchMinHeight = 56 + 32 + 34 + 28;
+	const int audioTrackMinHeight =
+			(textHeight + 8) + pairRowHeight + pairRowHeight + (textHeight + 12) + titleRoom + 16;
+	const int framePitchMinHeight =
+			pairRowHeight + (textHeight + 12) + (textHeight + 14) + titleRoom + 16;
 	const int opticalNeeded = std::max(
 			tuning.opticalGroupMinHeight,
 			audioTrackMinHeight + framePitchMinHeight +
@@ -4178,6 +4211,10 @@ void MainWindow::PositionPreviewWindowBesideMainWindow()
 		SyncProgramPreviews();
 		return;
 	}
+	const bool aeoVisible = !appTabs || !framesnedePage ||
+			appTabs->currentWidget() != framesnedePage || cropOnOtherScreen();
+	if(!frame_window->isVisible() && aeoVisible && !previewDockWidget)
+		frame_window->show();
 	if(!frame_window->isVisible()) return;
 	if(applyingWindowLayout) return;
 
@@ -4305,54 +4342,35 @@ void MainWindow::PositionPreviewWindowBesideMainWindow()
 		return;
 	}
 
-	if(layoutMode == "single" && !screens.isEmpty())
+	auto placeHalfScreen = [&](const QRect &available)
 	{
-		const int monitorIndex = std::max(
-				0, std::min(targetMonitorIndex, screens.size() - 1));
-		const QRect available = screens.at(monitorIndex)->availableGeometry();
-		const int splitGap = 10;
-		const int minMainWidth = std::max(560, std::min(panelContentWidth(), available.width() / 2));
-		const int minFrameHeight = std::min(240, available.height());
-
-		auto previewFrameWidthForHeight = [&](int frameHeight)
-		{
-			int contentHeight = std::max(120, frameHeight - frameMarginsH);
-			int contentWidth = std::max(120,
-					static_cast<int>(std::lround(contentHeight * aspectRatio)));
-			return contentWidth + frameMarginsW;
-		};
-
-		int commonFrameHeight = available.height();
-		int previewFrameWidth = previewFrameWidthForHeight(commonFrameHeight);
-		int mainWidth = std::max(minMainWidth, available.width() - splitGap - previewFrameWidth);
-
-		if(mainWidth + splitGap + previewFrameWidth > available.width())
-		{
-			double maxContentHeightByWidth =
-					(static_cast<double>(available.width() - splitGap - minMainWidth - frameMarginsW) /
-					std::max(0.1, aspectRatio));
-			int maxFrameHeightByWidth = static_cast<int>(std::floor(maxContentHeightByWidth)) + frameMarginsH;
-			commonFrameHeight = std::max(minFrameHeight,
-					std::min(commonFrameHeight, maxFrameHeightByWidth));
-			previewFrameWidth = previewFrameWidthForHeight(commonFrameHeight);
-			mainWidth = std::max(minMainWidth, available.width() - splitGap - previewFrameWidth);
-		}
-
-		if(mainWidth < 280)
-			mainWidth = 280;
-		previewFrameWidth = std::max(160, available.width() - splitGap - mainWidth);
-
-		const int startX = available.left();
-		const int startY = available.top();
-		const QRect mainArea(startX, startY, mainWidth, available.height());
+		const int splitGap = 8;
+		int mainWidth = std::max(480, (available.width() - splitGap) / 2);
+		if(mainWidth + splitGap + 200 > available.width())
+			mainWidth = std::max(360, available.width() - splitGap - 200);
+		const QRect mainArea(
+				available.left(), available.top(), mainWidth, available.height());
 		const QRect previewArea(
 				mainArea.right() + 1 + splitGap,
-				startY,
-				previewFrameWidth,
+				available.top(),
+				std::max(160, available.right() - (mainArea.right() + splitGap) + 1),
 				available.height());
 		if(this->geometry() != mainArea)
 			this->setGeometry(mainArea);
-		placePreviewInArea(previewArea, true);
+		if(frame_window->visibility() == QWindow::FullScreen)
+			frame_window->showNormal();
+		frame_window->show();
+		placePreviewInArea(previewArea, false);
+	};
+
+	if((layoutMode == "single" || layoutMode == "standard") && !screens.isEmpty())
+	{
+		const int monitorIndex = std::max(
+				0, std::min(targetMonitorIndex, screens.size() - 1));
+		QScreen *targetScreen = screens.at(monitorIndex);
+		if(layoutMode == "standard" && this->screen())
+			targetScreen = this->screen();
+		placeHalfScreen(targetScreen->availableGeometry());
 		applyingWindowLayout = false;
 		return;
 	}
