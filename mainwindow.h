@@ -495,6 +495,8 @@ private:
 	bool videoAudioOffsetCorrectionEnabled;
 	bool videoUseStableFrameCrop;
 	float videoDriftSensitivityFactor;
+	int stabilizationMethod = 0;
+	QPointer<QComboBox> stabilizationMethodCombo;
 	bool horizontalPictureStabilizationEnabled;
 	float horizontalPictureStabilizationStrengthFactor;
 	int horizontalPictureStabilizationMaxShiftPixels;
@@ -556,9 +558,14 @@ private:
 	void UpdateVideoCropLabels();
 	void UpdateVideoStabilizationControls();
 	void UpdateHorizontalPictureStabilizationControls();
+	void SetupStabilizationMethodChoice();
 	void ApplyHorizontalPictureStabilizationForFrame(int frameNum);
 	bool EstimatePictureStripAnchor(
 			long absoluteFrameNumber, float &centerX, float *centerY = nullptr);
+	bool EstimateFrameCropPerforationAnchor(
+			long absoluteFrameNumber, float &centerX, float &centerY);
+	void ReadFrameCropPerforationSettings(
+			QString &side, QString &edge, int &sensitivity, int &bandPercent) const;
 	void UpdateExtractOutputControls();
 	void UpdateHelpTextVisibility(bool visible, bool persistSetting);
 	void InstallInlineHelpIcons();

@@ -10582,6 +10582,19 @@ QString FrameSnedeWindow::projectFolder() const
 	return projectsFolder;
 }
 
+void FrameSnedeWindow::currentPerforationSettings(
+		QString &side, QString &edge, int &sensitivityOut, int &bandPercent) const
+{
+	side = sideBox ? sideBox->currentData().toString() : heldSide;
+	edge = edgeBox ? edgeBox->currentData().toString() : heldEdge;
+	sensitivityOut = sensitivity;
+	bandPercent = int(band * 100.0 + 0.5);
+	if(side.isEmpty())
+		side = heldSide;
+	if(edge.isEmpty())
+		edge = heldEdge.isEmpty() ? QString("dark") : heldEdge;
+}
+
 void FrameSnedeWindow::applyProjectsFolder()
 {
 	QSettings settings;
