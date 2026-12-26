@@ -49,7 +49,10 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QImage>
+#include <QInputDialog>
 #include <QJsonArray>
+#include <QKeyEvent>
+#include <QMenu>
 #include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
@@ -2992,11 +2995,13 @@ void FrameSnedeWindow::buildUi()
 	projectLayout->addWidget(projectGroup);
 	QGroupBox *savedProjects = i18nGroup(projectTab, "Bewaarde projecten");
 	QVBoxLayout *savedLayout = new QVBoxLayout(savedProjects);
-	QLabel *savedHint = i18n(new QLabel(savedProjects), "Klik een project om het te kiezen. Open project leest dat project.");
+	QLabel *savedHint = i18n(new QLabel(savedProjects), "Klik een project om het te kiezen. Open project leest dat project. Delete wist het gekozen project. Rechtsklikken geeft verwijderen, hernoemen en rangschikken.");
 	savedHint->setWordWrap(true);
 	savedLayout->addWidget(savedHint);
 	projectList->setMinimumHeight(160);
 	projectList->setSelectionMode(QAbstractItemView::SingleSelection);
+	projectList->setContextMenuPolicy(Qt::CustomContextMenu);
+	projectList->installEventFilter(this);
 	savedLayout->addWidget(projectList, 1);
 	projectLayout->addWidget(savedProjects, 1);
 
@@ -3904,6 +3909,9 @@ void FrameSnedeWindow::buildUi()
 			openNamedProject(item->data(Qt::UserRole).toString());
 	});
 	connect(projectList, &QListWidget::currentRowChanged, this, [this](int) { paintButtons(); });
+	connect(projectList, &QListWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
+		showProjectMenu(pos);
+	});
 	connect(closeProjectButton, &QPushButton::clicked, this, [this]() { closeLinkedProject(); });
 	connect(findDupButton, &QPushButton::clicked, this, [this]() { armDuplicates(); });
 	connect(extractDupButton, &QPushButton::clicked, this, [this]() { armExtract(); });
@@ -10834,36 +10842,213 @@ void FrameSnedeWindow::refreshProjects()
 		return;
 	send("GET", "/api/projects", QByteArray(),
 			[this](const QJsonObject &result) {
-		const QString current = selectedProject();
-		QSignalBlocker block(projectList);
-		projectList->clear();
-		const QJsonArray items = result.value("projects").toArray();
-		for(int i = 0; i < items.size(); ++i)
-		{
-			const QJsonObject item = items.at(i).toObject();
-			const QString name = item.value("name").toString();
-			if(name.isEmpty())
-				continue;
-			QListWidgetItem *row = new QListWidgetItem(name, projectList);
-			row->setData(Qt::UserRole, name);
-		}
-		const QString wanted = projectName.isEmpty() ? current : projectName;
-		int pick = -1;
-		for(int i = 0; i < projectList->count(); ++i)
-		{
-			if(projectList->item(i)->data(Qt::UserRole).toString() == wanted)
-			{
-				pick = i;
-				break;
-			}
-		}
-		if(pick < 0 && projectList->count() > 0)
-			pick = 0;
-		if(pick >= 0)
-			projectList->setCurrentRow(pick);
-		paintButtons();
+		applyProjectList(result.value("projects").toArray());
 	},
 			[this](const QString &) {});
+}
+
+void FrameSnedeWindow::applyProjectList(const QJsonArray &items)
+{
+	if(!projectList)
+		return;
+	const QString current = selectedProject();
+	QSignalBlocker block(projectList);
+	projectList->clear();
+	for(int i = 0; i < items.size(); ++i)
+	{
+		const QJsonObject item = items.at(i).toObject();
+		const QString name = item.value("name").toString();
+		if(name.isEmpty())
+			continue;
+		QListWidgetItem *row = new QListWidgetItem(name, projectList);
+		row->setData(Qt::UserRole, name);
+	}
+	const QString wanted = projectName.isEmpty() ? current : projectName;
+	int pick = -1;
+	for(int i = 0; i < projectList->count(); ++i)
+	{
+		if(projectList->item(i)->data(Qt::UserRole).toString() == wanted)
+		{
+			pick = i;
+			break;
+		}
+	}
+	if(pick < 0 && projectList->count() > 0)
+		pick = 0;
+	if(pick >= 0)
+		projectList->setCurrentRow(pick);
+	paintButtons();
+}
+
+bool FrameSnedeWindow::eventFilter(QObject *watched, QEvent *event)
+{
+	if(watched == projectList && event->type() == QEvent::KeyPress)
+	{
+		QKeyEvent *key = static_cast<QKeyEvent *>(event);
+		if(key->key() == Qt::Key_Delete)
+		{
+			deleteSelectedProject();
+			return true;
+		}
+	}
+	return QDialog::eventFilter(watched, event);
+}
+
+void FrameSnedeWindow::showProjectMenu(const QPoint &pos)
+{
+	if(!projectList)
+		return;
+	QListWidgetItem *item = projectList->itemAt(pos);
+	if(item)
+		projectList->setCurrentItem(item);
+	if(selectedProject().isEmpty())
+		return;
+	QMenu menu(this);
+	QAction *remove = menu.addAction(tr("Wis project"));
+	QAction *rename = menu.addAction(tr("Hernoemen"));
+	QMenu *rank = menu.addMenu(tr("Rangschikken"));
+	QAction *byName = rank->addAction(tr("Op naam"));
+	QAction *byDate = rank->addAction(tr("Nieuwste eerst"));
+	QAction *up = rank->addAction(tr("Omhoog"));
+	QAction *down = rank->addAction(tr("Omlaag"));
+	QAction *chosen = menu.exec(projectList->viewport()->mapToGlobal(pos));
+	if(chosen == remove)
+		deleteSelectedProject();
+	else if(chosen == rename)
+		renameSelectedProject();
+	else if(chosen == byName)
+		sortProjects(QString("name"));
+	else if(chosen == byDate)
+		sortProjects(QString("recent"));
+	else if(chosen == up)
+		moveSelectedProject(-1);
+	else if(chosen == down)
+		moveSelectedProject(1);
+}
+
+void FrameSnedeWindow::deleteSelectedProject()
+{
+	const QString name = selectedProject();
+	if(name.isEmpty() || jobActive)
+	{
+		setStatus(tr("Kies een project in de lijst."), true);
+		return;
+	}
+	if(confirmKind != ConfirmDeleteProject || pendingProjectName != name)
+	{
+		pendingProjectName = name;
+		confirmKind = ConfirmDeleteProject;
+		armTimer->start(5000);
+		setStatus(tr("Project %1 wordt gewist. Druk nogmaals op Delete of kies Wis project om te bevestigen.").arg(name), false);
+		return;
+	}
+	confirmKind = ConfirmNone;
+	pendingProjectName.clear();
+	armTimer->stop();
+	QJsonObject body;
+	body.insert("name", name);
+	QJsonObject saved;
+	QString error;
+	if(!waitForJson("POST", "/api/project/delete", QJsonDocument(body).toJson(QJsonDocument::Compact), &saved, &error))
+	{
+		setStatus(error, true);
+		return;
+	}
+	if(projectName == name)
+		projectName.clear();
+	applyProjectList(saved.value("projects").toArray());
+	setStatus(tr("Project %1 is gewist.").arg(name), false);
+}
+
+void FrameSnedeWindow::renameSelectedProject()
+{
+	const QString name = selectedProject();
+	if(name.isEmpty() || jobActive)
+	{
+		setStatus(tr("Kies een project in de lijst."), true);
+		return;
+	}
+	bool ok = false;
+	const QString typed = QInputDialog::getText(
+			this,
+			tr("Hernoemen"),
+			tr("Nieuwe naam"),
+			QLineEdit::Normal,
+			name,
+			&ok).trimmed();
+	if(!ok || typed.isEmpty() || typed == name)
+		return;
+	QJsonObject body;
+	body.insert("name", name);
+	body.insert("new_name", typed);
+	QJsonObject saved;
+	QString error;
+	if(!waitForJson("POST", "/api/project/rename", QJsonDocument(body).toJson(QJsonDocument::Compact), &saved, &error))
+	{
+		setStatus(error, true);
+		return;
+	}
+	const QString renamed = saved.value("name").toString();
+	if(projectName == name)
+	{
+		projectName = renamed;
+		if(projectNameEdit)
+			projectNameEdit->setText(renamed);
+	}
+	applyProjectList(saved.value("projects").toArray());
+	setStatus(tr("Project heet nu %1.").arg(renamed), false);
+}
+
+void FrameSnedeWindow::moveSelectedProject(int delta)
+{
+	if(!projectList || jobActive)
+		return;
+	const int row = projectList->currentRow();
+	const int next = row + delta;
+	if(row < 0 || next < 0 || next >= projectList->count())
+		return;
+	QStringList names;
+	for(int i = 0; i < projectList->count(); ++i)
+		names.append(projectList->item(i)->data(Qt::UserRole).toString());
+	names.swapItemsAt(row, next);
+	QJsonArray order;
+	for(int i = 0; i < names.size(); ++i)
+		order.append(names.at(i));
+	QJsonObject body;
+	body.insert("mode", QString("custom"));
+	body.insert("names", order);
+	QJsonObject saved;
+	QString error;
+	if(!waitForJson("POST", "/api/project/order", QJsonDocument(body).toJson(QJsonDocument::Compact), &saved, &error))
+	{
+		setStatus(error, true);
+		return;
+	}
+	applyProjectList(saved.value("projects").toArray());
+	for(int i = 0; i < projectList->count(); ++i)
+	{
+		if(projectList->item(i)->data(Qt::UserRole).toString() == names.at(next))
+		{
+			projectList->setCurrentRow(i);
+			break;
+		}
+	}
+}
+
+void FrameSnedeWindow::sortProjects(const QString &mode)
+{
+	if(jobActive)
+		return;
+	QJsonObject body;
+	body.insert("mode", mode);
+	QJsonObject saved;
+	QString error;
+	if(!waitForJson("POST", "/api/project/order", QJsonDocument(body).toJson(QJsonDocument::Compact), &saved, &error))
+	{
+		setStatus(error, true);
+		return;
+	}
+	applyProjectList(saved.value("projects").toArray());
 }
 
 void FrameSnedeWindow::openNamedProject(const QString &name)

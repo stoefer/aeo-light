@@ -240,6 +240,19 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(200, _resume_job())
             elif parsed.path == "/api/project":
                 self._send_json(200, _save_project(payload))
+            elif parsed.path == "/api/project/delete":
+                project_store.delete_project(str(payload.get("name") or ""))
+                self._send_json(200, {"ok": True, "projects": project_store.list_projects()})
+            elif parsed.path == "/api/project/rename":
+                renamed = project_store.rename_project(
+                    str(payload.get("name") or ""),
+                    str(payload.get("new_name") or ""),
+                )
+                self._send_json(200, {"ok": True, "name": renamed, "projects": project_store.list_projects()})
+            elif parsed.path == "/api/project/order":
+                names = payload.get("names") if isinstance(payload.get("names"), list) else []
+                project_store.save_project_order(str(payload.get("mode") or ""), names)
+                self._send_json(200, {"ok": True, "projects": project_store.list_projects()})
             else:
                 self._send_json(404, {"error": "Niet gevonden."})
         except Exception as error:
