@@ -764,6 +764,10 @@ private:
 	void InstallAppTabs();
 	FrameSnedeWindow *EnsureFrameSnede(bool activate = true);
 	void OpenLinkedFrameSnede();
+	QString FindLinkedCropProject() const;
+	QString FrameCropProjectsFolder() const;
+	bool SameProjectPath(const QString &left, const QString &right) const;
+	bool AeoProjectAlreadyOpen(const QString &path) const;
 	void SyncProgramPreviews();
 	void ApplyProgramScreens();
 	QString windowLayoutMode() const;
