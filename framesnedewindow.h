@@ -255,6 +255,10 @@ private:
 	void openSource(const QString &path);
 	void applyRestore(const QJsonObject &project);
 	void refreshProjects();
+	QString selectedProject() const;
+	void fitRectInside(QRect &rect, int minSize) const;
+	void restoreHeldOutline(const QRect &hole, const QString &side, const QRect &crop);
+	void keepOutlinesInside();
 	void goToFrame();
 	void armMove(ConfirmKind kind);
 	void moveToFaultFolder(const QStringList &names);
@@ -392,7 +396,7 @@ private:
 	QCheckBox *faultBrowseBox = 0;
 	QListWidget *faultList = 0;
 	QLineEdit *projectNameEdit = 0;
-	QComboBox *projectList = 0;
+	QListWidget *projectList = 0;
 	QPushButton *saveProjectButton = 0;
 	QPushButton *openProjectButton = 0;
 	QPushButton *closeProjectButton = 0;
