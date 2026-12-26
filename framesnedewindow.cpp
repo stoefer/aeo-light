@@ -1518,6 +1518,13 @@ private:
 		}
 		else if(drag == DragPerfBottom)
 			h = qMax(8, (bottom + (fy - oy)) - y);
+		if(fullW > 0 && fullH > 0)
+		{
+			w = qBound(8, w, fullW);
+			h = qBound(8, h, fullH);
+			x = qBound(0, x, fullW - w);
+			y = qBound(0, y, fullH - h);
+		}
 		if(dragPartner)
 		{
 			partner = QRect(x, y, w, h);
@@ -2719,6 +2726,7 @@ void FrameSnedeWindow::buildUi()
 	paintOpen(saveFixButton);
 	paintOpen(placeFixButton);
 	resetButton = i18n(new QPushButton(this), "Zet lijnen op het voorstel");
+	resetHoleButton = i18n(new QPushButton(this), "Zet perforatie terug");
 	drawFrameButton = i18n(new QPushButton(this), "Teken frame");
 	paintFresh(drawFrameButton);
 	stopButton = i18n(new QPushButton(this), "Stop");
@@ -3249,6 +3257,7 @@ void FrameSnedeWindow::buildUi()
 	addI18nRow(padForm, "Groene rand boven", padTopSpin);
 	addI18nRow(padForm, "Groene rand onder", padBottomSpin);
 	padForm->addRow(perfLabel);
+	padForm->addRow(resetHoleButton);
 	perfLayout->addWidget(padGroup);
 
 	QWidget *lineTab = new QWidget(this);
@@ -3881,6 +3890,7 @@ void FrameSnedeWindow::buildUi()
 	connect(saveFixButton, &QPushButton::clicked, this, [this]() { saveFaultFix(false); });
 	connect(placeFixButton, &QPushButton::clicked, this, [this]() { placeFaultFixes(); });
 	connect(resetButton, &QPushButton::clicked, this, [this]() { resetLines(); });
+	connect(resetHoleButton, &QPushButton::clicked, this, [this]() { resetHole(); });
 	connect(drawFrameButton, &QPushButton::clicked, this, [this]() { toggleDrawFrame(); });
 	connect(prevButton, &QPushButton::clicked, this, [this]() { stepFrame(-1); });
 	connect(nextButton, &QPushButton::clicked, this, [this]() { stepFrame(1); });
@@ -4956,6 +4966,8 @@ void FrameSnedeWindow::paintButtons()
 		spinCropH->setEnabled(lines);
 	lockBox->setEnabled(haveOffsets && !jobActive);
 	resetButton->setEnabled(realPerf && boxOk(lastSuggestion) && !hold && !jobActive);
+	if(resetHoleButton)
+		resetHoleButton->setEnabled(!frames.isEmpty() && !jobActive);
 	skippedBox->setEnabled(!faults.isEmpty());
 	faultBrowseBox->setEnabled(!faults.isEmpty());
 	const bool canShift = engineReady && !frames.isEmpty() && !jobActive;
@@ -5451,6 +5463,7 @@ void FrameSnedeWindow::applyInfo(const QJsonObject &info)
 		rememberPartner(info.value("partner").toObject());
 	}
 	applyHolePad();
+	recoverLostHole();
 	if(!pendingManual.isNull() && !realPerf && haveManual)
 	{
 		const QRect want = pendingManual;
@@ -10765,6 +10778,40 @@ void FrameSnedeWindow::openSource(const QString &path)
 	});
 }
 
+void FrameSnedeWindow::recoverLostHole()
+{
+	const bool measured = realPerf && !rawPerf.isNull();
+	const QRect shown = measured ? perfRect : manualRect;
+	if(shown.width() >= 8 && shown.height() >= 8)
+		return;
+	if(!measured && rawManual.isNull())
+		return;
+	padLeft = 0;
+	padTop = 0;
+	padRight = 0;
+	padBottom = 0;
+	applyHolePad();
+}
+
+void FrameSnedeWindow::resetHole()
+{
+	if(frames.isEmpty() || jobActive)
+		return;
+	rememberEdit();
+	padLeft = 0;
+	padTop = 0;
+	padRight = 0;
+	padBottom = 0;
+	manualWindow = false;
+	pendingManual = QRect();
+	haveManual = false;
+	manualRect = QRect();
+	rawManual = QRect();
+	applyHolePad();
+	setStatus(tr("De perforatie wordt opnieuw gezocht."), false);
+	loadFrame(index);
+}
+
 void FrameSnedeWindow::resetLines()
 {
 	if(!realPerf || !boxOk(lastSuggestion))
@@ -11736,15 +11783,15 @@ void FrameSnedeWindow::applyStoredAeoSettings(const QJsonObject &project)
 	const QString aeoPath = linkedAeoProject;
 	const bool applySettings = !settings.isEmpty() && aeoSettingsApplier;
 	suppressAeoLink = false;
-	if(applySettings)
-	{
-		const auto applier = aeoSettingsApplier;
-		QTimer::singleShot(0, this, [applier, settings]() { applier(settings); });
-	}
 	if(openAeo && openAeoHandler)
 	{
 		const auto handler = openAeoHandler;
 		QTimer::singleShot(0, this, [handler, aeoPath]() { handler(aeoPath); });
+	}
+	if(applySettings)
+	{
+		const auto applier = aeoSettingsApplier;
+		QTimer::singleShot(0, this, [applier, settings]() { applier(settings); });
 	}
 }
 

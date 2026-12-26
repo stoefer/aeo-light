@@ -946,5 +946,7 @@ static const Phrase kPhrases[] = {
 	{ "16mm dubbele perforatie", "16mm double perforation", "" },
 	{ "De tweede referentie volgt de standaardafstand van het filmformaat.", "The second reference follows the standard distance of the film format.", "" },
 	{ "De lijnen en beide perforatievierkanten moeten aan elkaar vastzitten. Lukt het ene gat niet, dan geldt het andere. Staat het tweede gat niet op de juiste plaats, dan volgt het de standaardafstand van het filmformaat. Sleep het gestreepte vlak als het nog verschoven staat. 0 wisselt alleen als een gat ontbreekt. Hoger wisselt ook bij een zwakke meting.", "The lines and both perforation boxes must stay locked together. If one hole fails, the other one counts. If the second hole is not in the right place, it follows the standard distance of the film format. Drag the dashed box if it is still shifted. 0 switches only when a hole is missing. Higher also switches on a weak measurement.", "" },
+	{ "Zet perforatie terug", "Reset perforation", "" },
+	{ "De perforatie wordt opnieuw gezocht.", "The perforation is searched again.", "" },
 };
-static const int kPhraseCount = 947;
+static const int kPhraseCount = 949;

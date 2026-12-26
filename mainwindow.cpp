@@ -13730,12 +13730,6 @@ void MainWindow::ApplySharedAeoSettings(const QString &settings)
 {
 	if(settings.trimmed().isEmpty())
 		return;
-	const QString cropName = framesnedeWindow.isNull()
-			? QString() : framesnedeWindow->linkedProjectName();
-	if(!cropName.isEmpty() && AeoProjectAlreadyOpen(currentProjectFile)
-			&& cropName.compare(QFileInfo(currentProjectFile).completeBaseName(),
-					Qt::CaseInsensitive) == 0)
-		return;
 	QTemporaryFile temp;
 	temp.setAutoRemove(true);
 	if(!temp.open())
