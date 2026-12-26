@@ -4784,7 +4784,7 @@ void FrameSnedeWindow::pingEngine(int attempt)
 			});
 			return;
 		}
-		if(attempt >= 20)
+		if(attempt >= 80)
 		{
 			setStatus(tr("FrameSnede antwoordt niet."), true);
 			return;
@@ -6987,6 +6987,12 @@ void FrameSnedeWindow::pollOnce()
 			jobActive = false;
 			pollTimer->stop();
 			paintButtons();
+			if(!queuedProject.isEmpty())
+			{
+				const QString name = queuedProject;
+				queuedProject.clear();
+				QTimer::singleShot(0, this, [this, name]() { openNamedProject(name); });
+			}
 		}
 	});
 }
@@ -7015,6 +7021,12 @@ void FrameSnedeWindow::onJob(const QJsonObject &job)
 	paintCounts();
 	paintButtons();
 	syncView();
+	if(!queuedProject.isEmpty())
+	{
+		const QString name = queuedProject;
+		queuedProject.clear();
+		QTimer::singleShot(0, this, [this, name]() { openNamedProject(name); });
+	}
 }
 
 void FrameSnedeWindow::showProgress(const QJsonObject &job)
@@ -10353,7 +10365,11 @@ void FrameSnedeWindow::chooseOutput()
 void FrameSnedeWindow::openSource(const QString &path)
 {
 	if(!engineReady || jobActive)
+	{
+		if(!pendingRestore.isEmpty())
+			queuedProject = pendingRestore.value("name").toString();
 		return;
+	}
 	QJsonObject body;
 	body.insert("path", path);
 	send("POST", "/api/open", QJsonDocument(body).toJson(QJsonDocument::Compact),
@@ -10698,6 +10714,11 @@ void FrameSnedeWindow::setAeoSettingsHandlers(const std::function<QString()> &pr
 void FrameSnedeWindow::setSharedNameHandler(const std::function<void(const QString &)> &handler)
 {
 	sharedNameHandler = handler;
+}
+
+void FrameSnedeWindow::setSharedTitleHandler(const std::function<void(const QString &)> &handler)
+{
+	sharedTitleHandler = handler;
 }
 
 void FrameSnedeWindow::setOutputReadyHandler(const std::function<void(const QString &)> &handler)
@@ -11258,7 +11279,10 @@ void FrameSnedeWindow::renameSelectedProject()
 		projectName = renamed;
 		if(projectNameEdit)
 			projectNameEdit->setText(renamed);
-		noteSharedProject();
+		if(sharedNameHandler && !projectName.isEmpty())
+			sharedNameHandler(projectName);
+		else
+			noteSharedProject();
 	}
 	applyProjectList(saved.value("projects").toArray());
 	setStatus(tr("Project heet nu %1.").arg(renamed), false);
@@ -11350,8 +11374,8 @@ QJsonObject FrameSnedeWindow::projectPayload() const
 
 void FrameSnedeWindow::noteSharedProject()
 {
-	if(sharedNameHandler && !projectName.isEmpty())
-		sharedNameHandler(projectName);
+	if(sharedTitleHandler && !projectName.isEmpty())
+		sharedTitleHandler(projectName);
 }
 
 void FrameSnedeWindow::noteCropOutput()
@@ -11363,18 +11387,21 @@ void FrameSnedeWindow::noteCropOutput()
 void FrameSnedeWindow::applyStoredAeoSettings(const QJsonObject &project)
 {
 	const QString settings = project.value("aeo_settings").toString();
-	if(!settings.isEmpty() && aeoSettingsApplier)
+	const QString fromFile = project.value("aeo_project").toString().trimmed();
+	const QString keep = suppressAeoLink ? linkedAeoProject : QString();
+	if(!fromFile.isEmpty() && (linkedAeoProject.isEmpty() || !suppressAeoLink))
+		linkedAeoProject = keep.isEmpty() ? fromFile : keep;
+	else if(!keep.isEmpty())
+		linkedAeoProject = keep;
+	const bool openAeo = !suppressAeoLink && !linkedAeoProject.isEmpty();
+	const QString aeoPath = linkedAeoProject;
+	const bool applySettings = !settings.isEmpty() && aeoSettingsApplier;
+	suppressAeoLink = false;
+	if(applySettings)
 	{
 		const auto applier = aeoSettingsApplier;
 		QTimer::singleShot(0, this, [applier, settings]() { applier(settings); });
-		return;
 	}
-	const QString fromFile = project.value("aeo_project").toString().trimmed();
-	const QString keep = suppressAeoLink ? linkedAeoProject : QString();
-	linkedAeoProject = keep.isEmpty() ? fromFile : keep;
-	const bool openAeo = !suppressAeoLink && !linkedAeoProject.isEmpty();
-	const QString aeoPath = linkedAeoProject;
-	suppressAeoLink = false;
 	if(openAeo && openAeoHandler)
 	{
 		const auto handler = openAeoHandler;
@@ -11415,7 +11442,6 @@ void FrameSnedeWindow::showProjectShell(const QJsonObject &project)
 	const QString fromFile = project.value("aeo_project").toString().trimmed();
 	if(!suppressAeoLink && !fromFile.isEmpty())
 		linkedAeoProject = fromFile;
-	suppressAeoLink = false;
 	holdingProjectSave = false;
 	lastProjectPayload = QJsonDocument(projectPayload()).toJson(QJsonDocument::Compact);
 	noteSharedProject();
@@ -11434,7 +11460,10 @@ void FrameSnedeWindow::applyNewProject(const QString &name)
 	lastProjectPayload.clear();
 	if(rememberLinkHandler && !projectName.isEmpty())
 		rememberLinkHandler(projectName);
-	noteSharedProject();
+	if(sharedNameHandler && !projectName.isEmpty())
+		sharedNameHandler(projectName);
+	else
+		noteSharedProject();
 	refreshProjects();
 	paintButtons();
 	setStatus(tr("Project %1 is aangemaakt. De volgende acties worden in dit project bewaard.").arg(name), false);
@@ -11565,14 +11594,11 @@ void FrameSnedeWindow::openNamedProject(const QString &name)
 		setStatus(tr("Er is geen bewaard project."), true);
 		return;
 	}
-	if(!engineReady)
+	if(!engineReady || jobActive)
 	{
 		queuedProject = clean;
-		return;
-	}
-	if(jobActive)
-	{
-		setStatus(tr("Wacht tot de lopende verwerking klaar is."), true);
+		if(jobActive)
+			setStatus(tr("Wacht tot de lopende verwerking klaar is."), true);
 		return;
 	}
 	const QString path = QString("/api/project?name=%1")

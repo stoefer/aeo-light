@@ -79,6 +79,7 @@ public:
 	void setAeoSettingsHandlers(const std::function<QString()> &provider,
 			const std::function<void(const QString &)> &applier);
 	void setSharedNameHandler(const std::function<void(const QString &)> &handler);
+	void setSharedTitleHandler(const std::function<void(const QString &)> &handler);
 	void setOutputReadyHandler(const std::function<void(const QString &)> &handler);
 	void closeLinkedProject();
 	void showProjectPage();
@@ -317,6 +318,7 @@ private:
 	std::function<QString()> aeoSettingsProvider;
 	std::function<void(const QString &)> aeoSettingsApplier;
 	std::function<void(const QString &)> sharedNameHandler;
+	std::function<void(const QString &)> sharedTitleHandler;
 	std::function<void(const QString &)> outputReadyHandler;
 	QString queuedNewProject;
 	bool quietNewProject = false;

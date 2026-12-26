@@ -6972,6 +6972,81 @@ bool MainWindow::OpenProject(QString fn)
 	return false;
 }
 
+QString MainWindow::FrameCropProjectsFolder() const
+{
+	if(!framesnedeWindow.isNull() && !framesnedeWindow->projectFolder().isEmpty())
+		return framesnedeWindow->projectFolder();
+	QSettings settings;
+	settings.beginGroup("default-folder");
+	QString folder = settings.value("frame-crop-project").toString().trimmed();
+	if(folder.isEmpty())
+		folder = settings.value("project").toString().trimmed();
+	settings.endGroup();
+	return folder;
+}
+
+bool MainWindow::SameProjectPath(const QString &left, const QString &right) const
+{
+	if(left.trimmed().isEmpty() || right.trimmed().isEmpty())
+		return false;
+	const QFileInfo leftInfo(left);
+	const QFileInfo rightInfo(right);
+	const QString leftCanon = leftInfo.canonicalFilePath();
+	const QString rightCanon = rightInfo.canonicalFilePath();
+	if(!leftCanon.isEmpty() && !rightCanon.isEmpty())
+		return leftCanon.compare(rightCanon, Qt::CaseInsensitive) == 0;
+	return leftInfo.absoluteFilePath().compare(
+			rightInfo.absoluteFilePath(), Qt::CaseInsensitive) == 0;
+}
+
+bool MainWindow::AeoProjectAlreadyOpen(const QString &path) const
+{
+	if(currentProjectFile.isEmpty() || !scan.inFile.IsReady())
+		return false;
+	if(SameProjectPath(currentProjectFile, path))
+		return true;
+	const QString cropName = framesnedeWindow.isNull()
+			? QString() : framesnedeWindow->linkedProjectName();
+	const QString openBase = QFileInfo(currentProjectFile).completeBaseName();
+	const QString wantBase = QFileInfo(path).completeBaseName();
+	if(!cropName.isEmpty() && cropName.compare(openBase, Qt::CaseInsensitive) == 0)
+		return true;
+	if(!wantBase.isEmpty() && wantBase.compare(openBase, Qt::CaseInsensitive) == 0
+			&& (cropName.isEmpty() || cropName.compare(wantBase, Qt::CaseInsensitive) == 0))
+		return true;
+	return false;
+}
+
+QString MainWindow::FindLinkedCropProject() const
+{
+	if(!pendingFrameSnedeProject.isEmpty())
+		return pendingFrameSnedeProject;
+	const QString folder = FrameCropProjectsFolder();
+	if(folder.isEmpty() || currentProjectFile.isEmpty())
+		return QString();
+	const QString wantBase = QFileInfo(currentProjectFile).completeBaseName();
+	const QDir dir(folder);
+	const QStringList files = dir.entryList(QStringList() << "*.json", QDir::Files);
+	QString nameMatch;
+	for(int i = 0; i < files.size(); ++i)
+	{
+		QFile file(dir.filePath(files.at(i)));
+		if(!file.open(QIODevice::ReadOnly))
+			continue;
+		const QJsonObject project = QJsonDocument::fromJson(file.readAll()).object();
+		file.close();
+		QString name = project.value("name").toString().trimmed();
+		if(name.isEmpty())
+			name = QFileInfo(files.at(i)).completeBaseName();
+		const QString aeo = project.value("aeo_project").toString().trimmed();
+		if(!aeo.isEmpty() && SameProjectPath(aeo, currentProjectFile))
+			return name;
+		if(nameMatch.isEmpty() && name.compare(wantBase, Qt::CaseInsensitive) == 0)
+			nameMatch = name;
+	}
+	return nameMatch;
+}
+
 void MainWindow::OpenStartingProject()
 {
 	Log() << "Opening starting project\n";
@@ -13506,38 +13581,63 @@ FrameSnedeWindow *MainWindow::EnsureFrameSnede(bool activate)
 
 void MainWindow::OpenLinkedFrameSnede()
 {
-	if(pendingFrameSnedeProject.isEmpty())
+	const QString cropName = FindLinkedCropProject();
+	if(cropName.isEmpty())
 		return;
+	pendingFrameSnedeProject = cropName;
 	FrameSnedeWindow *window = EnsureFrameSnede(false);
 	if(!window)
 		return;
+	if(window->linkedProjectName().compare(cropName, Qt::CaseInsensitive) == 0
+			&& window->hasOpenFolder())
+	{
+		window->setLinkedAeoProject(currentProjectFile);
+		SyncProgramPreviews();
+		return;
+	}
 	window->setLinkedAeoProject(currentProjectFile);
 	window->setSuppressAeoLink(true);
-	window->openNamedProject(pendingFrameSnedeProject);
+	window->openNamedProject(cropName);
 	SyncProgramPreviews();
 }
 
 void MainWindow::OpenLinkedAeoProject(const QString &path)
 {
 	const QString clean = QFileInfo(path).absoluteFilePath();
-	if(clean.isEmpty() || !QFileInfo(clean).isFile())
+	const QString cropName = framesnedeWindow.isNull()
+			? QString() : framesnedeWindow->linkedProjectName();
+	const bool alreadyOpen = AeoProjectAlreadyOpen(clean);
+	if(!alreadyOpen && (clean.isEmpty() || !QFileInfo(clean).isFile()))
 	{
 		QMessageBox::information(this, tr("AEO-Light"),
 				tr("Het gekoppelde AEO-Light-project is niet gevonden:\n%1")
 						.arg(QDir::toNativeSeparators(path)));
 		return;
 	}
-	if(!currentProjectFile.isEmpty()
-			&& QFileInfo(currentProjectFile).absoluteFilePath() == clean)
-		return;
-	suppressFrameSnedeLink = true;
-	const bool ok = OpenProject(clean);
-	suppressFrameSnedeLink = false;
-	if(ok)
+	if(!alreadyOpen)
 	{
-		currentProjectFile = clean;
-		prevProjectDir = QFileInfo(clean).absolutePath();
+		suppressFrameSnedeLink = true;
+		const bool ok = OpenProject(clean);
+		suppressFrameSnedeLink = false;
+		if(ok)
+		{
+			currentProjectFile = clean;
+			prevProjectDir = QFileInfo(clean).absolutePath();
+		}
 	}
+	FrameSnedeWindow *window = framesnedeWindow.isNull()
+			? EnsureFrameSnede(false) : framesnedeWindow.data();
+	const bool cropOpen = window && !cropName.isEmpty()
+			&& window->linkedProjectName().compare(cropName, Qt::CaseInsensitive) == 0
+			&& window->hasOpenFolder();
+	if(window && !cropName.isEmpty() && !cropOpen)
+	{
+		window->setLinkedAeoProject(currentProjectFile);
+		window->setSuppressAeoLink(true);
+		window->openNamedProject(cropName);
+	}
+	else if(window && !currentProjectFile.isEmpty())
+		window->setLinkedAeoProject(currentProjectFile);
 	SyncProgramPreviews();
 	QTimer::singleShot(0, this, [this]() { SyncProgramPreviews(); });
 }
@@ -13615,6 +13715,12 @@ void MainWindow::ApplySharedAeoSettings(const QString &settings)
 {
 	if(settings.trimmed().isEmpty())
 		return;
+	const QString cropName = framesnedeWindow.isNull()
+			? QString() : framesnedeWindow->linkedProjectName();
+	if(!cropName.isEmpty() && AeoProjectAlreadyOpen(currentProjectFile)
+			&& cropName.compare(QFileInfo(currentProjectFile).completeBaseName(),
+					Qt::CaseInsensitive) == 0)
+		return;
 	QTemporaryFile temp;
 	temp.setAutoRemove(true);
 	if(!temp.open())
@@ -13679,6 +13785,9 @@ void MainWindow::BindFrameSnedeLink()
 	framesnedeWindow->setAeoSettingsHandlers(
 			[this]() { return SerializeCurrentSettings(); },
 			[this](const QString &settings) { ApplySharedAeoSettings(settings); });
+	framesnedeWindow->setSharedTitleHandler([this](const QString &name) {
+		ShowSharedProjectName(name);
+	});
 	framesnedeWindow->setSharedNameHandler([this](const QString &name) {
 		ShowSharedProjectName(name);
 		SaveSharedAeoProject(name);
