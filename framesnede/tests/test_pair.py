@@ -128,6 +128,18 @@ def test_pitch_partner_prefers_the_hole_above():
     assert pitch_partner(lower, [lower, stray, upper]) is upper
 
 
+def test_pitch_partner_follows_the_film_format():
+    from framesnede.film_format import set_film_format
+
+    lower = _hole(36, 400, 40, 28, "left", 0.8)
+    upper = _hole(36, 316, 40, 28, "left", 0.8)
+    set_film_format("8mm")
+    try:
+        assert pitch_partner(lower, [lower, upper]) is upper
+    finally:
+        set_film_format("16mm")
+
+
 def test_a_blanked_lower_hole_still_crops_from_the_upper_one(tmp_path):
     image = np.full((800, 1000, 3), 14, dtype=np.uint8)
     image[130:530, 220:860] = (70, 90, 60)

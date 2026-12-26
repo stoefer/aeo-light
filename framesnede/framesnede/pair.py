@@ -9,8 +9,7 @@ niet een perforatiestap verspringt.
 from __future__ import annotations
 
 from .detect import SIDES, Perforation, find_perforations
-
-_PITCH_PER_HOLE = 7.490 / 1.270
+from .film_format import expected_pitch
 
 
 def clean_pair(raw) -> dict | None:
@@ -85,12 +84,14 @@ def pitch_partner(primary: Perforation, holes: list[Perforation]) -> Perforation
         if vertical:
             delta = primary.anchor_y - hole.anchor_y
             along = (primary.h + hole.h) / 2.0
+            across = (primary.w + hole.w) / 2.0
         else:
             delta = primary.anchor_x - hole.anchor_x
             along = (primary.w + hole.w) / 2.0
+            across = (primary.h + hole.h) / 2.0
         if along < 8:
             continue
-        expected = along * _PITCH_PER_HOLE
+        expected = expected_pitch(along, across)
         error = abs(abs(delta) - expected) / expected
         if error > 0.45:
             continue

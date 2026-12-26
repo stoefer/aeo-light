@@ -167,6 +167,7 @@ class Handler(BaseHTTPRequestHandler):
                 edge = _edge_name(query.get("edge", ["dark"])[0])
                 second = query.get("second", [""])[0]
                 manual = query.get("manual", ["0"])[0] == "1"
+                film_format = query.get("format", ["16mm"])[0]
                 self._send_json(
                     200,
                     _frame(
@@ -179,6 +180,7 @@ class Handler(BaseHTTPRequestHandler):
                         second,
                         _hole_from_query(query),
                         manual,
+                        film_format,
                     ),
                 )
             elif path == "/api/fixed-preview":
@@ -576,8 +578,9 @@ def _frame(
     second: str = "",
     placed: tuple[int, int, int, int] | None = None,
     manual: bool = False,
+    film_format: str = "16mm",
 ) -> dict:
-    record = _record(index, side, band, sensitivity, edge, pair, second, placed, manual)
+    record = _record(index, side, band, sensitivity, edge, pair, second, placed, manual, film_format)
     return {key: value for key, value in record.items() if key != "preview_bytes"}
 
 
@@ -595,12 +598,16 @@ def _record(
     second: str = "",
     placed: tuple[int, int, int, int] | None = None,
     manual: bool = False,
+    film_format: str = "16mm",
 ) -> dict:
     if side not in ("auto",) + SIDES:
         raise ValueError("Onbekende kant.")
     edge = _edge_name(edge)
     band = float(min(0.5, max(0.08, band)))
     sensitivity = float(min(100.0, max(0.0, sensitivity)))
+    from .film_format import clean_format
+
+    film_format = clean_format(film_format)
     path, token = _frame_path(index)
     pair_key = None
     if pair:
@@ -628,12 +635,13 @@ def _record(
         second,
         placed,
         bool(manual),
+        film_format,
     )
     with STATE.lock:
         cached = STATE.cache.get(key)
     if cached is None:
         cached = _inspect(
-            path, side, band, sensitivity, edge, token, index, pair, second, placed, manual
+            path, side, band, sensitivity, edge, token, index, pair, second, placed, manual, film_format
         )
         with STATE.lock:
             if len(STATE.cache) > 32:
@@ -654,7 +662,11 @@ def _inspect(
     second_side: str = "",
     placed: tuple[int, int, int, int] | None = None,
     manual: bool = False,
+    film_format: str = "16mm",
 ) -> dict:
+    from .film_format import set_film_format
+
+    set_film_format(film_format)
     image = load_frame(path)
     width, height = image.size
     preview_bytes, preview_width, preview_height = _jpeg_preview(image)
@@ -1010,6 +1022,7 @@ def _run_selection_batches(
             imprints=clean_imprints(batch.get("imprints")),
             repair=clean_repair(batch.get("repair")),
             pair=clean_pair(batch.get("pair")),
+            film_format=str(batch.get("film_format") or payload.get("film_format") or "16mm"),
             fixed=_fixed_reference(batch),
             range_names=names,
             filters=clean_filters(batch.get("filters")),
@@ -1294,6 +1307,7 @@ def _save_project(payload: dict) -> dict:
         "crop_selections": crop_selections,
         "repair": repair,
         "pair": pair,
+        "film_format": str(payload.get("film_format") or previous.get("film_format") or "16mm"),
         "frame_fixes": frame_fixes,
         "aeo_project": aeo_project,
         "aeo_settings": aeo_settings,
@@ -1522,6 +1536,7 @@ def _start_job(payload: dict) -> dict:
             {"width": reference[0], "height": reference[1]} if reference else None
         ),
         "pair": clean_pair(payload.get("pair")),
+        "film_format": str(payload.get("film_format") or "16mm"),
     }
     if "faults" in payload:
         resume_settings["faults"] = payload.get("faults")
@@ -1626,6 +1641,7 @@ def _start_job(payload: dict) -> dict:
                     imprints=clean_imprints(payload.get("imprints")),
                     repair=clean_repair(payload.get("repair")),
                     pair=clean_pair(payload.get("pair")),
+                    film_format=str(payload.get("film_format") or "16mm"),
                     fixed=fixed,
                     fixes=fixes,
                     range_names=range_names,

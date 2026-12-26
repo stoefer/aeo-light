@@ -12,6 +12,8 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
+from .film_format import expected_pitch
+
 SIDES = ("left", "right", "top", "bottom")
 MAX_EDGE = 1600
 _TARGET_ASPECT = 1.829 / 1.270
@@ -750,10 +752,6 @@ def _outer_bright_cores(
     return cores
 
 
-# Beeldhoogte gedeeld door de perforatiehoogte, zelfde 16mm-maten als het kader.
-_PITCH_PER_HOLE = 7.490 / 1.270
-
-
 def _pitch_pairs(hits: list[_Hit]) -> list[tuple[_Hit, _Hit]]:
     """Paren die één filmbeeld uit elkaar liggen.
 
@@ -780,7 +778,8 @@ def _pitch_pairs(hits: list[_Hit]) -> list[tuple[_Hit, _Hit]]:
             if max(along_a, along_b) / min(along_a, along_b) > 1.4:
                 continue
             along = (along_a + along_b) / 2.0
-            expected = along * _PITCH_PER_HOLE
+            across = ((first.w + second.w) / 2.0) if vertical else ((first.h + second.h) / 2.0)
+            expected = expected_pitch(along, across)
             error = abs(pitch - expected) / expected
             if error <= 0.35:
                 found.append((error, first, second))

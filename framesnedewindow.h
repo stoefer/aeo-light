@@ -198,6 +198,9 @@ private:
 	void tieCropToHole();
 	void setPairEnabled(bool on);
 	bool capturePair();
+	bool partnerInCorrectPlace() const;
+	int formatPitchPixels() const;
+	bool lockFormatPair();
 	void clearPair(bool reload);
 	QRect partnerRect() const;
 	void rememberPartner(const QJsonObject &partner);
@@ -435,6 +438,7 @@ private:
 	QPushButton *nextButton = 0;
 	QComboBox *sideBox = 0;
 	QComboBox *edgeBox = 0;
+	QComboBox *filmFormatBox = 0;
 	QSlider *sensitivitySlider = 0;
 	QSlider *pairSlider = 0;
 	QLabel *pairLabel = 0;
@@ -622,6 +626,7 @@ private:
 	bool editGesture = false;
 	bool editBurst = false;
 	bool watermarkGuard = false;
+	QString filmFormat;
 	QString heldEdge;
 	QString heldSide;
 	QString heldSecondSide;
