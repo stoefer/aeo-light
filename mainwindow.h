@@ -41,6 +41,7 @@
 
 class QAction;
 class QComboBox;
+class QSplitter;
 #include <queue>
 #include "frame_view_gl.h"
 #include "readframedpx.h"
@@ -411,8 +412,15 @@ private:
 	QPointer<Frame_Window> frame_window;
 	QPointer<QDockWidget> previewDockWidget;
 	bool previewHiddenForCrop = false;
+	bool previewHostedInPanel = false;
 	QPointer<QWidget> previewContainerWidget;
 	QPointer<QLabel> previewBetaBadgeLabel;
+	QPointer<QSplitter> aeoSplit;
+	QPointer<QWidget> previewPanel;
+	QPointer<QWidget> previewPanelHost;
+	QPointer<QSlider> previewFrameSlider;
+	QPointer<QPushButton> previewPrevButton;
+	QPointer<QPushButton> previewNextButton;
 	QPointer<QLabel> layoutProfileStatusLabel;
 	QPointer<QGroupBox> extractViewOptionsGroupBox;
 	QPointer<QGroupBox> imageToneGroupBox;
@@ -600,6 +608,13 @@ private:
 	int panelContentWidth() const;
 	void PlaceMainWindowInArea(const QRect &area);
 	void ClearMainWindowWidthLimit();
+	void InstallAeoSplitPanel();
+	void ApplyAeoSplitSizes();
+	void FillScreenForSplit();
+	void SetupPreviewInPanel(const QString &sourceTitle);
+	void SyncPreviewFrameControls();
+	void StepPreviewFrame(int delta);
+	bool PreviewSharesMainWindow() const;
 	void ApplyGuideLineSliderColors();
 	void PositionExtractTabAuxSections();
 	void PositionTransportBarBelowTabs();
