@@ -32,6 +32,7 @@
 #include <QJsonObject>
 #include <QList>
 #include <QRect>
+#include <QSize>
 #include <QString>
 #include <QStringList>
 
@@ -68,6 +69,10 @@ public:
 			QString &side, QString &edge, int &sensitivity, int &bandPercent) const;
 	void applyProjectsFolder();
 	bool hasOpenFolder() const;
+	QSize cropPixelSize() const;
+	QRect cropPixelRect() const;
+	bool setCropPixelSize(int width, int height);
+	void setCropSizeHandler(const std::function<void(int, int)> &handler);
 	bool saveLinkedProject();
 	void newProject();
 	bool newProjectNamed(const QString &name);
@@ -320,6 +325,9 @@ private:
 	std::function<void(const QString &)> sharedNameHandler;
 	std::function<void(const QString &)> sharedTitleHandler;
 	std::function<void(const QString &)> outputReadyHandler;
+	std::function<void(int, int)> cropSizeHandler;
+	int notedCropWidth = 0;
+	int notedCropHeight = 0;
 	QString queuedNewProject;
 	bool quietNewProject = false;
 	bool suppressAeoLink = false;
