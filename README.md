@@ -1,8 +1,11 @@
-# AEO-Light 3.1.162 (fork release)
+# AEO-Light 3.1.163 (fork release)
 
 Het venster heet **Film restauratie** (Engels: **Film restoration**). **AEO-Light** en **Frame crop** zijn de tabbladen bovenaan. Het menu **Frame crop** schakelt naar dat tabblad. De map `framesnede` zit naast `AEO-Light.exe`. Python 3.10 of nieuwer blijft nodig. De setup installeert Python 3.12 als die versie ontbreekt. De handleidingen `Film-restauratie-handleiding.pdf` en `Film-restoration-manual.pdf` staan in dezelfde map.
 
-## Nieuw in 3.1.162
+## Nieuw in 3.1.163
+- Het linkerpaneel van AEO-Light toont de instellingen weer. In 3.1.162 bleef dat paneel leeg.
+
+## Eerder in 3.1.162
 - AEO-Light heeft links een paneel voor alle instellingen. Dat paneel past zich aan de beschikbare breedte aan, ook in HD.
 - Rechts staat het previewpaneel. Onderaan zitten een schuif voor de frames en knoppen met een pijl naar links en naar rechts.
 
@@ -807,14 +810,14 @@ Deze 3.1.73 patchrelease bewaart de Image Proc-instellingen in het projectbestan
 Het zip-bestand `AEO-Light-Windows-x64.zip` blijft beschikbaar. Pak het uit naar een map, bv. `C:\AEO-Light\`, en start `AEO-Light.exe`. Start het programma niet vanuit het zip-bestand.
 
 ## Ultra-korte package checklist (5 punten)
-- [ ] Release-tag = `v3.1.162`.
+- [ ] Release-tag = `v3.1.163`.
 - [ ] Asset `AEO-Light-Windows-x64.zip` staat op de release.
 - [ ] ZIP uitgepakt naar een lokale map.
-- [ ] `AEO-Light.exe` start en toont versie **3.1.162**.
+- [ ] `AEO-Light.exe` start en toont versie **3.1.163**.
 - [ ] Korte **Test Run** slaagt en maakt output aan.
 
-## Package checklist (v3.1.162, Windows x64)
-- [ ] Release-tag is `v3.1.162`.
+## Package checklist (v3.1.163, Windows x64)
+- [ ] Release-tag is `v3.1.163`.
 - [ ] Asset `AEO-Light-Windows-x64.zip` is aanwezig op de releasepagina.
 - [ ] Asset `Film-restauratie-Setup.exe` is aanwezig op de releasepagina.
 - [ ] ZIP uitgepakt naar een lokale map (niet rechtstreeks uit de ZIP starten).
@@ -825,7 +828,7 @@ Het zip-bestand `AEO-Light-Windows-x64.zip` blijft beschikbaar. Pak het uit naar
   - `framesnede\starten.bat`
   - `Film-restauratie-handleiding.pdf`
   - `Film-restoration-manual.pdf`
-- [ ] App start zonder crash en toont in de titel/over dialoog versie **3.1.162**. De venstertitel is **Film restauratie** of **Film restoration**.
+- [ ] App start zonder crash en toont in de titel/over dialoog versie **3.1.163**. De venstertitel is **Film restauratie** of **Film restoration**.
 - [ ] Op Frame crop zijn alle tabbladen leesbaar, ook **Exporteren**, **Foute frames** en **Filters**.
 - [ ] Menu **Frame crop** opent het tabblad. Een aangeklikte tab blijft volledig leesbaar.
 - [ ] **Alleen door foute frames** laat Vorige en Volgende alleen langs die lijst lopen.
@@ -836,7 +839,7 @@ Het zip-bestand `AEO-Light-Windows-x64.zip` blijft beschikbaar. Pak het uit naar
   - outputbestand wordt aangemaakt
 - [ ] (Optioneel) checksumcontrole van download:
   - `certutil -hashfile AEO-Light-Windows-x64.zip SHA256`
-  - verwacht: waarde op de `v3.1.162` releasepagina
+  - verwacht: waarde op de `v3.1.163` releasepagina
 
 ## Snelle start (aanbevolen)
 - Container: **MP4**

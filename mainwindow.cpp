@@ -12480,8 +12480,10 @@ void MainWindow::InstallAeoSplitPanel()
 	aeoSplit = new QSplitter(Qt::Horizontal, appTabs);
 	aeoSplit->setObjectName("aeoSplit");
 	aeoSplit->setChildrenCollapsible(false);
-	aeoPage->setParent(aeoSplit);
+	// removeTab hides the page. addWidget does not show it again while the
+	// splitter itself is still hidden, so the settings would stay blank.
 	aeoSplit->addWidget(aeoPage);
+	aeoPage->show();
 
 	previewPanel = new QWidget(aeoSplit);
 	previewPanel->setObjectName("previewPanel");
@@ -12529,10 +12531,13 @@ void MainWindow::InstallAeoSplitPanel()
 	});
 
 	aeoSplit->addWidget(previewPanel);
+	previewPanel->show();
 	aeoSplit->setStretchFactor(0, 1);
 	aeoSplit->setStretchFactor(1, 1);
 	appTabs->insertTab(0, aeoSplit, tr("AEO-Light"));
 	appTabs->setCurrentIndex(0);
+	aeoPage->show();
+	previewPanel->show();
 }
 
 void MainWindow::FillScreenForSplit()
@@ -12549,6 +12554,8 @@ void MainWindow::ApplyAeoSplitSizes()
 	if(!aeoSplit)
 		return;
 	const bool shared = PreviewSharesMainWindow();
+	if(aeoSplit->widget(0))
+		aeoSplit->widget(0)->show();
 	if(previewPanel)
 		previewPanel->setVisible(shared);
 	if(!shared)
