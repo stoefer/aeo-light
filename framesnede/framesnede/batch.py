@@ -140,7 +140,11 @@ def process_folder(
     range_names: set[str] | None = None,
     filters: list | None = None,
     watermark: dict | None = None,
+    film_format: str = "16mm",
 ) -> BatchResult:
+    from .film_format import set_film_format
+
+    set_film_format(film_format)
     if side == "auto":
         raise ValueError("Zet de kant vast voordat de map verwerkt wordt.")
     input_dir = input_dir.resolve()

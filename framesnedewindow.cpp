@@ -3214,6 +3214,17 @@ void FrameSnedeWindow::buildUi()
 	bandRow->addWidget(bandSlider, 1);
 	bandRow->addWidget(bandLabel);
 	addI18nRow(perfForm, "Zoekzone", bandRow);
+	filmFormatBox = new QComboBox(this);
+	addI18nItem(filmFormatBox, "8mm", QString("8mm"));
+	addI18nItem(filmFormatBox, "Super 8", QString("super8"));
+	addI18nItem(filmFormatBox, "16mm", QString("16mm"));
+	addI18nItem(filmFormatBox, "16mm dubbele perforatie", QString("16mm-double"));
+	addI18nItem(filmFormatBox, "S16mm", QString("s16mm"));
+	addI18nItem(filmFormatBox, "35mm", QString("35mm"));
+	addI18nItem(filmFormatBox, "70mm", QString("70mm"));
+	filmFormatBox->setCurrentIndex(2);
+	filmFormat = filmFormatBox->currentData().toString();
+	addI18nRow(perfForm, "Filmformaat", filmFormatBox);
 	perfLayout->addWidget(measureGroup);
 	QGroupBox *secondGroup = i18nGroup(perfTab, "Tweede vlak");
 	QFormLayout *secondForm = new QFormLayout(secondGroup);
@@ -3227,7 +3238,7 @@ void FrameSnedeWindow::buildUi()
 	pairRow->addWidget(pairSlider, 1);
 	pairRow->addWidget(pairLabel);
 	addI18nRow(secondForm, "Wisselgevoeligheid", pairRow);
-	QLabel *pairHint = i18n(new QLabel(secondGroup), "De lijnen en beide perforatievierkanten moeten aan elkaar vastzitten. Lukt het ene gat niet, dan geldt het andere. Vindt Frame crop het tweede gat niet, sleep dan het gestreepte vlak op dat gat. 0 wisselt alleen als een gat ontbreekt. Hoger wisselt ook bij een zwakke meting.");
+	QLabel *pairHint = i18n(new QLabel(secondGroup), "De lijnen en beide perforatievierkanten moeten aan elkaar vastzitten. Lukt het ene gat niet, dan geldt het andere. Staat het tweede gat niet op de juiste plaats, dan volgt het de standaardafstand van het filmformaat. Sleep het gestreepte vlak als het nog verschoven staat. 0 wisselt alleen als een gat ontbreekt. Hoger wisselt ook bij een zwakke meting.");
 	pairHint->setWordWrap(true);
 	secondForm->addRow(pairHint);
 	perfLayout->addWidget(secondGroup);
@@ -4221,6 +4232,30 @@ void FrameSnedeWindow::buildUi()
 		if(!frames.isEmpty())
 			loadFrame(index);
 	});
+	connect(filmFormatBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
+			this, [this](int) {
+		if(!applying && !restoringHistory)
+			rememberEdit();
+		filmFormat = filmFormatBox->currentData().toString();
+		if(applying)
+			return;
+		if(pairOn)
+		{
+			const bool vertical = pairSide == QLatin1String("left") || pairSide == QLatin1String("right");
+			const int along = vertical ? qAbs(pairDy) : qAbs(pairDx);
+			const int pitch = formatPitchPixels();
+			if(pitch < 8 || qAbs(along - pitch) > qMax(8, pitch / 4))
+			{
+				if(lockFormatPair())
+				{
+					setStatus(tr("De tweede referentie volgt de standaardafstand van het filmformaat."), false);
+					syncView();
+				}
+			}
+		}
+		if(!frames.isEmpty())
+			loadFrame(index);
+	});
 	connect(bandSlider, &QSlider::sliderPressed, this, [this]() { rememberEdit(); });
 	connect(bandSlider, static_cast<void (QSlider::*)(int)>(&QSlider::valueChanged),
 			this, [this](int value) {
@@ -4898,6 +4933,8 @@ void FrameSnedeWindow::paintButtons()
 	chooseSourceButton->setEnabled(engineReady && !jobActive);
 	chooseOutputButton->setEnabled(!jobActive);
 	edgeBox->setEnabled(!frames.isEmpty() && !jobActive);
+	if(filmFormatBox)
+		filmFormatBox->setEnabled(!frames.isEmpty() && !jobActive);
 	sideBox->setEnabled(!frames.isEmpty() && !jobActive);
 	sensitivitySlider->setEnabled(!frames.isEmpty() && !jobActive);
 	pairBox->setEnabled(!frames.isEmpty() && !jobActive);
@@ -5313,6 +5350,16 @@ void FrameSnedeWindow::applyInfo(const QJsonObject &info)
 				}
 				setStatus(tr("De twee perforaties en de lijnen zitten aan elkaar vast. Lukt het ene gat niet, dan geldt het andere."), false);
 			}
+			else if(lockFormatPair())
+			{
+				pairOn = true;
+				if(pairBox)
+				{
+					QSignalBlocker block(pairBox);
+					pairBox->setChecked(true);
+				}
+				setStatus(tr("De tweede referentie volgt de standaardafstand van het filmformaat."), false);
+			}
 			else
 				beginPairPlacement();
 			if(!pendingSelectionReference.isEmpty())
@@ -5423,6 +5470,16 @@ void FrameSnedeWindow::applyInfo(const QJsonObject &info)
 			}
 			setStatus(tr("De twee perforaties en de lijnen zitten aan elkaar vast. Lukt het ene gat niet, dan geldt het andere."), false);
 		}
+		else if(lockFormatPair())
+		{
+			pairOn = true;
+			if(pairBox)
+			{
+				QSignalBlocker block(pairBox);
+				pairBox->setChecked(true);
+			}
+			setStatus(tr("De tweede referentie volgt de standaardafstand van het filmformaat."), false);
+		}
 		else
 			beginPairPlacement();
 	}
@@ -5530,6 +5587,7 @@ void FrameSnedeWindow::loadFrame(int nextIndex)
 			.arg(QString::number(band, 'f', 3))
 			.arg(sensitivity)
 			.arg(edgeName())
+			+ QString("&format=") + (filmFormat.isEmpty() ? QString("16mm") : filmFormat)
 			+ pairQuery() + secondQuery() + holeQuery();
 	send("GET", path, QByteArray(),
 			[this, token](const QJsonObject &info) {
@@ -5842,6 +5900,7 @@ QJsonObject FrameSnedeWindow::jobBody(bool subset) const
 	body.insert("band", band);
 	body.insert("sensitivity", sensitivity);
 	body.insert("edge", edgeName());
+	body.insert("film_format", filmFormat.isEmpty() ? QString("16mm") : filmFormat);
 	QJsonObject pad;
 	pad.insert("left", padLeft);
 	pad.insert("top", padTop);
@@ -7734,6 +7793,7 @@ void FrameSnedeWindow::saveFormat()
 	stored.insert("sensitivity", sensitivity);
 	stored.insert("band", band);
 	stored.insert("edge", edgeName());
+	stored.insert("film_format", filmFormat);
 	stored.insert("pad_left", padLeft);
 	stored.insert("pad_top", padTop);
 	stored.insert("pad_right", padRight);
@@ -7808,6 +7868,13 @@ void FrameSnedeWindow::useFormat()
 		applyHolePad();
 	}
 	{
+		const int formatIndex = filmFormatBox ? filmFormatBox->findData(stored.value("film_format").toString("16mm")) : -1;
+		if(formatIndex >= 0)
+		{
+			QSignalBlocker block(filmFormatBox);
+			filmFormatBox->setCurrentIndex(formatIndex);
+			filmFormat = filmFormatBox->currentData().toString();
+		}
 		const int edgeIndex = edgeBox->findData(stored.value("edge").toString("dark"));
 		if(edgeIndex >= 0)
 		{
@@ -8283,6 +8350,8 @@ bool FrameSnedeWindow::capturePair()
 		partnerAnchor(partnerHole, side, partnerX, partnerY);
 	if(qAbs(partnerX - anchorX) < 4 && qAbs(partnerY - anchorY) < 4)
 		return false;
+	if(!partnerInCorrectPlace())
+		return false;
 	pairDx = partnerX - anchorX;
 	pairDy = partnerY - anchorY;
 	pairPx = double(anchorX) / double(fullW);
@@ -8292,6 +8361,107 @@ bool FrameSnedeWindow::capturePair()
 	pairSide = side;
 	if(pairSlider)
 		pairSens = pairSlider->value();
+	return true;
+}
+
+int FrameSnedeWindow::formatPitchPixels() const
+{
+	const bool measured = realPerf && !rawPerf.isNull();
+	const QRect raw = measured ? rawPerf : rawManual;
+	const QString side = measured ? perfSide : manualSide;
+	if(raw.width() < 4 || raw.height() < 4)
+		return 0;
+	const bool vertical = side != QLatin1String("top") && side != QLatin1String("bottom");
+	const int along = vertical ? raw.height() : raw.width();
+	const int across = vertical ? raw.width() : raw.height();
+	double pitchMm = 7.620;
+	double holeMm = 1.270;
+	if(filmFormat == QLatin1String("8mm"))
+	{
+		pitchMm = 3.810;
+		holeMm = 1.270;
+	}
+	else if(filmFormat == QLatin1String("super8"))
+	{
+		pitchMm = 4.234;
+		holeMm = 1.143;
+	}
+	else if(filmFormat == QLatin1String("35mm") || filmFormat == QLatin1String("70mm"))
+	{
+		pitchMm = 4.750;
+		holeMm = 1.981;
+		if(across > 0)
+		{
+			const double ratio = double(along) / double(across);
+			if(qAbs(ratio - (1.854 / 2.794)) < qAbs(ratio - (1.981 / 2.794)))
+				holeMm = 1.854;
+		}
+	}
+	if(holeMm <= 0.0 || along < 4)
+		return 0;
+	return qMax(8, qRound(along * pitchMm / holeMm));
+}
+
+bool FrameSnedeWindow::partnerInCorrectPlace() const
+{
+	if(!havePartner || partnerHole.width() < 4 || partnerHole.height() < 4)
+		return false;
+	const bool measured = realPerf && !perfRect.isNull();
+	const QRect hole = measured ? perfRect : manualRect;
+	const QString side = measured ? perfSide : manualSide;
+	if(hole.width() < 4 || hole.height() < 4 || side.isEmpty())
+		return false;
+	int partnerX = partnerAx;
+	int partnerY = partnerAy;
+	partnerAnchor(partnerHole, side, partnerX, partnerY);
+	const int pitch = formatPitchPixels();
+	if(pitch < 8)
+		return false;
+	const bool vertical = side == QLatin1String("left") || side == QLatin1String("right");
+	const int along = vertical ? qAbs(partnerY - anchorY) : qAbs(partnerX - anchorX);
+	const int across = vertical ? qAbs(partnerX - anchorX) : qAbs(partnerY - anchorY);
+	const int acrossLimit = qMax(8, (vertical ? hole.width() : hole.height()) / 5);
+	if(across > acrossLimit)
+		return false;
+	return qAbs(along - pitch) <= qMax(8, pitch / 4);
+}
+
+bool FrameSnedeWindow::lockFormatPair()
+{
+	const bool measured = realPerf && !perfRect.isNull();
+	const QRect hole = measured ? perfRect : manualRect;
+	const QString side = measured ? perfSide : manualSide;
+	const int pitch = formatPitchPixels();
+	if(hole.width() < 8 || hole.height() < 8 || side.isEmpty() || pitch < 8)
+		return false;
+	QRect placed(hole);
+	if(side == QLatin1String("left") || side == QLatin1String("right"))
+	{
+		if(hole.y() - pitch >= 0)
+			placed.moveTop(hole.y() - pitch);
+		else
+			placed.moveTop(hole.y() + pitch);
+	}
+	else if(hole.x() - pitch >= 0)
+		placed.moveLeft(hole.x() - pitch);
+	else
+		placed.moveLeft(hole.x() + pitch);
+	if(fullW > 0 && fullH > 0)
+		placed = placed.intersected(QRect(0, 0, fullW, fullH));
+	if(placed.width() < 8 || placed.height() < 8)
+		return false;
+	if(side == QLatin1String("left"))
+		placed.moveRight(hole.x() + hole.width() - 1);
+	else if(side == QLatin1String("right"))
+		placed.moveLeft(hole.x());
+	else if(side == QLatin1String("top"))
+		placed.moveBottom(hole.y() + hole.height() - 1);
+	else
+		placed.moveTop(hole.y());
+	if(!lockPairFromRect(placed))
+		return false;
+	pairPlacing = false;
+	pairPlaceRect = QRect();
 	return true;
 }
 
@@ -8313,8 +8483,10 @@ void FrameSnedeWindow::beginPairPlacement()
 		setStatus(tr("Er is geen tweede perforatie op dit frame om vast te zetten."), true);
 		return;
 	}
-	const int pitch = qMax(8, qRound((side == QLatin1String("left") || side == QLatin1String("right")
-			? hole.height() : hole.width()) * 7.490 / 1.270));
+	int pitch = formatPitchPixels();
+	if(pitch < 8)
+		pitch = qMax(8, qRound((side == QLatin1String("left") || side == QLatin1String("right")
+				? hole.height() : hole.width()) * 7.620 / 1.270));
 	QRect placed(hole);
 	if(side == QLatin1String("left") || side == QLatin1String("right"))
 	{
@@ -10926,6 +11098,13 @@ void FrameSnedeWindow::applyRestore(const QJsonObject &project)
 		manualWindow = project.value("manual_window").toBool();
 	}
 	{
+		const int formatIndex = filmFormatBox ? filmFormatBox->findData(project.value("film_format").toString("16mm")) : -1;
+		if(formatIndex >= 0)
+		{
+			QSignalBlocker block(filmFormatBox);
+			filmFormatBox->setCurrentIndex(formatIndex);
+			filmFormat = filmFormatBox->currentData().toString();
+		}
 		const int edgeIndex = edgeBox->findData(project.value("edge").toString("dark"));
 		if(edgeIndex >= 0)
 		{

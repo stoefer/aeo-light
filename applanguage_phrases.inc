@@ -942,5 +942,9 @@ static const Phrase kPhrases[] = {
 	{ "Sleep het gestreepte vlak op het bovenste perforatiegat. Laat los om de afstand vast te zetten.", "Drag the dashed box onto the upper perforation hole. Release to lock the distance.", "" },
 	{ "Zet het gestreepte vlak op het andere perforatiegat.", "Place the dashed box on the other perforation hole.", "" },
 	{ "De lijnen en beide perforatievierkanten moeten aan elkaar vastzitten. Lukt het ene gat niet, dan geldt het andere. Vindt Frame crop het tweede gat niet, sleep dan het gestreepte vlak op dat gat. 0 wisselt alleen als een gat ontbreekt. Hoger wisselt ook bij een zwakke meting.", "The lines and both perforation boxes must stay locked together. If one hole fails, the other one counts. If Frame crop does not find the second hole, drag the dashed box onto that hole. 0 switches only when a hole is missing. Higher also switches on a weak measurement.", "" },
+	{ "Filmformaat", "Film format", "" },
+	{ "16mm dubbele perforatie", "16mm double perforation", "" },
+	{ "De tweede referentie volgt de standaardafstand van het filmformaat.", "The second reference follows the standard distance of the film format.", "" },
+	{ "De lijnen en beide perforatievierkanten moeten aan elkaar vastzitten. Lukt het ene gat niet, dan geldt het andere. Staat het tweede gat niet op de juiste plaats, dan volgt het de standaardafstand van het filmformaat. Sleep het gestreepte vlak als het nog verschoven staat. 0 wisselt alleen als een gat ontbreekt. Hoger wisselt ook bij een zwakke meting.", "The lines and both perforation boxes must stay locked together. If one hole fails, the other one counts. If the second hole is not in the right place, it follows the standard distance of the film format. Drag the dashed box if it is still shifted. 0 switches only when a hole is missing. Higher also switches on a weak measurement.", "" },
 };
-static const int kPhraseCount = 943;
+static const int kPhraseCount = 947;
