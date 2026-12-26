@@ -3752,6 +3752,8 @@ void MainWindow::FitControlsToFont()
 				minimumPanelWidth,
 				std::max(560, screen->availableGeometry().width() / 2));
 	}
+	if(maximumWidth() < QWIDGETSIZE_MAX)
+		minimumPanelWidth = std::min(minimumPanelWidth, maximumWidth());
 	setMinimumWidth(minimumPanelWidth);
 	if(ui->tabWidget && ui->tabWidget->tabBar())
 	{
@@ -3786,6 +3788,8 @@ void MainWindow::FillControlPanelToWindow()
 	int contentHeight = std::max(viewportHeight, ui->scrollAreaWidgetContents->height());
 
 	ui->scrollAreaWidgetContents->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
+	ui->scrollAreaWidgetContents->setMinimumWidth(0);
+	ui->scrollAreaWidgetContents->setMaximumWidth(QWIDGETSIZE_MAX);
 	ui->scrollAreaWidgetContents->setMinimumWidth(contentWidth);
 	ui->scrollAreaWidgetContents->resize(contentWidth, contentHeight);
 
@@ -3803,7 +3807,7 @@ void MainWindow::FillControlPanelToWindow()
 	}
 
 	QRect tabRect = ui->tabWidget->geometry();
-	tabRect.setWidth(std::max(tabRect.width(), contentWidth - tabRect.x() - margin));
+	tabRect.setWidth(std::max(200, contentWidth - tabRect.x() - margin));
 	const int tabBarHeight = ui->tabWidget->tabBar() ?
 			std::max(28, ui->tabWidget->tabBar()->height()) : 34;
 	const int roomBelow = contentHeight - tabRect.y() - margin;
@@ -3831,9 +3835,7 @@ void MainWindow::FillControlPanelToWindow()
 					childRect.right() >= 560;
 			if(!widePanel)
 				continue;
-			childRect.setWidth(std::max(
-					childRect.width(),
-					pageWidth - childRect.x() - margin));
+			childRect.setWidth(std::max(160, pageWidth - childRect.x() - margin));
 			child->setGeometry(childRect);
 		}
 	}
@@ -3843,6 +3845,38 @@ void MainWindow::FillControlPanelToWindow()
 			ui->tabWidget->geometry().bottom() + margin);
 	ui->scrollAreaWidgetContents->setMinimumHeight(contentHeight);
 	ui->scrollAreaWidgetContents->resize(contentWidth, contentHeight);
+}
+
+void MainWindow::ClearMainWindowWidthLimit()
+{
+	setMaximumWidth(QWIDGETSIZE_MAX);
+}
+
+void MainWindow::PlaceMainWindowInArea(const QRect &area)
+{
+	if(area.width() < 200 || area.height() < 200)
+		return;
+	if(isMaximized() || isFullScreen())
+		showNormal();
+	setMaximumWidth(QWIDGETSIZE_MAX);
+	if(ui && ui->scrollAreaWidgetContents)
+		ui->scrollAreaWidgetContents->setMinimumWidth(0);
+	if(minimumWidth() > area.width())
+		setMinimumWidth(std::max(360, area.width()));
+	if(geometry() != area)
+		setGeometry(area);
+	const QRect frame = frameGeometry();
+	int clientWidth = width();
+	int clientX = x();
+	if(frame.left() < area.left())
+		clientX += area.left() - frame.left();
+	if(frame.right() > area.right())
+		clientWidth -= frame.right() - area.right();
+	clientWidth = std::max(360, clientWidth);
+	if(clientX != x() || clientWidth != width())
+		setGeometry(clientX, y(), clientWidth, height());
+	setMaximumWidth(width());
+	FillControlPanelToWindow();
 }
 
 void MainWindow::ApplyGuideLineSliderColors()
@@ -4219,6 +4253,7 @@ void MainWindow::PositionPreviewWindowBesideMainWindow()
 	if(applyingWindowLayout) return;
 
 	applyingWindowLayout = true;
+	ClearMainWindowWidthLimit();
 
 	const QMargins previewMargins = frame_window->frameMargins();
 	QSize previewContentSize = frame_window->size();
@@ -4299,6 +4334,7 @@ void MainWindow::PositionPreviewWindowBesideMainWindow()
 
 		const QRect mainArea = screens.at(mainScreenIndex)->availableGeometry();
 		const QRect previewArea = screens.at(previewScreenIndex)->availableGeometry();
+		ClearMainWindowWidthLimit();
 		if(this->geometry() != mainArea)
 			this->setGeometry(mainArea);
 		if(layoutMode == "dual-full")
@@ -4335,9 +4371,14 @@ void MainWindow::PositionPreviewWindowBesideMainWindow()
 				available.top(),
 				std::max(160, available.right() - (mainArea.right() + splitGap) + 1),
 				available.height());
-		if(this->geometry() != mainArea)
-			this->setGeometry(mainArea);
-		placePreviewInArea(previewArea, false);
+		PlaceMainWindowInArea(mainArea);
+		const QRect placed = frameGeometry();
+		const QRect fittedPreview(
+				placed.right() + 1 + splitGap,
+				available.top(),
+				std::max(160, available.right() - (placed.right() + splitGap) + 1),
+				available.height());
+		placePreviewInArea(fittedPreview, false);
 		applyingWindowLayout = false;
 		return;
 	}
@@ -4355,12 +4396,17 @@ void MainWindow::PositionPreviewWindowBesideMainWindow()
 				available.top(),
 				std::max(160, available.right() - (mainArea.right() + splitGap) + 1),
 				available.height());
-		if(this->geometry() != mainArea)
-			this->setGeometry(mainArea);
+		PlaceMainWindowInArea(mainArea);
 		if(frame_window->visibility() == QWindow::FullScreen)
 			frame_window->showNormal();
 		frame_window->show();
-		placePreviewInArea(previewArea, false);
+		const QRect placed = frameGeometry();
+		const QRect fittedPreview(
+				placed.right() + 1 + splitGap,
+				available.top(),
+				std::max(160, available.right() - (placed.right() + splitGap) + 1),
+				available.height());
+		placePreviewInArea(fittedPreview, false);
 	};
 
 	if((layoutMode == "single" || layoutMode == "standard") && !screens.isEmpty())
@@ -12991,6 +13037,12 @@ void MainWindow::changeEvent(QEvent *event)
 			ButtonHelp::apply(framesnedeWindow);
 	}
 	QMainWindow::changeEvent(event);
+	if(event->type() == QEvent::WindowStateChange && (isMaximized() || isFullScreen()))
+	{
+		QTimer::singleShot(0, this, [this]() {
+			PositionPreviewWindowBesideMainWindow();
+		});
+	}
 }
 
 void MainWindow::on_frame_numberSpinBox_editingFinished()

@@ -598,6 +598,8 @@ private:
 	void FitControlsToFont();
 	void FillControlPanelToWindow();
 	int panelContentWidth() const;
+	void PlaceMainWindowInArea(const QRect &area);
+	void ClearMainWindowWidthLimit();
 	void ApplyGuideLineSliderColors();
 	void PositionExtractTabAuxSections();
 	void PositionTransportBarBelowTabs();
