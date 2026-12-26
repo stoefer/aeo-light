@@ -5176,13 +5176,7 @@ void FrameSnedeWindow::applyInfo(const QJsonObject &info)
 	{
 		fullW = info.value("width").toInt();
 		fullH = info.value("height").toInt();
-		const QJsonObject partner = info.value("partner").toObject();
-		if(partner.contains("anchor_x"))
-		{
-			partnerAx = partner.value("anchor_x").toInt();
-			partnerAy = partner.value("anchor_y").toInt();
-			havePartner = true;
-		}
+		rememberPartner(info.value("partner").toObject());
 		if(pairPending)
 		{
 			pairPending = false;
@@ -5208,12 +5202,14 @@ void FrameSnedeWindow::applyInfo(const QJsonObject &info)
 			}
 			if(!pendingSelectionReference.isEmpty())
 				applySelectionReference();
+			refreshPairVector();
 			syncView();
 			paintButtons();
 			return;
 		}
 		if(!pendingSelectionReference.isEmpty())
 			applySelectionReference();
+		refreshPairVector();
 		setStatus(tr("De perforatie van dit frame is niet opnieuw gemeten. De lijnen en het perforatievlak blijven staan."), true);
 		syncView();
 		paintButtons();
@@ -5277,6 +5273,7 @@ void FrameSnedeWindow::applyInfo(const QJsonObject &info)
 	{
 		haveDetect = false;
 		havePartner = false;
+		partnerHole = QRect();
 		if(realPerf)
 		{
 			const QJsonObject perf = info.value("perforation").toObject();
@@ -5287,13 +5284,7 @@ void FrameSnedeWindow::applyInfo(const QJsonObject &info)
 			detectSide = perf.value("side").toString();
 			haveDetect = detectW >= 4 && detectH >= 4 && !detectSide.isEmpty();
 		}
-		const QJsonObject partner = info.value("partner").toObject();
-		if(partner.contains("anchor_x"))
-		{
-			partnerAx = partner.value("anchor_x").toInt();
-			partnerAy = partner.value("anchor_y").toInt();
-			havePartner = true;
-		}
+		rememberPartner(info.value("partner").toObject());
 	}
 	applyHolePad();
 	if(!pendingManual.isNull() && !realPerf && haveManual)
@@ -5381,6 +5372,9 @@ void FrameSnedeWindow::applyInfo(const QJsonObject &info)
 		syncView();
 	if(!pendingSelectionReference.isEmpty())
 		applySelectionReference();
+	refreshPairVector();
+	if(pairOn)
+		syncView();
 	if(!frameName.isEmpty())
 		shownFrame = frameName;
 	paintButtons();
@@ -8032,6 +8026,46 @@ void FrameSnedeWindow::setPairEnabled(bool on)
 		loadFrame(index);
 }
 
+void FrameSnedeWindow::partnerAnchor(const QRect &hole, const QString &side, int &ax, int &ay) const
+{
+	if(side == QLatin1String("left"))
+	{
+		ax = hole.x() + hole.width();
+		ay = hole.y();
+	}
+	else if(side == QLatin1String("right"))
+	{
+		ax = hole.x();
+		ay = hole.y();
+	}
+	else if(side == QLatin1String("top"))
+	{
+		ax = hole.x();
+		ay = hole.y() + hole.height();
+	}
+	else
+	{
+		ax = hole.x();
+		ay = hole.y();
+	}
+}
+
+void FrameSnedeWindow::rememberPartner(const QJsonObject &partner)
+{
+	if(!partner.contains("anchor_x") && !partner.contains("x"))
+		return;
+	partnerAx = partner.value("anchor_x").toInt();
+	partnerAy = partner.value("anchor_y").toInt();
+	partnerHole = QRect(
+			partner.value("x").toInt(),
+			partner.value("y").toInt(),
+			partner.value("width").toInt(),
+			partner.value("height").toInt());
+	havePartner = partnerHole.width() >= 4 && partnerHole.height() >= 4;
+	if(!havePartner && partner.contains("anchor_x"))
+		havePartner = true;
+}
+
 bool FrameSnedeWindow::capturePair()
 {
 	const bool measured = realPerf && !rawPerf.isNull();
@@ -8039,10 +8073,14 @@ bool FrameSnedeWindow::capturePair()
 	const QString side = measured ? perfSide : manualSide;
 	if(hole.width() < 4 || hole.height() < 4 || side.isEmpty() || !havePartner || fullW < 1 || fullH < 1)
 		return false;
-	if(qAbs(partnerAx - anchorX) < 4 && qAbs(partnerAy - anchorY) < 4)
+	int partnerX = partnerAx;
+	int partnerY = partnerAy;
+	if(partnerHole.width() >= 4 && partnerHole.height() >= 4)
+		partnerAnchor(partnerHole, side, partnerX, partnerY);
+	if(qAbs(partnerX - anchorX) < 4 && qAbs(partnerY - anchorY) < 4)
 		return false;
-	pairDx = partnerAx - anchorX;
-	pairDy = partnerAy - anchorY;
+	pairDx = partnerX - anchorX;
+	pairDy = partnerY - anchorY;
 	pairPx = double(anchorX) / double(fullW);
 	pairPy = double(anchorY) / double(fullH);
 	pairPw = hole.width();
@@ -8083,9 +8121,9 @@ QRect FrameSnedeWindow::partnerRect() const
 	if(!measured && !placed)
 		return QRect();
 	const QRect hole = measured ? perfRect : manualRect;
-	QString side = measured ? perfSide : manualSide;
+	QString side = pairSide;
 	if(side.isEmpty())
-		side = pairSide;
+		side = measured ? perfSide : manualSide;
 	if(hole.width() < 4 || hole.height() < 4)
 		return QRect();
 	int x = anchorX + pairDx;
@@ -8095,6 +8133,36 @@ QRect FrameSnedeWindow::partnerRect() const
 	else if(side == QLatin1String("top"))
 		y -= hole.height();
 	return QRect(x, y, hole.width(), hole.height());
+}
+
+void FrameSnedeWindow::refreshPairVector()
+{
+	if(!pairOn || !cropLocked || !havePartner || pairSide.isEmpty())
+		return;
+	if(partnerHole.width() < 4 || partnerHole.height() < 4)
+		return;
+	const bool measured = realPerf && !perfRect.isNull();
+	const QRect hole = measured ? perfRect : manualRect;
+	const QString side = measured ? perfSide : manualSide;
+	if(hole.width() < 4 || hole.height() < 4 || side != pairSide)
+		return;
+	int partnerX = 0;
+	int partnerY = 0;
+	partnerAnchor(partnerHole, pairSide, partnerX, partnerY);
+	const int storedX = anchorX + pairDx;
+	const int storedY = anchorY + pairDy;
+	const int deltaX = partnerX - storedX;
+	const int deltaY = partnerY - storedY;
+	const bool vertical = pairSide == QLatin1String("left") || pairSide == QLatin1String("right");
+	const int along = vertical ? hole.height() : hole.width();
+	const int slip = vertical ? deltaY : deltaX;
+	const int across = vertical ? deltaX : deltaY;
+	if(along < 8 || qAbs(across) > qMax(12, along / 3))
+		return;
+	if(qAbs(qAbs(slip) - along) > qMax(12, along / 3))
+		return;
+	pairDx = partnerX - anchorX;
+	pairDy = partnerY - anchorY;
 }
 
 QString FrameSnedeWindow::holeQuery() const

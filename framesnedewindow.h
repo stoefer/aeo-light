@@ -167,6 +167,9 @@ private:
 	bool capturePair();
 	void clearPair(bool reload);
 	QRect partnerRect() const;
+	void rememberPartner(const QJsonObject &partner);
+	void partnerAnchor(const QRect &hole, const QString &side, int &ax, int &ay) const;
+	void refreshPairVector();
 	QString pairQuery() const;
 	QString secondQuery() const;
 	QString holeQuery() const;
@@ -609,6 +612,7 @@ private:
 	int detectH = 0;
 	int partnerAx = 0;
 	int partnerAy = 0;
+	QRect partnerHole;
 	double pairPx = 0;
 	double pairPy = 0;
 	QString pairSide;
