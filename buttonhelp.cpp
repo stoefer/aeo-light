@@ -99,6 +99,7 @@ const HelpRow kHelp[] = {
 	{ "Kopieer van volgend frame", "Kopieer een vlak van het volgende frame naar dezelfde plaats." },
 	{ "Zet herstelde frames terug", "Zet de herstelde frames terug bij de andere filmframes." },
 	{ "Zet beschadigde frames terug", "Zet de oude beschadigde frames terug bij de andere filmframes." },
+	{ "Snij herstelde frames uit", "Snij de goedgekeurde herstelde frames uit en bewaar ze in de doelmap." },
 	{ "Tekst toevoegen", "Voeg een tekstregel toe op het uitgesneden frame." },
 	{ "Verwijder", "Haal de gekozen tekstregel weg." },
 	{ "Toevoegen", "Zet het gekozen filter in de keten." },

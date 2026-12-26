@@ -3683,15 +3683,18 @@ void FrameSnedeWindow::buildUi()
 	cloneNextButton = i18n(new QPushButton(cloneGroup), "Kopieer van volgend frame");
 	restoreFixedButton = i18n(new QPushButton(cloneGroup), "Zet herstelde frames terug");
 	restoreDamagedButton = i18n(new QPushButton(cloneGroup), "Zet beschadigde frames terug");
+	cropFixedButton = i18n(new QPushButton(cloneGroup), "Snij herstelde frames uit");
+	paintOpen(cropFixedButton);
 	fixSummary = new QLabel(cloneGroup);
 	fixSummary->setWordWrap(true);
 	cloneLayout->addWidget(clonePrevButton);
 	cloneLayout->addWidget(cloneNextButton);
-	QLabel *cloneHint = i18n(new QLabel(cloneGroup), "Sleep een vlak. Dat stuk komt van het vorige of volgende frame op precies dezelfde plaats. Het herstelde frame gaat naar fixed frames. Het origineel gaat naar Beschadigde frames. Een getekend opvuldeel of vulvlak kun je verslepen en aan de randen groter of kleiner maken.");
+	QLabel *cloneHint = i18n(new QLabel(cloneGroup), "Sleep een vlak. Dat stuk komt van het vorige of volgende frame op precies dezelfde plaats. Het herstelde frame gaat naar fixed frames. Het origineel gaat naar Beschadigde frames. Een getekend opvuldeel of vulvlak kun je verslepen en aan de randen groter of kleiner maken. Snij herstelde frames uit zet de goedgekeurde frames terug bij de film en bewaart de uitsnede in de doelmap.");
 	cloneHint->setWordWrap(true);
 	cloneLayout->addWidget(cloneHint);
 	cloneLayout->addWidget(restoreFixedButton);
 	cloneLayout->addWidget(restoreDamagedButton);
+	cloneLayout->addWidget(cropFixedButton);
 	cloneLayout->addWidget(fixSummary);
 	perfLayout->addWidget(cloneGroup);
 	setHintsOpen(hintToggle->isChecked());
@@ -3966,6 +3969,7 @@ void FrameSnedeWindow::buildUi()
 	connect(cloneNextButton, &QPushButton::clicked, this, [this]() { toggleClone(QString("next")); });
 	connect(restoreFixedButton, &QPushButton::clicked, this, [this]() { restoreFixedFrames(); });
 	connect(restoreDamagedButton, &QPushButton::clicked, this, [this]() { restoreDamagedFrames(); });
+	connect(cropFixedButton, &QPushButton::clicked, this, [this]() { cropFixedFrames(); });
 	connect(repairButton, &QPushButton::clicked, this, [this]() { toggleRepair(); });
 	connect(repairFeatherSpin, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
 			this, [this](int value) {
@@ -4068,6 +4072,7 @@ void FrameSnedeWindow::buildUi()
 				<< sourceRescanPauseButton << sourceRescanResumeButton
 				<< sourceRangePauseButton << sourceRangeResumeButton
 				<< tweenButton << repairButton << clearRepairButton << drawFrameButton
+				<< cropFixedButton
 				<< addImprintButton << removeImprintButton;
 		for(int i = 0; i < pressButtons.size(); ++i)
 		{
@@ -5021,6 +5026,8 @@ void FrameSnedeWindow::paintButtons()
 		restoreFixedButton->setEnabled(!jobActive && !inputDir.isEmpty());
 	if(restoreDamagedButton)
 		restoreDamagedButton->setEnabled(!jobActive && !inputDir.isEmpty());
+	if(cropFixedButton)
+		cropFixedButton->setEnabled(!jobActive && !fixedNames.isEmpty() && !outputDir.trimmed().isEmpty());
 	repairButton->setEnabled(!jobActive && !frames.isEmpty());
 	clearRepairButton->setEnabled(!jobActive && haveRepair);
 	repairFeatherSpin->setEnabled(!jobActive);
@@ -7253,6 +7260,7 @@ void FrameSnedeWindow::finishProcess(const QJsonObject &job)
 		processSummary->setText(error);
 		setStatus(error, true);
 		placingFixes = false;
+		placingFixed = false;
 		return;
 	}
 	const bool paused = job.value("paused").toBool();
@@ -7280,6 +7288,26 @@ void FrameSnedeWindow::finishProcess(const QJsonObject &job)
 				.arg(job.value("failed").toInt());
 	}
 	placingFixes = false;
+	if(placingFixed && !paused && !job.value("cancelled").toBool())
+	{
+		const QJsonArray returned = job.value("frames").toArray();
+		if(!returned.isEmpty())
+		{
+			frames.clear();
+			for(int i = 0; i < returned.size(); ++i)
+				frames.append(returned.at(i).toString());
+			if(index >= frames.size())
+				index = qMax(0, frames.size() - 1);
+			takeFrameOrder(job);
+		}
+		noteFixLists(job);
+		summary = tr("%1 herstelde frames uitgesneden, %2 overgeslagen.")
+				.arg(job.value("succeeded").toInt())
+				.arg(job.value("failed").toInt());
+		if(!frames.isEmpty())
+			loadFrame(qBound(0, index, frames.size() - 1));
+	}
+	placingFixed = false;
 	processSummary->setText(summary);
 	setStatus(summary, false);
 	if(selectionRun && !paused && !job.value("cancelled").toBool())
@@ -9032,10 +9060,7 @@ void FrameSnedeWindow::saveClone()
 		takeFrameOrder(result);
 		if(index >= frames.size())
 			index = qMax(0, frames.size() - 1);
-		const int fixedCount = result.value("fixed").toArray().size();
-		const int damagedCount = result.value("damaged").toArray().size();
-		if(fixSummary)
-			fixSummary->setText(tr("%1 herstelde frames, %2 beschadigde frames.").arg(fixedCount).arg(damagedCount));
+		noteFixLists(result);
 		setStatus(result.value("message").toString(), false);
 		const QString preview = result.value("preview_url").toString();
 		const int token = ++loadGeneration;
@@ -9064,10 +9089,7 @@ void FrameSnedeWindow::restoreFixedFrames()
 		cloneTarget.clear();
 		cloneFrom.clear();
 		holdingFix = false;
-		if(fixSummary)
-			fixSummary->setText(tr("%1 herstelde frames, %2 beschadigde frames.")
-					.arg(result.value("fixed").toArray().size())
-					.arg(result.value("damaged").toArray().size()));
+		noteFixLists(result);
 		setStatus(result.value("message").toString(), false);
 		if(!frames.isEmpty())
 			loadFrame(qBound(0, index, frames.size() - 1));
@@ -9091,16 +9113,95 @@ void FrameSnedeWindow::restoreDamagedFrames()
 		cloneTarget.clear();
 		cloneFrom.clear();
 		holdingFix = false;
-		if(fixSummary)
-			fixSummary->setText(tr("%1 herstelde frames, %2 beschadigde frames.")
-					.arg(result.value("fixed").toArray().size())
-					.arg(result.value("damaged").toArray().size()));
+		noteFixLists(result);
 		setStatus(result.value("message").toString(), false);
 		if(!frames.isEmpty())
 			loadFrame(qBound(0, index, frames.size() - 1));
 		paintButtons();
 	},
 			[this](const QString &message) { setStatus(message, true); });
+}
+
+void FrameSnedeWindow::noteFixLists(const QJsonObject &result)
+{
+	fixedNames.clear();
+	const QJsonArray fixed = result.value("fixed").toArray();
+	for(int i = 0; i < fixed.size(); ++i)
+		fixedNames.append(fixed.at(i).toString());
+	if(fixSummary)
+		fixSummary->setText(tr("%1 herstelde frames, %2 beschadigde frames.")
+				.arg(fixedNames.size())
+				.arg(result.value("damaged").toArray().size()));
+}
+
+void FrameSnedeWindow::cropFixedFrames()
+{
+	if(jobActive)
+		return;
+	if(fixedNames.isEmpty())
+	{
+		setStatus(tr("Er zijn geen herstelde frames om uit te snijden."), true);
+		return;
+	}
+	if(outputDir.trimmed().isEmpty())
+	{
+		setStatus(tr("Kies een doelmap."), true);
+		return;
+	}
+	if(QDir(outputDir).absolutePath() == QDir(inputDir).absolutePath())
+	{
+		setStatus(tr("De doelmap moet een andere map zijn dan de bronmap."), true);
+		return;
+	}
+	if(jobSide().isEmpty())
+	{
+		setStatus(tr("Zet eerst de kant van de perforatie vast."), true);
+		return;
+	}
+	if(faultCropHeld)
+		putSharedCrop();
+	ensureCropReady();
+	if(!readyForJob())
+	{
+		setStatus(tr("Er is nog geen perforatie gevonden om de lijnen aan vast te zetten."), true);
+		return;
+	}
+	QJsonObject body = jobBody(false);
+	body.insert("output_dir", outputDir);
+	body.insert("input_dir", inputDir);
+	const QString project = projectNameEdit->text().trimmed();
+	body.insert("name", project.isEmpty() ? QDir(inputDir).dirName() : project);
+	if(referenceBox && referenceBox->isChecked())
+	{
+		const QJsonObject fixed = visibleReference();
+		if(fixed.isEmpty())
+		{
+			setStatus(tr("Het zichtbare beeld heeft nog geen lijnen en perforatie."), true);
+			return;
+		}
+		body.insert("fixed_reference", fixed);
+	}
+	body.insert("place_fixed", true);
+	placingFixed = true;
+	outputBase = qMax(0, outputImages);
+	activeTask = QString("process");
+	scanMerge = false;
+	jobKind = QString("process");
+	processSummary->setText(tr("Bezig met uitsnijden van de herstelde frames..."));
+	processEta->setText(tr("Resterende tijd: berekenen..."));
+	statusEta->setText(processEta->text());
+	setStatus(processSummary->text(), false);
+	send("POST", "/api/process", QJsonDocument(body).toJson(QJsonDocument::Compact),
+			[this](const QJsonObject &) {
+		pausedTask.clear();
+		resuming = false;
+		beginJob();
+	},
+			[this](const QString &message) {
+		placingFixed = false;
+		processSummary->setText(message);
+		setStatus(message, true);
+	});
 }
 
 void FrameSnedeWindow::showRepairs()
@@ -10246,10 +10347,7 @@ void FrameSnedeWindow::openSource(const QString &path)
 		cloneTarget.clear();
 		cloneFrom.clear();
 		clonePatches = QJsonArray();
-		if(fixSummary)
-			fixSummary->setText(tr("%1 herstelde frames, %2 beschadigde frames.")
-					.arg(result.value("fixed").toArray().size())
-					.arg(result.value("damaged").toArray().size()));
+		noteFixLists(result);
 		faults.clear();
 		kept.clear();
 		faultFixes.clear();
