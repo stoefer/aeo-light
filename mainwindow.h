@@ -24,6 +24,8 @@
 #ifndef MAINWINDOW_H
 #define MAINWINDOW_H
 #include <QMainWindow>
+#include <QRect>
+#include <QSize>
 #include <QCloseEvent>
 #include <QMoveEvent>
 #include <QResizeEvent>
@@ -783,6 +785,13 @@ private:
 	void ApplySharedAeoSettings(const QString &settings);
 	void UseCropOutputAsSource(const QString &folder);
 	void SaveSharedAeoProject(const QString &name);
+	QSize SharedPictureSize() const;
+	QRect SharedPictureRect() const;
+	void ApplySharedPictureSize(int width, int height);
+	void PushSharedPictureSizeToCrop();
+	void ApplyExportFormatToPicture();
+	QRect ExportPictureRect(const FrameTexture *frame) const;
+	bool frameSizeSyncLock = false;
 	QString sharedProjectName;
 	QTabWidget *appTabs = 0;
 	QPushButton *languageButton = 0;

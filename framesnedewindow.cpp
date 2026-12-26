@@ -5247,6 +5247,14 @@ bool FrameSnedeWindow::applyOffsets(int left, int right, int top, int bottom, bo
 	syncView();
 	paintButtons();
 	applying = false;
+	const int cropWidth = offRight - offLeft;
+	const int cropHeight = offBottom - offTop;
+	if(cropSizeHandler && (cropWidth != notedCropWidth || cropHeight != notedCropHeight))
+	{
+		notedCropWidth = cropWidth;
+		notedCropHeight = cropHeight;
+		cropSizeHandler(cropWidth, cropHeight);
+	}
 	return true;
 }
 
@@ -10729,6 +10737,48 @@ void FrameSnedeWindow::setOutputReadyHandler(const std::function<void(const QStr
 bool FrameSnedeWindow::hasOpenFolder() const
 {
 	return !inputDir.isEmpty();
+}
+
+QSize FrameSnedeWindow::cropPixelSize() const
+{
+	if(!haveOffsets)
+		return QSize();
+	return QSize(offRight - offLeft, offBottom - offTop);
+}
+
+QRect FrameSnedeWindow::cropPixelRect() const
+{
+	if(!haveOffsets)
+		return QRect();
+	const bool tied = anchorModeHole && (realPerf || haveManual);
+	const int ax = tied ? anchorX : 0;
+	const int ay = tied ? anchorY : 0;
+	return QRect(ax + offLeft, ay + offTop, offRight - offLeft, offBottom - offTop);
+}
+
+bool FrameSnedeWindow::setCropPixelSize(int width, int height)
+{
+	if(!haveOffsets || !spinCropW || !spinCropH || width < 8 || height < 8)
+		return false;
+	if(fullW > 0)
+		width = qMin(width, fullW);
+	if(fullH > 0)
+		height = qMin(height, fullH);
+	if(width == offRight - offLeft && height == offBottom - offTop)
+		return true;
+	{
+		QSignalBlocker blockW(spinCropW);
+		QSignalBlocker blockH(spinCropH);
+		spinCropW->setValue(width);
+		spinCropH->setValue(height);
+	}
+	changeCropSize();
+	return offRight - offLeft == width && offBottom - offTop == height;
+}
+
+void FrameSnedeWindow::setCropSizeHandler(const std::function<void(int, int)> &handler)
+{
+	cropSizeHandler = handler;
 }
 
 void FrameSnedeWindow::showProjectPage()

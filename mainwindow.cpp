@@ -2168,7 +2168,14 @@ void MainWindow::PositionExtractTabAuxSections()
 	if(extractSettingsGroupBox)
 	{
 		RefreshExtractSettingsSummary();
-		const int summaryHeight = 168;
+		int pageHeight = ui->tab_3->height();
+		if(ui->tabWidget)
+		{
+			const int tabBarHeight = ui->tabWidget->tabBar() ?
+					std::max(28, ui->tabWidget->tabBar()->height()) : 34;
+			pageHeight = std::max(pageHeight, ui->tabWidget->height() - tabBarHeight - 8);
+		}
+		const int summaryHeight = std::max(168, pageHeight - nextY - margin);
 		extractSettingsGroupBox->setGeometry(margin, nextY, tabWidth, summaryHeight);
 		nextY += summaryHeight + margin;
 	}
@@ -7714,6 +7721,7 @@ void MainWindow::on_leftPixSpinBox_valueChanged(int arg1)
 	verticalPerforationReferenceReady = false;
 	verticalPerforationCurrentShiftPixels = 0.0f;
 	GPU_Params_Update(1);
+	PushSharedPictureSizeToCrop();
 }
 
 void MainWindow::on_rightPixSpinBox_valueChanged(int arg1)
@@ -7725,6 +7733,7 @@ void MainWindow::on_rightPixSpinBox_valueChanged(int arg1)
 	verticalPerforationReferenceReady = false;
 	verticalPerforationCurrentShiftPixels = 0.0f;
 	GPU_Params_Update(1);
+	PushSharedPictureSizeToCrop();
 }
 
 void MainWindow::on_leftSpinBox_valueChanged(int arg1)
@@ -7788,6 +7797,7 @@ void MainWindow::on_videoFrameTopSlider_valueChanged(int value)
 	NormalizeVideoCropControls(true);
 	UpdateVideoCropLabels();
 	GPU_Params_Update(1);
+	PushSharedPictureSizeToCrop();
 }
 
 void MainWindow::on_videoFrameBottomSlider_valueChanged(int value)
@@ -7795,6 +7805,7 @@ void MainWindow::on_videoFrameBottomSlider_valueChanged(int value)
 	NormalizeVideoCropControls(false);
 	UpdateVideoCropLabels();
 	GPU_Params_Update(1);
+	PushSharedPictureSizeToCrop();
 }
 
 void MainWindow::on_videoStableCropCheckBox_clicked(bool checked)
@@ -12516,12 +12527,16 @@ bool MainWindow::WriteAudioToFile(const char *fn, const char *videoFn,
 										-driftClamp,
 										std::min(driftClamp, overlapDriftNorm));
 						}
-						QRect frameCropRect = ComputeAlignedVideoCropRect(
+						QRect frameCropRect = ExportPictureRect(this->outputFrameTexture);
+						if(frameCropRect.width() < 2 || frameCropRect.height() < 2)
+						{
+							frameCropRect = ComputeAlignedVideoCropRect(
 									this->outputFrameTexture, this->frame_window,
 									uiLeftPixNorm, uiRightPixNorm,
 									uiVideoTopNorm, uiVideoBottomNorm,
 									videoUseStableFrameCrop,
 									overlapDriftNorm);
+						}
 						SaveTextureAsPngFrame(
 								this->outputFrameTexture,
 								externalVideoFrames.path(),
@@ -13734,6 +13749,250 @@ void MainWindow::ApplySharedAeoSettings(const QString &settings)
 	suppressFrameSnedeLink = false;
 }
 
+static double VideoAspectRatioValueForMode(int mode)
+{
+	switch(mode)
+	{
+	case VIDEO_ASPECT_RATIO_1_1: return 1.0;
+	case VIDEO_ASPECT_RATIO_4_3: return 4.0 / 3.0;
+	case VIDEO_ASPECT_RATIO_16_9: return 16.0 / 9.0;
+	case VIDEO_ASPECT_RATIO_16_10: return 16.0 / 10.0;
+	case VIDEO_ASPECT_RATIO_5_4: return 5.0 / 4.0;
+	case VIDEO_ASPECT_RATIO_1_37: return 1.37;
+	case VIDEO_ASPECT_RATIO_1_66: return 1.66;
+	case VIDEO_ASPECT_RATIO_1_85: return 1.85;
+	case VIDEO_ASPECT_RATIO_2_00: return 2.0;
+	case VIDEO_ASPECT_RATIO_2_20: return 2.2;
+	case VIDEO_ASPECT_RATIO_2_35: return 2.35;
+	case VIDEO_ASPECT_RATIO_2_39: return 2.39;
+	case VIDEO_ASPECT_RATIO_2_40: return 2.4;
+	case VIDEO_ASPECT_RATIO_2_55: return 2.55;
+	case VIDEO_ASPECT_RATIO_2_66: return 2.66;
+	case VIDEO_ASPECT_RATIO_2_76: return 2.76;
+	default: return 0.0;
+	}
+}
+
+static QRect ClipRectAwayFromSoundtrack(const QRect &rect, int soundLeft, int soundRight)
+{
+	if(rect.width() < 2 || soundRight <= soundLeft + 2)
+		return rect;
+	const int left = std::min(soundLeft, soundRight);
+	const int right = std::max(soundLeft, soundRight);
+	if(rect.right() < left || rect.left() > right)
+		return rect;
+	const QRect leftPart(rect.left(), rect.top(), std::max(0, left - rect.left()), rect.height());
+	const QRect rightPart(right + 1, rect.top(), std::max(0, rect.right() - right), rect.height());
+	if(rightPart.width() >= leftPart.width() && rightPart.width() >= 2)
+		return rightPart;
+	if(leftPart.width() >= 2)
+		return leftPart;
+	return rect;
+}
+
+QRect MainWindow::SharedPictureRect() const
+{
+	if(!ui || !scan.inFile.IsReady())
+		return QRect();
+	const int srcW = std::max(1, static_cast<int>(scan.inFile.Width()));
+	const int srcH = std::max(1, static_cast<int>(scan.inFile.Height()));
+	if(!framesnedeWindow.isNull())
+	{
+		const QRect crop = framesnedeWindow->cropPixelRect();
+		if(crop.width() >= 8 && crop.height() >= 8
+				&& crop.right() < srcW + 8 && crop.bottom() < srcH + 8)
+			return crop.intersected(QRect(0, 0, srcW, srcH));
+	}
+
+	int left = std::min(ui->leftPixSpinBox->value(), ui->rightPixSpinBox->value());
+	int right = std::max(ui->leftPixSpinBox->value(), ui->rightPixSpinBox->value());
+	const int soundLeft = std::min(ui->leftSpinBox->value(), ui->rightSpinBox->value());
+	const int soundRight = std::max(ui->leftSpinBox->value(), ui->rightSpinBox->value());
+	if(right - left < srcW / 5)
+	{
+		left = 0;
+		right = srcW - 1;
+		if(soundRight > soundLeft + 2)
+		{
+			if((soundLeft + soundRight) / 2 < srcW / 2)
+				left = std::min(srcW - 2, soundRight + 1);
+			else
+				right = std::max(1, soundLeft - 1);
+		}
+	}
+	left = std::max(0, std::min(srcW - 2, left));
+	right = std::max(left + 1, std::min(srcW - 1, right));
+
+	const int top = static_cast<int>(ui->videoFrameTopSlider->value() / 1000.0 * srcH + 0.5);
+	const int bottom = static_cast<int>((1.0 - ui->videoFrameBottomSlider->value() / 1000.0) * srcH + 0.5);
+	const int y1 = std::max(0, std::min(srcH - 2, std::min(top, bottom)));
+	const int y2 = std::max(y1 + 1, std::min(srcH - 1, std::max(top, bottom)));
+	return QRect(left, y1, right - left + 1, y2 - y1 + 1);
+}
+
+QSize MainWindow::SharedPictureSize() const
+{
+	const QRect rect = SharedPictureRect();
+	if(rect.width() < 2 || rect.height() < 2)
+		return QSize();
+	return rect.size();
+}
+
+void MainWindow::ApplySharedPictureSize(int width, int height)
+{
+	if(frameSizeSyncLock || !ui || !scan.inFile.IsReady())
+		return;
+	const int srcW = std::max(1, static_cast<int>(scan.inFile.Width()));
+	const int srcH = std::max(1, static_cast<int>(scan.inFile.Height()));
+	width = std::max(8, std::min(srcW, width));
+	height = std::max(8, std::min(srcH, height));
+	if(width % 2)
+		--width;
+	if(height % 2)
+		--height;
+	if(width < 8 || height < 8)
+		return;
+
+	QRect place = SharedPictureRect();
+	int left = place.isValid() ? place.left() : 0;
+	int top = place.isValid() ? place.top() : 0;
+	const int soundLeft = std::min(ui->leftSpinBox->value(), ui->rightSpinBox->value());
+	const int soundRight = std::max(ui->leftSpinBox->value(), ui->rightSpinBox->value());
+	int picLeft = 0;
+	int picRight = srcW;
+	if(soundRight > soundLeft + 2)
+	{
+		if((soundLeft + soundRight) / 2 < srcW / 2)
+			picLeft = std::min(srcW - 8, soundRight + 1);
+		else
+			picRight = std::max(8, soundLeft);
+	}
+	if(left < picLeft)
+		left = picLeft;
+	if(left + width > picRight)
+		left = std::max(picLeft, picRight - width);
+	if(left + width > srcW)
+		left = std::max(0, srcW - width);
+	if(top + height > srcH)
+		top = std::max(0, srcH - height);
+
+	frameSizeSyncLock = true;
+	{
+		QSignalBlocker b1(ui->leftPixSpinBox);
+		QSignalBlocker b2(ui->rightPixSpinBox);
+		QSignalBlocker b3(ui->leftPixSlider);
+		QSignalBlocker b4(ui->rightPixSlider);
+		QSignalBlocker b5(ui->videoFrameTopSlider);
+		QSignalBlocker b6(ui->videoFrameBottomSlider);
+		ui->leftPixSpinBox->setValue(left);
+		ui->leftPixSlider->setValue(left);
+		ui->rightPixSpinBox->setValue(left + width - 1);
+		ui->rightPixSlider->setValue(left + width - 1);
+		const int topTick = std::max(0, std::min(1000, static_cast<int>(top * 1000.0 / srcH + 0.5)));
+		const int bottomTick = std::max(0, std::min(1000,
+				static_cast<int>((srcH - (top + height)) * 1000.0 / srcH + 0.5)));
+		ui->videoFrameTopSlider->setValue(topTick);
+		ui->videoFrameBottomSlider->setValue(bottomTick);
+	}
+	UpdateVideoCropLabels();
+	GPU_Params_Update(1);
+	if(!framesnedeWindow.isNull())
+		framesnedeWindow->setCropPixelSize(width, height);
+	frameSizeSyncLock = false;
+	RefreshExtractSettingsSummary();
+}
+
+void MainWindow::PushSharedPictureSizeToCrop()
+{
+	if(frameSizeSyncLock || framesnedeWindow.isNull())
+		return;
+	if(!ui || !scan.inFile.IsReady())
+		return;
+	const int left = std::min(ui->leftPixSpinBox->value(), ui->rightPixSpinBox->value());
+	const int right = std::max(ui->leftPixSpinBox->value(), ui->rightPixSpinBox->value());
+	const int srcH = std::max(1, static_cast<int>(scan.inFile.Height()));
+	const int top = static_cast<int>(ui->videoFrameTopSlider->value() / 1000.0 * srcH + 0.5);
+	const int bottom = static_cast<int>((1.0 - ui->videoFrameBottomSlider->value() / 1000.0) * srcH + 0.5);
+	const int width = right - left + 1;
+	const int height = std::abs(bottom - top);
+	if(width < 8 || height < 8)
+		return;
+	frameSizeSyncLock = true;
+	framesnedeWindow->setCropPixelSize(width, height);
+	frameSizeSyncLock = false;
+}
+
+void MainWindow::ApplyExportFormatToPicture()
+{
+	if(!scan.inFile.IsReady())
+		return;
+	const int srcW = std::max(1, static_cast<int>(scan.inFile.Width()));
+	const int srcH = std::max(1, static_cast<int>(scan.inFile.Height()));
+	QSize size = SharedPictureSize();
+	int width = size.width();
+	int height = size.height();
+	const QSize resolution = VideoResolutionSizeForMode(videoResolutionMode);
+	const double aspect = VideoAspectRatioValueForMode(videoAspectRatioMode);
+	if(resolution.width() > 0 && resolution.height() > 0)
+	{
+		width = resolution.width();
+		height = resolution.height();
+		if(width > srcW)
+		{
+			height = std::max(8, static_cast<int>(height * (srcW / double(width)) + 0.5));
+			width = srcW;
+		}
+		if(height > srcH)
+		{
+			width = std::max(8, static_cast<int>(width * (srcH / double(height)) + 0.5));
+			height = srcH;
+		}
+	}
+	else if(aspect > 0.0 && width >= 8)
+	{
+		height = std::max(8, static_cast<int>(width / aspect + 0.5));
+		if(height > srcH)
+		{
+			height = srcH;
+			width = std::max(8, static_cast<int>(height * aspect + 0.5));
+		}
+	}
+	else
+		return;
+	ApplySharedPictureSize(width, height);
+}
+
+QRect MainWindow::ExportPictureRect(const FrameTexture *frame) const
+{
+	if(!frame || frame->width <= 1 || frame->height <= 1 || !ui)
+		return QRect();
+	QRect rect = SharedPictureRect();
+	if(!framesnedeWindow.isNull())
+	{
+		const QRect crop = framesnedeWindow->cropPixelRect();
+		if(crop.width() >= 8 && crop.height() >= 8)
+			rect = crop;
+	}
+	rect = rect.intersected(QRect(0, 0, frame->width, frame->height));
+	const int soundLeft = frame_window ?
+			std::min(static_cast<int>(frame_window->bounds[0]), static_cast<int>(frame_window->bounds[1])) :
+			std::min(ui->leftSpinBox->value(), ui->rightSpinBox->value());
+	const int soundRight = frame_window ?
+			std::max(static_cast<int>(frame_window->bounds[0]), static_cast<int>(frame_window->bounds[1])) :
+			std::max(ui->leftSpinBox->value(), ui->rightSpinBox->value());
+	rect = ClipRectAwayFromSoundtrack(rect, soundLeft, soundRight);
+	rect = rect.intersected(QRect(0, 0, frame->width, frame->height));
+	int w = rect.width();
+	int h = rect.height();
+	if(w % 2)
+		--w;
+	if(h % 2)
+		--h;
+	if(w < 2 || h < 2)
+		return QRect();
+	return QRect(rect.x(), rect.y(), w, h);
+}
+
 void MainWindow::UseCropOutputAsSource(const QString &folder)
 {
 	const QDir dir(folder);
@@ -13795,6 +14054,16 @@ void MainWindow::BindFrameSnedeLink()
 	framesnedeWindow->setOutputReadyHandler([this](const QString &folder) {
 		UseCropOutputAsSource(folder);
 	});
+	framesnedeWindow->setCropSizeHandler([this](int width, int height) {
+		if(frameSizeSyncLock)
+			return;
+		ApplySharedPictureSize(width, height);
+	});
+	const QSize cropSize = framesnedeWindow->cropPixelSize();
+	if(cropSize.width() >= 8 && cropSize.height() >= 8)
+		ApplySharedPictureSize(cropSize.width(), cropSize.height());
+	else
+		PushSharedPictureSizeToCrop();
 	if(!currentProjectFile.isEmpty())
 		framesnedeWindow->setLinkedAeoProject(currentProjectFile);
 }
@@ -15759,6 +16028,7 @@ void MainWindow::on_outputVideoSizeComboBox_currentIndexChanged(int index)
 			index, VIDEO_RESOLUTION_SOURCE, VIDEO_RESOLUTION_3840X2160);
 	SaveVideoExportSettings();
 	UpdateVideoExportControls();
+	ApplyExportFormatToPicture();
 }
 
 void MainWindow::on_outputFilenameTemplateEdit_editingFinished()
@@ -15958,6 +16228,7 @@ void MainWindow::on_videoExportResolutionComboBox_currentIndexChanged(int index)
 			index, VIDEO_RESOLUTION_SOURCE, VIDEO_RESOLUTION_3840X2160);
 	SaveVideoExportSettings();
 	UpdateVideoExportControls();
+	ApplyExportFormatToPicture();
 }
 
 void MainWindow::on_videoExportContainerComboBox_currentIndexChanged(int index)
@@ -15982,6 +16253,7 @@ void MainWindow::on_videoExportAspectRatioComboBox_currentIndexChanged(int index
 			index, VIDEO_ASPECT_RATIO_SOURCE, VIDEO_ASPECT_RATIO_2_76);
 	SaveVideoExportSettings();
 	UpdateVideoExportControls();
+	ApplyExportFormatToPicture();
 }
 
 void MainWindow::on_videoExportPresetComboBox_currentIndexChanged(int index)
