@@ -31,6 +31,7 @@
 #include <QByteArray>
 #include <QProcess>
 #include <QDebug>
+#include <QDialog>
 #include <QDialogButtonBox>
 #include <QSettings>
 #include <QVersionNumber>
@@ -119,6 +120,7 @@
 #include "extractdialog.h"
 #include "applanguage.h"
 #include "appfont.h"
+#include "appshortcuts.h"
 #include "buttonhelp.h"
 #include "framesnedewindow.h"
 
@@ -1626,13 +1628,13 @@ MainWindow::MainWindow(QWidget *parent) :
 	UpdateAdaptiveUiScale();
 	InstallAppTabs();
 	AppFont::applyAll();
-	QShortcut *aeoTabKey = new QShortcut(QKeySequence(Qt::Key_F1), this);
+	aeoTabKey = new QShortcut(AppShortcuts::sequence("aeo-tab"), this);
 	aeoTabKey->setContext(Qt::WindowShortcut);
 	connect(aeoTabKey, &QShortcut::activated, this, [this]() {
 		if(appTabs)
 			appTabs->setCurrentIndex(0);
 	});
-	QShortcut *cropTabKey = new QShortcut(QKeySequence(Qt::Key_F2), this);
+	cropTabKey = new QShortcut(AppShortcuts::sequence("crop-tab"), this);
 	cropTabKey->setContext(Qt::WindowShortcut);
 	connect(cropTabKey, &QShortcut::activated, this, [this]() { EnsureFrameSnede(); });
 
@@ -1720,30 +1722,32 @@ MainWindow::MainWindow(QWidget *parent) :
 			this, [this]() { this->RetryFailedQueueItems(); });
 
 	// Quick-access shortcuts for the most-used extraction actions.
-	QShortcut *extractShortcut = new QShortcut(QKeySequence("Ctrl+E"), this);
+	extractShortcut = new QShortcut(AppShortcuts::sequence("extract"), this);
 	connect(extractShortcut, &QShortcut::activated, this, [this]()
 	{
 		if(ui->extractGLButton->isEnabled())
 			ui->extractGLButton->click();
 	});
-	QShortcut *testRunShortcut = new QShortcut(QKeySequence("Ctrl+T"), this);
+	testRunShortcut = new QShortcut(AppShortcuts::sequence("test-run"), this);
 	connect(testRunShortcut, &QShortcut::activated, this, [this]()
 	{
 		if(ui->testRunExportButton->isEnabled())
 			ui->testRunExportButton->click();
 	});
-	QShortcut *enqueueShortcut = new QShortcut(QKeySequence("Ctrl+Shift+A"), this);
+	enqueueShortcut = new QShortcut(AppShortcuts::sequence("enqueue"), this);
 	connect(enqueueShortcut, &QShortcut::activated, this, [this]()
 	{
 		if(ui->enqueueButton->isEnabled())
 			ui->enqueueButton->click();
 	});
-	QShortcut *lastSettingsShortcut = new QShortcut(QKeySequence("Ctrl+L"), this);
+	lastSettingsShortcut = new QShortcut(AppShortcuts::sequence("last-settings"), this);
 	connect(lastSettingsShortcut, &QShortcut::activated, this, [this]()
 	{
 		if(ui->loadLastSettingsButton->isEnabled())
 			ui->loadLastSettingsButton->click();
 	});
+
+	applyShortcuts();
 
 	ui->extractGLButton->setToolTip(
 			tr("Start extractie (Ctrl+E)"));
@@ -12598,7 +12602,7 @@ void MainWindow::InstallFrameSnedeProjectMenu()
 
 void MainWindow::installLanguageChoice()
 {
-	if(!appTabs || languageBox)
+	if(!appTabs || languageButton)
 		return;
 	QWidget *corner = new QWidget(appTabs);
 	QHBoxLayout *cornerLayout = new QHBoxLayout(corner);
@@ -12608,26 +12612,64 @@ void MainWindow::installLanguageChoice()
 	helpBox->setObjectName("helpBox");
 	helpBox->setChecked(ButtonHelp::enabled());
 	helpBox->setToolTip(tr("Toon een korte uitleg als je de muis op een knop houdt."));
-	languageBox = new QComboBox(corner);
-	languageBox->setObjectName("languageBox");
-	languageBox->setMinimumWidth(148);
-	languageBox->addItem(QString("English"), QString("en"));
-	languageBox->addItem(QString("Nederlands"), QString("nl"));
-	const int index = languageBox->findData(AppLanguage::code());
-	languageBox->setCurrentIndex(index < 0 ? 0 : index);
+	languageButton = new QPushButton(QStringLiteral("Select language"), corner);
+	languageButton->setObjectName("languageButton");
 	cornerLayout->addWidget(helpBox);
-	cornerLayout->addWidget(languageBox);
+	cornerLayout->addWidget(languageButton);
 	appTabs->setCornerWidget(corner, Qt::TopRightCorner);
 	attachCropStatus();
 	connect(helpBox, &QCheckBox::toggled, this, [](bool on) {
 		ButtonHelp::setEnabled(on);
 	});
-	connect(languageBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
-			this, [this](int row) {
-		if(!languageBox || row < 0)
-			return;
-		AppLanguage::setCode(languageBox->itemData(row).toString());
+	connect(languageButton, &QPushButton::clicked, this, [this]() {
+		openLanguageSettings();
 	});
+}
+
+void MainWindow::openLanguageSettings()
+{
+	QDialog dialog(this);
+	dialog.setWindowTitle(tr("Language"));
+	QVBoxLayout *layout = new QVBoxLayout(&dialog);
+	QComboBox *choice = new QComboBox(&dialog);
+	choice->addItem(QString("English"), QString("en"));
+	choice->addItem(QString("Nederlands"), QString("nl"));
+	const int index = choice->findData(AppLanguage::code());
+	choice->setCurrentIndex(index < 0 ? 0 : index);
+	layout->addWidget(choice);
+	QDialogButtonBox *buttons = new QDialogButtonBox(QDialogButtonBox::Ok, &dialog);
+	layout->addWidget(buttons);
+	connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+	if(dialog.exec() == QDialog::Accepted)
+		AppLanguage::setCode(choice->itemData(choice->currentIndex()).toString());
+}
+
+void MainWindow::applyShortcuts()
+{
+	if(aeoTabKey)
+		aeoTabKey->setKey(AppShortcuts::sequence("aeo-tab"));
+	if(cropTabKey)
+		cropTabKey->setKey(AppShortcuts::sequence("crop-tab"));
+	if(extractShortcut)
+		extractShortcut->setKey(AppShortcuts::sequence("extract"));
+	if(testRunShortcut)
+		testRunShortcut->setKey(AppShortcuts::sequence("test-run"));
+	if(enqueueShortcut)
+		enqueueShortcut->setKey(AppShortcuts::sequence("enqueue"));
+	if(lastSettingsShortcut)
+		lastSettingsShortcut->setKey(AppShortcuts::sequence("last-settings"));
+	if(ui)
+	{
+		ui->actionOpen_Source->setShortcut(AppShortcuts::sequence("new-project"));
+		ui->actionLoad_Settings->setShortcut(AppShortcuts::sequence("open-project"));
+		ui->actionSave_Settings->setShortcut(AppShortcuts::sequence("save-project"));
+		ui->actionQuit->setShortcut(AppShortcuts::sequence("quit"));
+		ui->actionWaveform_Zoom->setShortcut(AppShortcuts::sequence("waveform-zoom"));
+		ui->actionShow_Overlap->setShortcut(AppShortcuts::sequence("show-overlap"));
+		ui->actionShow_Soundtrack_Only->setShortcut(AppShortcuts::sequence("soundtrack-only"));
+	}
+	if(!framesnedeWindow.isNull())
+		framesnedeWindow->applyShortcuts();
 }
 
 void MainWindow::attachCropStatus()
@@ -12651,7 +12693,10 @@ void MainWindow::attachCropStatus()
 	const bool crop = appTabs->currentWidget() == framesnedePage;
 	strip->setVisible(crop);
 	if(crop)
+	{
 		strip->setMinimumWidth(360);
+		framesnedeWindow->fitStatusToTabBar(appTabs->tabBar()->height());
+	}
 }
 
 void MainWindow::retranslateChrome()
@@ -12683,13 +12728,8 @@ void MainWindow::retranslateChrome()
 		frameOpenAction->setText(tr("Open project"));
 	if(frameCloseAction)
 		frameCloseAction->setText(tr("Close project"));
-	if(languageBox)
-	{
-		const QSignalBlocker block(languageBox);
-		const int index = languageBox->findData(AppLanguage::code());
-		if(index >= 0)
-			languageBox->setCurrentIndex(index);
-	}
+	if(languageButton)
+		languageButton->setText(QStringLiteral("Select language"));
 	if(helpBox)
 	{
 		helpBox->setText(tr("Help"));
@@ -14345,6 +14385,7 @@ void MainWindow::on_actionPreferences_triggered()
 		ApplyCompactModePreference();
 		UpdateAdaptiveUiScale();
 		AppFont::applyAll();
+		applyShortcuts();
 		if(previewDockWidget)
 			ApplyEmbeddedPreviewDockSizing(true);
 		ApplyProgramScreens();

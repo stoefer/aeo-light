@@ -896,6 +896,19 @@ static const Phrase kPhrases[] = {
 	{ "Bevestigen", "Confirm", "" },
 	{ "Annuleren", "Cancel", "" },
 	{ "Lettertype", "Font", "" },
+	{ "Lettertypekeuze", "Font choice", "" },
+	{ "Lettergrootte", "Font size", "" },
+	{ "Sneltoetsen", "Shortcuts", "" },
+	{ "Nieuw project", "New project", "" },
+	{ "Open project", "Open project", "" },
+	{ "Bewaar project", "Save project", "" },
+	{ "Afsluiten", "Quit", "" },
+	{ "Extractie", "Extraction", "" },
+	{ "Laatste instellingen", "Last settings", "" },
+	{ "Volgend tabblad", "Next tab", "" },
+	{ "Vorig tabblad", "Previous tab", "" },
+	{ "Ongedaan maken", "Undo", "" },
+	{ "Opnieuw", "Redo", "" },
 	{ "Groot", "Large", "" },
 	{ "Extra groot", "Extra large", "" },
 	{ "Voor 4K-schermen kun je een groter lettertype kiezen. Dat geldt voor alle teksten.", "For 4K screens you can choose a larger font. It applies to every text.", "" },
@@ -907,4 +920,4 @@ static const Phrase kPhrases[] = {
 	{ "%1 herstelde frames uitgesneden, %2 overgeslagen.", "%1 restored frames cropped, %2 skipped.", "" },
 	{ "Zet eerst de kant van de perforatie vast.", "Set the side of the perforation first.", "" },
 };
-static const int kPhraseCount = 907;
+static const int kPhraseCount = 920;

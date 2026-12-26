@@ -58,6 +58,7 @@ class MainWindow;
 }
 class QLabel;
 class QPushButton;
+class QShortcut;
 class QGroupBox;
 class QSlider;
 class QComboBox;
@@ -731,7 +732,15 @@ private:
 	void SaveSharedAeoProject(const QString &name);
 	QString sharedProjectName;
 	QTabWidget *appTabs = 0;
-	QComboBox *languageBox = 0;
+	QPushButton *languageButton = 0;
+	QShortcut *aeoTabKey = 0;
+	QShortcut *cropTabKey = 0;
+	QShortcut *extractShortcut = 0;
+	QShortcut *testRunShortcut = 0;
+	QShortcut *enqueueShortcut = 0;
+	QShortcut *lastSettingsShortcut = 0;
+	void applyShortcuts();
+	void openLanguageSettings();
 	QCheckBox *helpBox = 0;
 	QAction *frameNewAction = 0;
 	QAction *frameSaveAction = 0;

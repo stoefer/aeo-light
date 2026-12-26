@@ -37,6 +37,7 @@
 
 class QCheckBox;
 class QComboBox;
+class QShortcut;
 class QDoubleSpinBox;
 class QFormLayout;
 class QLabel;
@@ -87,6 +88,8 @@ public:
 	void applyStoredAeoSettings(const QJsonObject &project);
 	QWidget *statusStrip() const;
 	void keepStatusInWindow();
+	void fitStatusToTabBar(int height);
+	void applyShortcuts();
 	void reject() override;
 
 private:
@@ -374,6 +377,10 @@ private:
 	QLabel *scanEta = 0;
 	QLabel *dupEta = 0;
 	QLabel *statusEta = 0;
+	QShortcut *nextTabKey = 0;
+	QShortcut *prevTabKey = 0;
+	QShortcut *undoKeys = 0;
+	QShortcut *redoKeys = 0;
 	QLabel *dupSummary = 0;
 	QLabel *frameLabel = 0;
 	QLabel *statusLabel = 0;

@@ -73,6 +73,9 @@ void applyWidget(QWidget *widget, int percent)
 	}
 	const int base = widget->property("appFontBasePt").toInt();
 	QFont font = widget->font();
+	const QString chosen = AppFont::family();
+	if(!chosen.isEmpty())
+		font.setFamily(chosen);
 	if(widget->property("appFontBasePx").toBool())
 		font.setPixelSize(scaled(base, percent));
 	else
@@ -117,6 +120,24 @@ void AppFont::setPercent(int value)
 	applyAll();
 }
 
+QString AppFont::family()
+{
+	QSettings settings;
+	settings.beginGroup("ui");
+	const QString value = settings.value("font-family").toString().trimmed();
+	settings.endGroup();
+	return value;
+}
+
+void AppFont::setFamily(const QString &family)
+{
+	QSettings settings;
+	settings.beginGroup("ui");
+	settings.setValue("font-family", family.trimmed());
+	settings.endGroup();
+	applyAll();
+}
+
 void AppFont::apply(QWidget *root)
 {
 	if(!root)
@@ -136,6 +157,9 @@ void AppFont::applyAll()
 	applying = true;
 	rememberBaseFont();
 	QFont font = qApp->font();
+	const QString chosen = family();
+	if(!chosen.isEmpty())
+		font.setFamily(chosen);
 	font.setPointSize(scaled(basePointSize, percent()));
 	qApp->setFont(font);
 	const QWidgetList windows = qApp->topLevelWidgets();
