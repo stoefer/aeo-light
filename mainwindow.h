@@ -723,6 +723,7 @@ private:
 	void ShowSharedProjectName(const QString &name);
 	void ApplySharedAeoSettings(const QString &settings);
 	void UseCropOutputAsSource(const QString &folder);
+	void SaveSharedAeoProject(const QString &name);
 	QString sharedProjectName;
 	QTabWidget *appTabs = 0;
 	QComboBox *languageBox = 0;

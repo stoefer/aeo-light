@@ -159,11 +159,11 @@ public:
 public:
 #ifdef USELIBAV
 	FilmScan()
-		: name(NULL), path(NULL), fnbuf(NULL),
+		: name(NULL), path(NULL), fnbuf(NULL), srcFormat(SOURCE_UNKNOWN),
 		firstFrame(0), numFrames(0), width(0), height(0), vid(NULL)	{} ;
 #else
 	FilmScan()
-		: name(NULL), path(NULL), fnbuf(NULL),
+		: name(NULL), path(NULL), fnbuf(NULL), srcFormat(SOURCE_UNKNOWN),
 		firstFrame(0), numFrames(0), width(0), height(0) {} ;
 #endif
 	FilmScan(const std::string filename) { Source(filename); };

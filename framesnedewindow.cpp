@@ -10448,6 +10448,11 @@ QString FrameSnedeWindow::linkedProjectName() const
 	return projectSaved ? projectName : QString();
 }
 
+QString FrameSnedeWindow::projectFolder() const
+{
+	return projectsFolder;
+}
+
 void FrameSnedeWindow::setLinkedAeoProject(const QString &path)
 {
 	linkedAeoProject = path.trimmed();
@@ -10885,6 +10890,9 @@ void FrameSnedeWindow::refreshProjects()
 		return;
 	send("GET", "/api/projects", QByteArray(),
 			[this](const QJsonObject &result) {
+		const QString folder = result.value("folder").toString();
+		if(!folder.isEmpty())
+			projectsFolder = folder;
 		applyProjectList(result.value("projects").toArray());
 	},
 			[this](const QString &) {});
@@ -11175,6 +11183,8 @@ bool FrameSnedeWindow::saveOpenProject()
 		return false;
 	}
 	lastProjectPayload = QJsonDocument(body).toJson(QJsonDocument::Compact);
+	if(sharedNameHandler && !projectName.isEmpty())
+		sharedNameHandler(projectName);
 	return true;
 }
 
@@ -11245,6 +11255,9 @@ bool FrameSnedeWindow::newProjectNamed(const QString &name)
 		setStatus(error, true);
 		return false;
 	}
+	const QString folder = saved.value("folder").toString();
+	if(!folder.isEmpty())
+		projectsFolder = folder;
 	const QString created = saved.value("name").toString();
 	if(created.isEmpty())
 		return false;
@@ -11307,6 +11320,9 @@ void FrameSnedeWindow::newProject()
 		setStatus(error, true);
 		return;
 	}
+	const QString folder = saved.value("folder").toString();
+	if(!folder.isEmpty())
+		projectsFolder = folder;
 	const QString created = saved.value("name").toString();
 	if(created.isEmpty())
 	{
@@ -11432,6 +11448,8 @@ bool FrameSnedeWindow::saveLinkedProject()
 	lastProjectPayload = QJsonDocument(projectPayload()).toJson(QJsonDocument::Compact);
 	if(rememberLinkHandler && !projectName.isEmpty())
 		rememberLinkHandler(projectName);
+	if(sharedNameHandler && !projectName.isEmpty())
+		sharedNameHandler(projectName);
 	const QString message = saved.value("message").toString();
 	setStatus(message.isEmpty() ? tr("Project bewaard.") : message, false);
 	refreshProjects();

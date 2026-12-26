@@ -62,6 +62,7 @@ class FrameSnedeWindow : public QDialog
 public:
 	explicit FrameSnedeWindow(const QString &folder, QWidget *parent = 0, bool asPage = false);
 	QString linkedProjectName() const;
+	QString projectFolder() const;
 	bool hasOpenFolder() const;
 	bool saveLinkedProject();
 	void newProject();
@@ -299,6 +300,7 @@ private:
 
 	QString appFolder;
 	QString projectName;
+	QString projectsFolder;
 	QString linkedAeoProject;
 	std::function<void(const QString &)> openAeoHandler;
 	std::function<void(const QString &)> rememberLinkHandler;

@@ -78,6 +78,13 @@ def test_a_project_can_be_renamed_deleted_and_ranked(tmp_path: Path, monkeypatch
     assert [item["name"] for item in list_projects()] == ["Gamma", "Alfa"]
     delete_project("Alfa")
     assert [item["name"] for item in list_projects()] == ["Gamma"]
+    folder = tmp_path / "projecten"
+    (folder / "Gamma.aeo").write_text("AEO-Light Project Settings\n", encoding="utf-8")
+    assert rename_project("Gamma", "Delta") == "Delta"
+    assert (folder / "Delta.aeo").is_file()
+    assert not (folder / "Gamma.aeo").exists()
+    delete_project("Delta")
+    assert not (folder / "Delta.aeo").exists()
 
 
 def test_a_new_project_keeps_later_actions(tmp_path: Path, monkeypatch):
