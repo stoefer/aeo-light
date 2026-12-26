@@ -6,6 +6,7 @@ from pathlib import Path
 
 from framesnede.project import (
     clean_aeo_project,
+    clean_aeo_settings,
     create_project,
     default_project_name,
     delete_project,
@@ -102,9 +103,12 @@ def test_a_new_project_keeps_later_actions(tmp_path: Path, monkeypatch):
     loaded = load_project("Filmrol")
     assert loaded["input_dir"] == str(source.resolve())
     assert loaded["offsets"]["right"] == 40
+    settings = "AEO-Light Project Settings\nLift = 7\n"
+    _save_project({"partial": True, "name": "Filmrol", "aeo_settings": settings})
     kept = _save_project({"partial": True, "name": "Filmrol", "input_dir": str(source)})
     assert kept["name"] == "Filmrol"
     assert load_project("Filmrol")["offsets"]["right"] == 40
+    assert load_project("Filmrol")["aeo_settings"] == settings
     try:
         create_project("Filmrol")
     except ValueError as error:
@@ -120,6 +124,9 @@ def test_an_aeo_light_path_is_kept_with_the_project(tmp_path: Path, monkeypatch)
     path = r"D:\Projecten\Jericho.aeo"
     assert clean_aeo_project(path) == path
     assert clean_aeo_project("regel\nerna") == ""
+    settings = "AEO-Light Project Settings\nLift = 4\n"
+    assert clean_aeo_settings(settings) == settings
+    assert clean_aeo_settings("geen project") == ""
     saved = {
         "version": 1,
         "name": "Jericho",

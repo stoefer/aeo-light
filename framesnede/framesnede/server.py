@@ -1230,6 +1230,10 @@ def _save_project(payload: dict) -> dict:
         aeo_project = project_store.clean_aeo_project(payload.get("aeo_project"))
     else:
         aeo_project = project_store.clean_aeo_project(previous.get("aeo_project"))
+    if "aeo_settings" in payload:
+        aeo_settings = project_store.clean_aeo_settings(payload.get("aeo_settings"))
+    else:
+        aeo_settings = project_store.clean_aeo_settings(previous.get("aeo_settings"))
     stored = {
         "version": 1,
         "name": name,
@@ -1272,6 +1276,7 @@ def _save_project(payload: dict) -> dict:
         "pair": pair,
         "frame_fixes": frame_fixes,
         "aeo_project": aeo_project,
+        "aeo_settings": aeo_settings,
         "done": done,
         "total": total,
         "remaining": remaining,

@@ -216,6 +216,17 @@ def list_projects() -> list[dict]:
     return items
 
 
+def clean_aeo_settings(raw) -> str:
+    """AEO-Light-instellingen die bij dit project horen."""
+
+    text = str(raw or "")
+    if not text.startswith("AEO-Light Project Settings"):
+        return ""
+    if len(text) > 2_000_000 or "\x00" in text:
+        return ""
+    return text
+
+
 def clean_aeo_project(raw) -> str:
     """Pad van het AEO-Light-project, of leeg als het geen pad is."""
 
