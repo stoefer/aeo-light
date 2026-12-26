@@ -95,6 +95,11 @@
 #include <QFontMetrics>
 #include <QGroupBox>
 #include <QMargins>
+#include <QThread>
+#include <QEventLoop>
+#include <QPrinter>
+#include <QPrintDialog>
+#include <QTextDocument>
 
 #include <cstdio>
 #include <exception>
@@ -1164,6 +1169,19 @@ static void EncodeVideoWithExternalFfmpeg(const QString &frameDir,
 		}
 		updateFfmpegProgress();
 		qApp->processEvents();
+		WaitWhileExtractPaused(progress);
+		if(extractStopRequested)
+		{
+			ffmpeg.terminate();
+			if(!ffmpeg.waitForFinished(2000))
+			{
+				ffmpeg.kill();
+				ffmpeg.waitForFinished(2000);
+			}
+			if(wasCanceled) *wasCanceled = true;
+			requestCancel = true;
+			return;
+		}
 		if(allowCancel && progress && progress->wasCanceled())
 		{
 			if(!ConfirmExtractionCancel(
@@ -1444,6 +1462,7 @@ MainWindow::MainWindow(QWidget *parent) :
 			ResetExtractSectionToFactoryDefaults();
 		});
 	}
+	InstallExtractRunControls();
 	if(ui->tab_3 && ui->horizontalLayout_3 && ui->viewOptionsLayout)
 	{
 		// Move View options from the global bottom strip into Extract A/V.
@@ -1759,6 +1778,7 @@ MainWindow::MainWindow(QWidget *parent) :
 
 	applyShortcuts();
 
+	ui->extractGLButton->setText(tr("Exporteren"));
 	ui->extractGLButton->setToolTip(
 			tr("Start extractie (Ctrl+E)"));
 	ui->testRunExportButton->setToolTip(
@@ -1925,6 +1945,151 @@ void MainWindow::CaptureUiScaleBaseGeometry()
 	uiScaleGeometryCaptured = true;
 }
 
+bool MainWindow::AudioOutputEnabled() const
+{
+	return !ui || !ui->outputAudioCheckBox || ui->outputAudioCheckBox->isChecked();
+}
+
+void MainWindow::InstallExtractRunControls()
+{
+	if(!ui || !ui->tab_3 || !ui->horizontalLayout_6 || extractPauseButton)
+		return;
+
+	extractPauseButton = new QPushButton(tr("Pauze"), ui->horizontalLayoutWidget_3);
+	extractStopButton = new QPushButton(tr("Stop"), ui->horizontalLayoutWidget_3);
+	extractContinueButton = new QPushButton(tr("Ga verder"), ui->horizontalLayoutWidget_3);
+	extractPauseButton->setStyleSheet(
+			"QPushButton { background-color: #c9a227; border: 1px solid #e0bc45; color: #1a1a1a; font-weight: 600; }"
+			"QPushButton:disabled { background-color: #2f2f2f; border: 1px solid #444444; color: #888888; }");
+	extractStopButton->setStyleSheet(
+			"QPushButton { background-color: #a33b3b; border: 1px solid #c45a5a; color: #ffffff; font-weight: 600; }"
+			"QPushButton:disabled { background-color: #2f2f2f; border: 1px solid #444444; color: #888888; }");
+	extractContinueButton->setStyleSheet(
+			"QPushButton { background-color: #2f5f9f; border: 1px solid #4f78b4; color: #ffffff; font-weight: 600; }"
+			"QPushButton:disabled { background-color: #2f2f2f; border: 1px solid #444444; color: #888888; }");
+	extractPauseButton->setToolTip(tr("Pauzeer de lopende export."));
+	extractStopButton->setToolTip(tr("Stop de lopende export."));
+	extractContinueButton->setToolTip(tr("Hervat de gepauzeerde export."));
+	ui->horizontalLayout_6->addWidget(extractPauseButton);
+	ui->horizontalLayout_6->addWidget(extractStopButton);
+	ui->horizontalLayout_6->addWidget(extractContinueButton);
+	connect(extractPauseButton, &QPushButton::clicked, this, [this]() {
+		if(!extractRunning)
+			return;
+		extractPaused = true;
+		UpdateExtractRunButtons();
+	});
+	connect(extractContinueButton, &QPushButton::clicked, this, [this]() {
+		extractPaused = false;
+		UpdateExtractRunButtons();
+	});
+	connect(extractStopButton, &QPushButton::clicked, this, [this]() {
+		if(!extractRunning)
+			return;
+		extractStopRequested = true;
+		extractPaused = false;
+		requestCancel = true;
+		UpdateExtractRunButtons();
+	});
+
+	extractSettingsGroupBox = new QGroupBox(tr("Instellingen"), ui->tab_3);
+	extractSettingsGroupBox->setObjectName("extractSettingsGroupBox");
+	QVBoxLayout *summaryLayout = new QVBoxLayout(extractSettingsGroupBox);
+	summaryLayout->setContentsMargins(8, 16, 8, 8);
+	summaryLayout->setSpacing(6);
+	extractSettingsSummary = new QTextEdit(extractSettingsGroupBox);
+	extractSettingsSummary->setReadOnly(true);
+	extractSettingsPrintButton = new QPushButton(tr("Afdrukken"), extractSettingsGroupBox);
+	extractSettingsPrintButton->setToolTip(tr("Druk de huidige extractie-instellingen af."));
+	summaryLayout->addWidget(extractSettingsSummary, 1);
+	summaryLayout->addWidget(extractSettingsPrintButton, 0, Qt::AlignRight);
+	connect(extractSettingsPrintButton, &QPushButton::clicked, this, [this]() {
+		PrintExtractSettingsSummary();
+	});
+	if(ui->outputAudioCheckBox)
+		ui->outputAudioCheckBox->setToolTip(
+				tr("Schrijf het WAV-bestand. Uit laat de video toch met geluid starten."));
+	UpdateExtractRunButtons();
+	UpdateExtractOutputControls();
+}
+
+void MainWindow::UpdateExtractRunButtons()
+{
+	if(ui && ui->extractGLButton)
+		ui->extractGLButton->setEnabled(!extractRunning);
+	if(extractPauseButton)
+		extractPauseButton->setEnabled(extractRunning && !extractPaused);
+	if(extractStopButton)
+		extractStopButton->setEnabled(extractRunning);
+	if(extractContinueButton)
+		extractContinueButton->setEnabled(extractRunning && extractPaused);
+}
+
+void MainWindow::WaitWhileExtractPaused(QProgressDialog *progress)
+{
+	while(extractPaused && !extractStopRequested && !requestCancel)
+	{
+		if(progress)
+			progress->setLabelText(tr("Extractie gepauzeerd. Kies Ga verder of Stop."));
+		UpdateExtractRunButtons();
+		qApp->processEvents(QEventLoop::AllEvents, 50);
+		QThread::msleep(40);
+	}
+}
+
+void MainWindow::RefreshExtractSettingsSummary()
+{
+	if(!extractSettingsSummary || !ui)
+		return;
+
+	QStringList lines;
+	lines << tr("Frame In") + QString(": %1").arg(ui->frameInSpinBox->value());
+	lines << tr("Frame Out") + QString(": %1").arg(ui->frameOutSpinBox->value());
+	lines << tr("Sampling Rate") + QString(": %1").arg(ui->filerate_PD->currentText());
+	lines << tr("Bit Depth") + QString(": %1").arg(ui->bitDepthComboBox->currentText());
+	lines << tr("Voorloop van de") + QString(": %1").arg(ui->advance_CB->currentText());
+	lines << tr("Audio kwaliteit") + QString(": %1").arg(ui->audioQualityPresetComboBox->currentText());
+	lines << tr("Audio only kwaliteit") + QString(": %1").arg(ui->audioOnlyQualityPresetComboBox->currentText());
+	lines << tr("Audio-output WAV") + QString(": %1").arg(
+			AudioOutputEnabled() ? tr("Aan") : tr("Uit"));
+	lines << tr("Audio output") + QString(": %1").arg(ui->audioOutputFilenameEdit->text());
+	lines << tr("Output video") + QString(": %1").arg(
+			ui->outputVideoCheckBox->isChecked() ? tr("Aan") : tr("Uit"));
+	lines << tr("Video output") + QString(": %1").arg(ui->videoOutputFilenameEdit->text());
+	lines << tr("Video size") + QString(": %1").arg(ui->outputVideoSizeComboBox->currentText());
+	lines << tr("Naam-template") + QString(": %1").arg(ui->outputFilenameTemplateEdit->text());
+	lines << tr("Bestaand bestand") + QString(": %1").arg(ui->outputConflictModeComboBox->currentText());
+	lines << tr("Export rapport") + QString(": %1").arg(ui->outputExportReportModeComboBox->currentText());
+	if(ui->videoFrameTopSlider)
+		lines << tr("Video Top/Bottom") + QString(": %1 / %2").arg(
+				ui->videoFrameTopSlider->value()).arg(ui->videoFrameBottomSlider->value());
+	if(stabilizationMethodCombo)
+		lines << tr("Stabilisatiemethode") + QString(": %1").arg(stabilizationMethodCombo->currentText());
+	lines << QString("Lift / Gamma / Gain: %1 / %2 / %3").arg(
+			ui->liftSlider->value()).arg(
+			ui->gammaSlider->value()).arg(
+			ui->gainSlider->value());
+	if(imageBrightnessSlider && imageContrastSlider)
+		lines << tr("Helderheid") + QString(" / ") + tr("Contrast") + QString(": %1 / %2").arg(
+				imageBrightnessSlider->value()).arg(imageContrastSlider->value());
+	extractSettingsSummary->setPlainText(lines.join("\n"));
+}
+
+void MainWindow::PrintExtractSettingsSummary()
+{
+	RefreshExtractSettingsSummary();
+	if(!extractSettingsSummary)
+		return;
+	QPrinter printer(QPrinter::HighResolution);
+	QPrintDialog dialog(&printer, this);
+	dialog.setWindowTitle(tr("Afdrukken"));
+	if(dialog.exec() != QDialog::Accepted)
+		return;
+	QTextDocument document;
+	document.setPlainText(extractSettingsSummary->toPlainText());
+	document.print(&printer);
+}
+
 void MainWindow::PositionExtractTabAuxSections()
 {
 	if(!ui || !ui->tab_3) return;
@@ -1935,18 +2100,28 @@ void MainWindow::PositionExtractTabAuxSections()
 			std::max(ui->tab_3->width(), ui->tabWidget ? ui->tabWidget->width() - 8 : 0) -
 					(2 * margin));
 	int nextY = margin;
+	if(ui->layoutWidget1)
+	{
+		QRect formRect = ui->layoutWidget1->geometry();
+		formRect.setX(margin);
+		formRect.setWidth(tabWidth);
+		formRect.setHeight(std::max(formRect.height(), ui->layoutWidget1->sizeHint().height()));
+		ui->layoutWidget1->setGeometry(formRect);
+		nextY = formRect.bottom() + gap;
+	}
+	if(ui->horizontalLayoutWidget_3)
+	{
+		const int buttonHeight = 68;
+		ui->horizontalLayoutWidget_3->setGeometry(margin, nextY, tabWidth, buttonHeight);
+		nextY += buttonHeight + gap;
+	}
 	if(ui->extractOutputGroupBox)
 	{
 		QGroupBox *output = ui->extractOutputGroupBox;
 		int hinted = output->minimumSizeHint().height();
-		if(hinted < output->height() || hinted > 480)
-			hinted = output->height();
-		if(output->height() < hinted)
-		{
-			QRect outputRect = output->geometry();
-			outputRect.setHeight(hinted);
-			output->setGeometry(outputRect);
-		}
+		if(hinted < 180 || hinted > 480)
+			hinted = std::max(226, output->sizeHint().height());
+		output->setGeometry(margin, nextY, tabWidth, hinted);
 		nextY = output->geometry().bottom() + gap + 1;
 	}
 
@@ -1977,6 +2152,14 @@ void MainWindow::PositionExtractTabAuxSections()
 				tabWidth,
 				sampleHeight);
 		nextY += sampleHeight + margin;
+	}
+
+	if(extractSettingsGroupBox)
+	{
+		RefreshExtractSettingsSummary();
+		const int summaryHeight = 168;
+		extractSettingsGroupBox->setGeometry(margin, nextY, tabWidth, summaryHeight);
+		nextY += summaryHeight + margin;
 	}
 
 	if(ui->tabWidget)
@@ -3835,10 +4018,11 @@ void MainWindow::FillControlPanelToWindow()
 			if(!child || child->isHidden())
 				continue;
 			QRect childRect = child->geometry();
-			const bool widePanel = childRect.width() >= 360 ||
-					childRect.right() >= 560;
+			const bool widePanel = childRect.width() >= 200 ||
+					childRect.right() >= 360;
 			if(!widePanel)
 				continue;
+			childRect.setX(std::min(childRect.x(), margin));
 			childRect.setWidth(std::max(160, pageWidth - childRect.x() - margin));
 			child->setGeometry(childRect);
 		}
@@ -4623,6 +4807,7 @@ void MainWindow::SaveDefaultsAudio()
 	settings.setValue("time-code-advance", ui->advance_CB->currentText());
 	settings.setValue("sidecar", ui->xmlSidecarComboBox->currentText());
 	settings.setValue("output-audio-file", ui->audioOutputFilenameEdit->text());
+	settings.setValue("output-audio-enabled", AudioOutputEnabled());
 	settings.setValue("output-video-enabled", ui->outputVideoCheckBox->isChecked());
 	settings.setValue("output-video-file", ui->videoOutputFilenameEdit->text());
 	settings.setValue("output-name-template", ui->outputFilenameTemplateEdit->text());
@@ -4800,6 +4985,9 @@ void MainWindow::LoadDefaults()
 
 	ui->audioOutputFilenameEdit->setText(
 			settings.value("output-audio-file", "").toString());
+	if(ui->outputAudioCheckBox)
+		ui->outputAudioCheckBox->setChecked(
+				settings.value("output-audio-enabled", true).toBool());
 	ui->outputVideoCheckBox->setChecked(
 			settings.value("output-video-enabled", false).toBool());
 	ui->videoOutputFilenameEdit->setText(
@@ -5767,6 +5955,7 @@ bool MainWindow::saveproject(QTextStream &out)
 			<<ui->queueBatchReportModeComboBox->currentIndex()<<"\n";
 	out<<"Overlap Lock = "<<int(ui->HeightCalculateBtn->isChecked())<<"\n";
 	out<<"Audio Output = "<<ui->audioOutputFilenameEdit->text()<<"\n";
+	out<<"Output Audio = "<<int(AudioOutputEnabled())<<"\n";
 	out<<"Output Video = "<<int(ui->outputVideoCheckBox->isChecked())<<"\n";
 	out<<"Video Output = "<<ui->videoOutputFilenameEdit->text()<<"\n";
 	out<<"Audio Quality Preset = "
@@ -7088,6 +7277,8 @@ bool MainWindow::LoadProjectSettings(QString fn)
 
 		if (key == "Audio Output")
 			ui->audioOutputFilenameEdit->setText(value);
+		if (key == "Output Audio" && ui->outputAudioCheckBox)
+			ui->outputAudioCheckBox->setChecked(value.toInt());
 		if (key == "Output Video")
 			ui->outputVideoCheckBox->setChecked(value.toInt());
 		if (key == "Video Output")
@@ -8380,6 +8571,9 @@ void MainWindow::ApplyHorizontalPictureStabilizationForFrame(int frameNum)
 
 void MainWindow::UpdateExtractOutputControls()
 {
+	const bool outputAudio = AudioOutputEnabled();
+	ui->audioOutputFilenameEdit->setEnabled(outputAudio);
+	ui->audioOutputBrowseButton->setEnabled(outputAudio);
 	const bool outputVideo = ui->outputVideoCheckBox->isChecked();
 	ui->videoOutputFilenameEdit->setEnabled(outputVideo);
 	ui->videoOutputBrowseButton->setEnabled(outputVideo);
@@ -8484,6 +8678,9 @@ void MainWindow::LoadExtractOutputSettings()
 	settings.beginGroup("extraction");
 	ui->audioOutputFilenameEdit->setText(
 			settings.value("output-audio-file", "").toString());
+	if(ui->outputAudioCheckBox)
+		ui->outputAudioCheckBox->setChecked(
+				settings.value("output-audio-enabled", true).toBool());
 	ui->outputVideoCheckBox->setChecked(
 			settings.value("output-video-enabled", false).toBool());
 	ui->videoOutputFilenameEdit->setText(
@@ -8524,6 +8721,7 @@ void MainWindow::SaveExtractOutputSettings() const
 	QSettings settings;
 	settings.beginGroup("extraction");
 	settings.setValue("output-audio-file", ui->audioOutputFilenameEdit->text());
+	settings.setValue("output-audio-enabled", AudioOutputEnabled());
 	settings.setValue("output-video-enabled", ui->outputVideoCheckBox->isChecked());
 	settings.setValue("output-video-file", ui->videoOutputFilenameEdit->text());
 	settings.setValue("output-name-template", ui->outputFilenameTemplateEdit->text());
@@ -8939,7 +9137,11 @@ void MainWindow::RunProjectHealthCheck()
 	}
 
 	const QString audioPath = ui->audioOutputFilenameEdit->text().trimmed();
-	if(audioPath.isEmpty())
+	if(!AudioOutputEnabled())
+	{
+		okLines << tr("Audio-output WAV") + QString(": ") + tr("Uit");
+	}
+	else if(audioPath.isEmpty())
 	{
 		warnLines << tr("Audio outputpad is nog leeg.");
 	}
@@ -10036,6 +10238,18 @@ bool MainWindow::extractGL(QString filename, bool doTimer,
 	meta.codingHistory = QString("A=PCM,F=%1,W=%2,M=%3,T=AEO-Light").
 			arg(samplingRate).arg(bitDepth).arg(stereo);
 
+	keepAudioOutputFile = AudioOutputEnabled();
+	const bool outputVideoWanted = ui->outputVideoCheckBox->isChecked();
+	if(!keepAudioOutputFile && !outputVideoWanted)
+	{
+		QMessageBox::warning(
+				this,
+				tr("Exporteren"),
+				tr("Zet Audio output of Output video aan."));
+		lastExtractFailureReason = tr("Zet Audio output of Output video aan.");
+		return false;
+	}
+
 	// Ask for output filename
 	if(filename.isEmpty())
 	{
@@ -10058,22 +10272,33 @@ bool MainWindow::extractGL(QString filename, bool doTimer,
 			expDir = this->prevExportDir;
 		}
 
-		filename = ui->audioOutputFilenameEdit->text().trimmed();
-		if(filename.isEmpty())
+		if(keepAudioOutputFile)
 		{
-			const QString suggestedAudio = BuildOutputNameFromTemplate(".wav");
-			filename = QFileDialog::getSaveFileName(
-					this, tr("Export audio to"),
-					QDir(expDir).filePath(suggestedAudio), "*.wav");
+			filename = ui->audioOutputFilenameEdit->text().trimmed();
 			if(filename.isEmpty())
 			{
-				lastExtractFailureReason = tr("Geen audio-outputbestand gekozen.");
-				return false;
+				const QString suggestedAudio = BuildOutputNameFromTemplate(".wav");
+				filename = QFileDialog::getSaveFileName(
+						this, tr("Export audio to"),
+						QDir(expDir).filePath(suggestedAudio), "*.wav");
+				if(filename.isEmpty())
+				{
+					lastExtractFailureReason = tr("Geen audio-outputbestand gekozen.");
+					return false;
+				}
+				ui->audioOutputFilenameEdit->setText(filename);
 			}
-			ui->audioOutputFilenameEdit->setText(filename);
+			this->prevExportDir = QFileInfo(filename).absolutePath();
+			WriteLastExportDirMain("last-audio-export", this->prevExportDir);
 		}
-		this->prevExportDir = QFileInfo(filename).absolutePath();
-		WriteLastExportDirMain("last-audio-export", this->prevExportDir);
+		else
+		{
+			filename = QDir(ExportTempRoot()).filePath(
+					QString("aeo-video-audio-%1.wav")
+							.arg(QDateTime::currentMSecsSinceEpoch()));
+			if(this->prevExportDir.isEmpty())
+				this->prevExportDir = expDir;
+		}
 
 		const bool outputVideo = ui->outputVideoCheckBox->isChecked();
 		if(outputVideo)
@@ -10166,6 +10391,21 @@ bool MainWindow::extractGL(QString filename, bool doTimer,
 		this->currentMeta = &meta;
 		batch = false;
 	}
+	else if(!keepAudioOutputFile)
+	{
+		filename = QDir(ExportTempRoot()).filePath(
+				QString("aeo-video-audio-%1.wav")
+						.arg(QDateTime::currentMSecsSinceEpoch()));
+		if(outputVideoWanted && videoFilename.isEmpty())
+		{
+			videoFilename = ui->videoOutputFilenameEdit->text().trimmed();
+			if(videoFilename.isEmpty())
+			{
+				lastExtractFailureReason = tr("Geen video-outputbestand gekozen.");
+				return false;
+			}
+		}
+	}
 
 	if(autoNumberOutputs)
 	{
@@ -10191,6 +10431,12 @@ bool MainWindow::extractGL(QString filename, bool doTimer,
 
 	if(!ConfirmExportDiskSpace(filename, videoFilename, numFrames))
 		return false;
+
+	extractRunning = true;
+	extractPaused = false;
+	extractStopRequested = false;
+	requestCancel = false;
+	UpdateExtractRunButtons();
 
 	QElapsedTimer timer;
 	timer.start();
@@ -10225,13 +10471,15 @@ bool MainWindow::extractGL(QString filename, bool doTimer,
 			timingMsg = tr("Sound extraction completed successfully.");
 		}
 
+		const QString sidecarBase = (!keepAudioOutputFile && !videoFilename.isEmpty()) ?
+				videoFilename : filename;
 		if(!skipSidecarWrite &&
 				ui->xmlSidecarComboBox->currentText() == "Premis")
 		{
 			write_premis_xml(
-					(filename + QString(".xml")).toStdString().c_str(),
+					(sidecarBase + QString(".xml")).toStdString().c_str(),
 					*frame_window, this->scan.inFile,
-					filename.toStdString().c_str(),
+					sidecarBase.toStdString().c_str(),
 					firstFrame, numFrames
 			);
 		}
@@ -10239,9 +10487,9 @@ bool MainWindow::extractGL(QString filename, bool doTimer,
 				ui->xmlSidecarComboBox->currentText() == "MODS")
 		{
 			write_mods_xml(
-					(filename + QString(".xml")).toStdString().c_str(),
+					(sidecarBase + QString(".xml")).toStdString().c_str(),
 					*frame_window, this->scan.inFile,
-					filename.toStdString().c_str(),
+					sidecarBase.toStdString().c_str(),
 					firstFrame, numFrames
 			);
 		}
@@ -10363,6 +10611,14 @@ bool MainWindow::extractGL(QString filename, bool doTimer,
 
 	if(!folderToOpen.isEmpty())
 		QDesktopServices::openUrl(QUrl::fromLocalFile(folderToOpen));
+
+	if(!keepAudioOutputFile && !filename.isEmpty())
+		QFile::remove(filename);
+
+	extractRunning = false;
+	extractPaused = false;
+	extractStopRequested = false;
+	UpdateExtractRunButtons();
 
 	return success;
 }
@@ -11848,7 +12104,7 @@ bool MainWindow::WriteAudioToFile(const char *fn, const char *videoFn,
 	QProgressDialog progress(
 			exportingVideo ? "Extracting Audio/Video..." : "Extracting Audio...",
 			"Cancel",0,numFrames);
-	progress.setWindowModality(Qt::WindowModal);
+	progress.setWindowModality(Qt::NonModal);
 	progress.setWindowTitle(
 			exportingVideo ? "Extracting Audio/Video..." : "Extracting Audio...");
 	progress.setMinimumDuration(0);
@@ -12114,6 +12370,13 @@ bool MainWindow::WriteAudioToFile(const char *fn, const char *videoFn,
 		{
 			for (long a = 2; a<= numFrames; a++)
 			{
+				WaitWhileExtractPaused(&progress);
+				if(extractStopRequested || requestCancel)
+				{
+					this->requestCancel = true;
+					stoppedEarlyByUser = true;
+					break;
+				}
 				traceCurrentOperation = "Load Texture";\
 				if (a + firstFrame > this->scan.inFile.NumFrames()-1 )
 				{
@@ -12214,9 +12477,10 @@ bool MainWindow::WriteAudioToFile(const char *fn, const char *videoFn,
 				updateProgressUi(a, videoFn ? "Audio + Video Rendering..." : "Audio Rendering...");
 				traceCurrentOperation = "Process GUI events";
 
-				if(progress.wasCanceled())
+				if(extractStopRequested || requestCancel || progress.wasCanceled())
 				{
-					if(!ConfirmExtractionCancel(progress,
+					if(!extractStopRequested && !requestCancel &&
+							!ConfirmExtractionCancel(progress,
 								static_cast<int>(progressFramesShown), progressStatusText))
 					{
 						continue;
@@ -12936,9 +13200,18 @@ void MainWindow::ApplyAeoSplitSizes()
 		return;
 
 	const int total = std::max(aeoSplit->width(), width() - 24);
-	const int leftMin = (total <= 1440) ? 420 : 520;
-	int left = total / 2;
-	left = std::max(leftMin, std::min(left, total - 280));
+	int neededLeft = 920;
+	if(ui && ui->extractOutputGroupBox)
+		neededLeft = std::max(neededLeft, ui->extractOutputGroupBox->minimumSizeHint().width() + 36);
+	if(ui && ui->horizontalLayoutWidget_3)
+		neededLeft = std::max(neededLeft, ui->horizontalLayoutWidget_3->minimumSizeHint().width() + 36);
+	if(ui && ui->layoutWidget1)
+		neededLeft = std::max(neededLeft, ui->layoutWidget1->minimumSizeHint().width() + 36);
+	const int previewMin = 300;
+	int left = std::max(total / 2, neededLeft);
+	if(left > total - previewMin)
+		left = std::max(std::min(neededLeft, total - 240), total - previewMin);
+	left = std::max(520, std::min(left, total - 240));
 	QList<int> sizes;
 	sizes << left << std::max(280, total - left);
 	aeoSplit->setSizes(sizes);
@@ -15160,6 +15433,8 @@ void MainWindow::ResetExtractSectionToFactoryDefaults()
 	ui->advance_CB->setCurrentIndex(idx16mm >= 0 ? idx16mm : 0);
 	ui->audioQualityPresetComboBox->setCurrentIndex(AUDIO_QUALITY_PRESET_COMPACT);
 	ui->audioOnlyQualityPresetComboBox->setCurrentIndex(AUDIO_QUALITY_PRESET_COMPACT);
+	if(ui->outputAudioCheckBox)
+		ui->outputAudioCheckBox->setChecked(true);
 	ui->outputVideoCheckBox->setChecked(false);
 	ui->videoAvOffsetCheckBox->setChecked(true);
 	ui->outputFlipHorizontalCheckBox->setChecked(false);
@@ -15392,6 +15667,14 @@ void MainWindow::on_outputExportReportModeComboBox_currentIndexChanged(int index
 {
 	exportReportMode = ClampRangeInt(index, EXPORT_REPORT_OFF, EXPORT_REPORT_BOTH);
 	SaveExtractOutputSettings();
+}
+
+void MainWindow::on_outputAudioCheckBox_toggled(bool checked)
+{
+	Q_UNUSED(checked);
+	UpdateExtractOutputControls();
+	SaveExtractOutputSettings();
+	RefreshExtractSettingsSummary();
 }
 
 void MainWindow::on_outputVideoCheckBox_toggled(bool checked)
