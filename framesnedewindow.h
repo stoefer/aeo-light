@@ -694,6 +694,9 @@ private:
 	int pairDy = 0;
 	int pairPw = 0;
 	int pairPh = 0;
+	int pairPartnerW = 0;
+	int pairPartnerH = 0;
+	bool pairManual = false;
 	int detectAx = 0;
 	int detectAy = 0;
 	int detectW = 0;

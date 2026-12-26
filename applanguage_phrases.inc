@@ -939,14 +939,15 @@ static const Phrase kPhrases[] = {
 	{ "Hervat de gepauzeerde export.", "Resume the paused export.", "" },
 	{ "Druk de huidige extractie-instellingen af.", "Print the current extraction settings.", "" },
 	{ "Schrijf het WAV-bestand. Uit laat de video toch met geluid starten.", "Write the WAV file. Off still starts the video with sound.", "" },
-	{ "Sleep het gestreepte vlak op het bovenste perforatiegat. Laat los om de afstand vast te zetten.", "Drag the dashed box onto the upper perforation hole. Release to lock the distance.", "" },
+	{ "Sleep of vergroot het gestreepte vlak tot het het bovenste perforatiegat dekt. Laat los om de afstand vast te zetten.", "Drag or enlarge the dashed box until it covers the upper perforation hole. Release to lock the distance.", "" },
+	{ "Het gestreepte vlak is bijgesteld. Sleep of vergroot het tot het perforatiegat gedekt is.", "The dashed box is adjusted. Drag or enlarge it until the perforation hole is covered.", "" },
 	{ "Zet het gestreepte vlak op het andere perforatiegat.", "Place the dashed box on the other perforation hole.", "" },
 	{ "De lijnen en beide perforatievierkanten moeten aan elkaar vastzitten. Lukt het ene gat niet, dan geldt het andere. Vindt Frame crop het tweede gat niet, sleep dan het gestreepte vlak op dat gat. 0 wisselt alleen als een gat ontbreekt. Hoger wisselt ook bij een zwakke meting.", "The lines and both perforation boxes must stay locked together. If one hole fails, the other one counts. If Frame crop does not find the second hole, drag the dashed box onto that hole. 0 switches only when a hole is missing. Higher also switches on a weak measurement.", "" },
 	{ "Filmformaat", "Film format", "" },
 	{ "16mm dubbele perforatie", "16mm double perforation", "" },
 	{ "De tweede referentie volgt de standaardafstand van het filmformaat.", "The second reference follows the standard distance of the film format.", "" },
-	{ "De lijnen en beide perforatievierkanten moeten aan elkaar vastzitten. Lukt het ene gat niet, dan geldt het andere. Staat het tweede gat niet op de juiste plaats, dan volgt het de standaardafstand van het filmformaat. Sleep het gestreepte vlak als het nog verschoven staat. 0 wisselt alleen als een gat ontbreekt. Hoger wisselt ook bij een zwakke meting.", "The lines and both perforation boxes must stay locked together. If one hole fails, the other one counts. If the second hole is not in the right place, it follows the standard distance of the film format. Drag the dashed box if it is still shifted. 0 switches only when a hole is missing. Higher also switches on a weak measurement.", "" },
+	{ "De lijnen en beide perforatievierkanten moeten aan elkaar vastzitten. Lukt het ene gat niet, dan geldt het andere. Staat het tweede gat niet op de juiste plaats, dan volgt het de standaardafstand van het filmformaat. Sleep of vergroot het gestreepte vlak als het gat niet helemaal gedekt is. 0 wisselt alleen als een gat ontbreekt. Hoger wisselt ook bij een zwakke meting.", "The lines and both perforation boxes must stay locked together. If one hole fails, the other one counts. If the second hole is not in the right place, it follows the standard distance of the film format. Drag or enlarge the dashed box if the hole is not fully covered. 0 switches only when a hole is missing. Higher also switches on a weak measurement.", "" },
 	{ "Zet perforatie terug", "Reset perforation", "" },
 	{ "De perforatie wordt opnieuw gezocht.", "The perforation is searched again.", "" },
 };
-static const int kPhraseCount = 949;
+static const int kPhraseCount = 950;

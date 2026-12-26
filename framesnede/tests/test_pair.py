@@ -192,3 +192,13 @@ def test_a_blanked_lower_hole_still_crops_from_the_upper_one(tmp_path):
     assert abs(fallback.crop["top"] - whole.crop["top"]) <= 16
     assert abs(fallback.crop["left"] - whole.crop["left"]) <= 16
     assert abs(fallback.crop["bottom"] - whole.crop["bottom"]) <= 16
+
+
+def test_a_taller_second_hole_still_matches_on_its_anchor():
+    lower = _hole(36, 535, 120, 84, "left", 0.2)
+    upper = _hole(28, 36, 128, 98, "left", 0.9)
+    lock = _lock(lower, upper, 800, 50)
+    chosen, role = choose_reference([upper, lower], lock, 1000, 800)
+    assert role == "second"
+    assert chosen.anchor_x == upper.anchor_x - lock["dx"]
+    assert chosen.anchor_y == upper.anchor_y - lock["dy"]

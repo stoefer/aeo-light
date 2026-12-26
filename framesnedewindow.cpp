@@ -1303,11 +1303,12 @@ protected:
 			baseHole = second;
 			return;
 		}
-		if(hitPartner(event->pos()))
+		const DragKind partnerHit = hitPartner(event->pos());
+		if(partnerHit != DragNone)
 		{
 			if(onEditStart)
 				onEditStart();
-			drag = DragPerfMove;
+			drag = partnerHit;
 			dragSecond = false;
 			dragPartner = true;
 			origin = widgetToFull(event->pos());
@@ -1834,15 +1835,54 @@ private:
 		return DragNone;
 	}
 
-	bool hitPartner(const QPoint &pos) const
+	DragKind hitPartner(const QPoint &pos) const
 	{
 		if(!holeDraggable || !showPartner || partner.isNull())
-			return false;
+			return DragNone;
 		const QRectF box = fullToWidget(
 				partner.x(), partner.y(), partner.x() + partner.width(), partner.y() + partner.height());
 		if(box.isNull())
-			return false;
-		return box.adjusted(-8.0, -8.0, 8.0, 8.0).contains(pos);
+			return DragNone;
+		const double thresh = 14.0;
+		const bool yNear = pos.y() >= box.top() - thresh && pos.y() <= box.bottom() + thresh;
+		const bool xNear = pos.x() >= box.left() - thresh && pos.x() <= box.right() + thresh;
+		DragKind edge = DragNone;
+		double best = thresh + 1.0;
+		if(yNear)
+		{
+			const double dl = qAbs(pos.x() - box.left());
+			const double dr = qAbs(pos.x() - box.right());
+			if(dl < best)
+			{
+				best = dl;
+				edge = DragPerfLeft;
+			}
+			if(dr < best)
+			{
+				best = dr;
+				edge = DragPerfRight;
+			}
+		}
+		if(xNear)
+		{
+			const double dt = qAbs(pos.y() - box.top());
+			const double db = qAbs(pos.y() - box.bottom());
+			if(dt < best)
+			{
+				best = dt;
+				edge = DragPerfTop;
+			}
+			if(db < best)
+			{
+				best = db;
+				edge = DragPerfBottom;
+			}
+		}
+		if(edge != DragNone && best <= thresh)
+			return edge;
+		if(box.contains(pos))
+			return DragPerfMove;
+		return DragNone;
 	}
 
 	DragKind hit(const QPoint &pos) const
@@ -2273,8 +2313,9 @@ private:
 		}
 		const DragKind holeKind = hitHole(pos);
 		const DragKind secondKind = holeKind != DragNone ? DragNone : hitSecond(pos);
+		const DragKind partnerKind = (holeKind != DragNone || secondKind != DragNone) ? DragNone : hitPartner(pos);
 		const DragKind kind = holeKind != DragNone ? holeKind
-				: (secondKind != DragNone ? secondKind : (hitPartner(pos) ? DragPerfMove : hit(pos)));
+				: (secondKind != DragNone ? secondKind : (partnerKind != DragNone ? partnerKind : hit(pos)));
 		if(kind == DragPerfLeft || kind == DragPerfRight)
 			setCursor(Qt::SizeHorCursor);
 		else if(kind == DragPerfTop || kind == DragPerfBottom)
@@ -3246,7 +3287,7 @@ void FrameSnedeWindow::buildUi()
 	pairRow->addWidget(pairSlider, 1);
 	pairRow->addWidget(pairLabel);
 	addI18nRow(secondForm, "Wisselgevoeligheid", pairRow);
-	QLabel *pairHint = i18n(new QLabel(secondGroup), "De lijnen en beide perforatievierkanten moeten aan elkaar vastzitten. Lukt het ene gat niet, dan geldt het andere. Staat het tweede gat niet op de juiste plaats, dan volgt het de standaardafstand van het filmformaat. Sleep het gestreepte vlak als het nog verschoven staat. 0 wisselt alleen als een gat ontbreekt. Hoger wisselt ook bij een zwakke meting.");
+	QLabel *pairHint = i18n(new QLabel(secondGroup), "De lijnen en beide perforatievierkanten moeten aan elkaar vastzitten. Lukt het ene gat niet, dan geldt het andere. Staat het tweede gat niet op de juiste plaats, dan volgt het de standaardafstand van het filmformaat. Sleep of vergroot het gestreepte vlak als het gat niet helemaal gedekt is. 0 wisselt alleen als een gat ontbreekt. Hoger wisselt ook bij een zwakke meting.");
 	pairHint->setWordWrap(true);
 	secondForm->addRow(pairHint);
 	perfLayout->addWidget(secondGroup);
@@ -7827,6 +7868,9 @@ void FrameSnedeWindow::saveFormat()
 		stored.insert("pair_py", pairPy);
 		stored.insert("pair_w", pairPw);
 		stored.insert("pair_h", pairPh);
+		stored.insert("pair_partner_w", pairPartnerW);
+		stored.insert("pair_partner_h", pairPartnerH);
+		stored.insert("pair_manual", pairManual);
 		stored.insert("pair_side", pairSide);
 		stored.insert("pair_sens", pairSens);
 	}
@@ -7925,6 +7969,9 @@ void FrameSnedeWindow::useFormat()
 		pairPy = stored.value("pair_py").toDouble();
 		pairPw = stored.value("pair_w").toInt();
 		pairPh = stored.value("pair_h").toInt();
+		pairPartnerW = stored.value("pair_partner_w").toInt();
+		pairPartnerH = stored.value("pair_partner_h").toInt();
+		pairManual = stored.value("pair_manual").toBool();
 		pairSide = stored.value("pair_side").toString();
 		pairSens = qBound(0, stored.value("pair_sens").toInt(pairSens), 100);
 	}
@@ -8371,6 +8418,9 @@ bool FrameSnedeWindow::capturePair()
 	pairPy = double(anchorY) / double(fullH);
 	pairPw = hole.width();
 	pairPh = hole.height();
+	pairPartnerW = partnerHole.width() >= 8 ? partnerHole.width() : hole.width();
+	pairPartnerH = partnerHole.height() >= 8 ? partnerHole.height() : hole.height();
+	pairManual = false;
 	pairSide = side;
 	if(pairSlider)
 		pairSens = pairSlider->value();
@@ -8473,6 +8523,7 @@ bool FrameSnedeWindow::lockFormatPair()
 		placed.moveTop(hole.y());
 	if(!lockPairFromRect(placed))
 		return false;
+	pairManual = false;
 	pairPlacing = false;
 	pairPlaceRect = QRect();
 	return true;
@@ -8531,7 +8582,7 @@ void FrameSnedeWindow::beginPairPlacement()
 		QSignalBlocker block(pairBox);
 		pairBox->setChecked(true);
 	}
-	setStatus(tr("Sleep het gestreepte vlak op het bovenste perforatiegat. Laat los om de afstand vast te zetten."), false);
+	setStatus(tr("Sleep of vergroot het gestreepte vlak tot het het bovenste perforatiegat dekt. Laat los om de afstand vast te zetten."), false);
 	syncView();
 	paintButtons();
 }
@@ -8555,6 +8606,8 @@ bool FrameSnedeWindow::lockPairFromRect(const QRect &partner)
 	pairPy = double(anchorY) / double(fullH);
 	pairPw = hole.width();
 	pairPh = hole.height();
+	pairPartnerW = partner.width();
+	pairPartnerH = partner.height();
 	pairSide = side;
 	if(pairSlider)
 		pairSens = pairSlider->value();
@@ -8575,7 +8628,8 @@ void FrameSnedeWindow::placePartnerHole(int x, int y, int w, int h)
 	pairPlacing = false;
 	pairPlaceRect = QRect();
 	pairOn = true;
-	setStatus(tr("De twee perforaties en de lijnen zitten aan elkaar vast. Lukt het ene gat niet, dan geldt het andere."), false);
+	pairManual = true;
+	setStatus(tr("Het gestreepte vlak is bijgesteld. Sleep of vergroot het tot het perforatiegat gedekt is."), false);
 	syncView();
 	paintButtons();
 	if(!frames.isEmpty())
@@ -8593,6 +8647,9 @@ void FrameSnedeWindow::clearPair(bool reload)
 	pairPy = 0.0;
 	pairPw = 0;
 	pairPh = 0;
+	pairPartnerW = 0;
+	pairPartnerH = 0;
+	pairManual = false;
 	pairSide.clear();
 	if(pairBox)
 	{
@@ -8621,13 +8678,25 @@ QRect FrameSnedeWindow::partnerRect() const
 		side = measured ? perfSide : manualSide;
 	if(hole.width() < 4 || hole.height() < 4)
 		return QRect();
-	int x = anchorX + pairDx;
-	int y = anchorY + pairDy;
+	const int storedX = anchorX + pairDx;
+	const int storedY = anchorY + pairDy;
+	if(!pairManual && havePartner && partnerHole.width() >= 8 && partnerHole.height() >= 8)
+	{
+		int foundX = 0;
+		int foundY = 0;
+		partnerAnchor(partnerHole, side, foundX, foundY);
+		if(qAbs(foundX - storedX) <= 12 && qAbs(foundY - storedY) <= 12)
+			return partnerHole;
+	}
+	const int w = pairPartnerW >= 8 ? pairPartnerW : hole.width();
+	const int h = pairPartnerH >= 8 ? pairPartnerH : hole.height();
+	int x = storedX;
+	int y = storedY;
 	if(side == QLatin1String("left"))
-		x -= hole.width();
+		x -= w;
 	else if(side == QLatin1String("top"))
-		y -= hole.height();
-	return QRect(x, y, hole.width(), hole.height());
+		y -= h;
+	return QRect(x, y, w, h);
 }
 
 void FrameSnedeWindow::refreshPairVector()
@@ -8739,6 +8808,9 @@ QJsonObject FrameSnedeWindow::pairObject() const
 	pair.insert("primary_y", pairPy);
 	pair.insert("primary_w", pairPw);
 	pair.insert("primary_h", pairPh);
+	pair.insert("partner_w", pairPartnerW);
+	pair.insert("partner_h", pairPartnerH);
+	pair.insert("manual", pairManual);
 	pair.insert("side", pairSide);
 	return pair;
 }
@@ -10077,6 +10149,9 @@ QJsonObject FrameSnedeWindow::editSnapshot() const
 	snap.insert("pairPy", pairPy);
 	snap.insert("pairPw", pairPw);
 	snap.insert("pairPh", pairPh);
+	snap.insert("pairPartnerW", pairPartnerW);
+	snap.insert("pairPartnerH", pairPartnerH);
+	snap.insert("pairManual", pairManual);
 	snap.insert("pairSide", pairSide);
 	snap.insert("sensitivity", sensitivity);
 	snap.insert("band", band);
@@ -10195,6 +10270,9 @@ void FrameSnedeWindow::applyEditSnapshot(const QJsonObject &snap)
 	pairPy = snap.value("pairPy").toDouble();
 	pairPw = snap.value("pairPw").toInt();
 	pairPh = snap.value("pairPh").toInt();
+	pairPartnerW = snap.value("pairPartnerW").toInt();
+	pairPartnerH = snap.value("pairPartnerH").toInt();
+	pairManual = snap.value("pairManual").toBool();
 	pairSide = snap.value("pairSide").toString();
 	sensitivity = snap.value("sensitivity").toInt(50);
 	band = snap.value("band").toDouble(0.36);
@@ -11200,6 +11278,9 @@ void FrameSnedeWindow::applyRestore(const QJsonObject &project)
 			pairPy = pair.value("primary_y").toDouble();
 			pairPw = pair.value("primary_w").toInt();
 			pairPh = pair.value("primary_h").toInt();
+			pairPartnerW = pair.value("partner_w").toInt();
+			pairPartnerH = pair.value("partner_h").toInt();
+			pairManual = pair.value("manual").toBool();
 			pairSide = pair.value("side").toString();
 			pairSens = qBound(0, qRound(pair.value("sensitivity").toDouble(pairSens)), 100);
 		}
