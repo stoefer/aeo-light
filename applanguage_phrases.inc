@@ -857,5 +857,15 @@ static const Phrase kPhrases[] = {
 	{ " — verwerkt %1", " — processed %1", "" },
 	{ "Bezig met uitsnijden van de selecties...", "Cropping the selections...", "" },
 	{ "Breedte en hoogte zetten de uitsnede in pixels. De rand bij de perforatie blijft staan.", "Width and height set the crop in pixels. The edge beside the perforation stays put.", "" },
+	{ "Bewaar correctie", "Save correction", "" },
+	{ "Plaats gecorrigeerde frames terug", "Place corrected frames back", "" },
+	{ "Zet het kader en de perforatie op dit foute frame en bewaar de correctie. Doe dat voor elk fout frame. Plaats gecorrigeerde frames terug snijdt ze daarna uit met die bewaarde stand. Wis frame en Verplaats frame zetten het beeld in de map Foute frames in de bronmap. Het bestand blijft daar staan.", "Place the crop and the perforation on this faulty frame and save the correction. Do that for every faulty frame. Place corrected frames back then crops them with that saved position. Delete frame and Move frame put the picture in the Faulty frames folder inside the source folder. The file stays there.", "" },
+	{ " - Gecorrigeerd", " - Corrected", "" },
+	{ "Dit frame staat niet bij de foute frames.", "This frame is not in the faulty frames.", "" },
+	{ "Zet eerst het kader en de perforatie op dit frame.", "Place the crop and the perforation on this frame first.", "" },
+	{ "Correctie van %1 bewaard. Corrigeer de andere foute frames en plaats ze daarna terug.", "Correction of %1 saved. Correct the other faulty frames and then place them back.", "" },
+	{ "Er zijn geen gecorrigeerde frames om terug te plaatsen.", "There are no corrected frames to place back.", "" },
+	{ "Gecorrigeerde frames terugplaatsen...", "Placing corrected frames back...", "" },
+	{ "%1 gecorrigeerde frames teruggeplaatst, %2 nog fout.", "%1 corrected frames placed back, %2 still faulty.", "" },
 };
-static const int kPhraseCount = 858;
+static const int kPhraseCount = 868;

@@ -136,6 +136,7 @@ def process_folder(
     repair: dict | None = None,
     pair: dict | None = None,
     fixed: dict | None = None,
+    fixes: dict | None = None,
     range_names: set[str] | None = None,
     filters: list | None = None,
     watermark: dict | None = None,
@@ -209,7 +210,7 @@ def process_folder(
             repair=clean_repair(repair),
             frame_number=numbers[path.name],
             pair=pair,
-            fixed=fixed,
+            fixed=_fix_for(path.name, fixes, fixed),
             filters=looks,
             watermark=mark,
         )
@@ -397,6 +398,7 @@ def scan_folder(
     skip_names: set[str] | None = None,
     pair: dict | None = None,
     fixed: dict | None = None,
+    fixes: dict | None = None,
 ) -> ScanResult:
     """Zelfde oordeel als de verwerking, zonder beelden weg te schrijven."""
 
@@ -447,7 +449,7 @@ def scan_folder(
             second_side=second_side,
             second_pad=second_pad,
             pair=pair,
-            fixed=fixed,
+            fixed=_fix_for(path.name, fixes, fixed),
         )
         checked.append(path.name)
         if outcome.ok:
@@ -595,6 +597,16 @@ def _fixed_fill_holes(
     except Exception:
         return [perf]
     return [adjust_perforation(hole, perf_pad, width, height) for hole in found]
+
+
+def _fix_for(name: str, fixes: dict | None, fixed: dict | None) -> dict | None:
+    """Een bewaarde correctie van dit frame gaat voor de gedeelde referentie."""
+
+    if isinstance(fixes, dict):
+        own = fixes.get(name)
+        if isinstance(own, dict):
+            return own
+    return fixed
 
 
 def _apply_fixed_reference(

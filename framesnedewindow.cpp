@@ -2670,6 +2670,10 @@ void FrameSnedeWindow::buildUi()
 	rescanButton = i18n(new QPushButton(this), "Her-scan foute frames");
 	folderButton = i18n(new QPushButton(this), "Her-scan de hele map");
 	restoreButton = i18n(new QPushButton(this), "Zet vorige foute frames terug");
+	saveFixButton = i18n(new QPushButton(this), "Bewaar correctie");
+	placeFixButton = i18n(new QPushButton(this), "Plaats gecorrigeerde frames terug");
+	paintOpen(saveFixButton);
+	paintOpen(placeFixButton);
 	resetButton = i18n(new QPushButton(this), "Zet lijnen op het voorstel");
 	drawFrameButton = i18n(new QPushButton(this), "Teken frame");
 	paintFresh(drawFrameButton);
@@ -3233,6 +3237,8 @@ void FrameSnedeWindow::buildUi()
 	faultSearchBoxLayout->addWidget(rescanButton);
 	faultSearchBoxLayout->addWidget(folderButton);
 	faultSearchBoxLayout->addWidget(restoreButton);
+	faultSearchBoxLayout->addWidget(saveFixButton);
+	faultSearchBoxLayout->addWidget(placeFixButton);
 	faultSearchBoxLayout->addWidget(scanEta);
 	faultSearchBoxLayout->addWidget(scanSummary);
 	faultLayout->addWidget(faultSearchBox);
@@ -3246,7 +3252,7 @@ void FrameSnedeWindow::buildUi()
 	faultLayout->addWidget(faultRangeGroup);
 	QGroupBox *moveGroup = i18nGroup(faultTab, "Verplaatsen");
 	QVBoxLayout *moveLayout = new QVBoxLayout(moveGroup);
-	QLabel *moveHint = i18n(new QLabel(moveGroup), "Wis frame en Verplaats frame zetten het beeld in de map Foute frames in de bronmap. Het bestand blijft daar staan.");
+	QLabel *moveHint = i18n(new QLabel(moveGroup), "Zet het kader en de perforatie op dit foute frame en bewaar de correctie. Doe dat voor elk fout frame. Plaats gecorrigeerde frames terug snijdt ze daarna uit met die bewaarde stand. Wis frame en Verplaats frame zetten het beeld in de map Foute frames in de bronmap. Het bestand blijft daar staan.");
 	moveHint->setWordWrap(true);
 	moveLayout->addWidget(moveHint);
 	QHBoxLayout *moveRow = new QHBoxLayout();
@@ -3799,6 +3805,8 @@ void FrameSnedeWindow::buildUi()
 	connect(rescanButton, &QPushButton::clicked, this, [this]() { arm(ConfirmRescan); });
 	connect(folderButton, &QPushButton::clicked, this, [this]() { arm(ConfirmFolder); });
 	connect(restoreButton, &QPushButton::clicked, this, [this]() { restoreFaults(); });
+	connect(saveFixButton, &QPushButton::clicked, this, [this]() { saveFaultFix(false); });
+	connect(placeFixButton, &QPushButton::clicked, this, [this]() { placeFaultFixes(); });
 	connect(resetButton, &QPushButton::clicked, this, [this]() { resetLines(); });
 	connect(drawFrameButton, &QPushButton::clicked, this, [this]() { toggleDrawFrame(); });
 	connect(prevButton, &QPushButton::clicked, this, [this]() { stepFrame(-1); });
@@ -4010,6 +4018,7 @@ void FrameSnedeWindow::buildUi()
 		pressButtons << saveProjectButton << openProjectButton << closeProjectButton << processButton
 				<< processPauseButton << processResumeButton
 				<< scanButton << rescanButton << folderButton << restoreButton
+				<< saveFixButton << placeFixButton
 				<< wipeButton << moveButton << prevButton << nextButton << gotoButton
 				<< findDupButton << extractDupButton << dupPauseButton << dupResumeButton
 				<< saveFormatButton << useFormatButton << deleteFormatButton
@@ -4163,6 +4172,7 @@ void FrameSnedeWindow::buildUi()
 			manualWindow = padLeft || padTop || padRight || padBottom;
 		applyHolePad();
 		tieCropToHole();
+		noteFaultEdit();
 		syncView();
 		historyNoted = false;
 	};
@@ -4760,6 +4770,10 @@ void FrameSnedeWindow::paintButtons()
 	sourceRangeTo->setEnabled(!jobActive && !frames.isEmpty());
 	restoreButton->setVisible(previous);
 	restoreButton->setEnabled(!jobActive && previous);
+	if(saveFixButton)
+		saveFixButton->setEnabled(!jobActive && editingFault() && haveOffsets);
+	if(placeFixButton)
+		placeFixButton->setEnabled(!jobActive && !faultFixes.isEmpty() && !outputDir.trimmed().isEmpty());
 	processButton->setEnabled(canRun && !outputDir.trimmed().isEmpty());
 	if(mp4Button)
 		mp4Button->setEnabled(!jobActive && !mp4Process && !outputDir.trimmed().isEmpty());
@@ -4811,7 +4825,7 @@ void FrameSnedeWindow::paintButtons()
 	if(secondSideBox)
 		secondSideBox->setEnabled(secondOn && !frames.isEmpty() && !jobActive);
 	bandSlider->setEnabled(!frames.isEmpty() && !jobActive);
-	const bool hold = skippedOnly && !cropLocked;
+	const bool hold = linesHeld();
 	const bool lines = haveOffsets && !hold && !jobActive;
 	spinLeft->setEnabled(lines);
 	spinRight->setEnabled(lines);
@@ -5042,7 +5056,7 @@ void FrameSnedeWindow::paintButtons()
 
 void FrameSnedeWindow::syncView()
 {
-	const bool hold = skippedOnly && !cropLocked;
+	const bool hold = linesHeld();
 	const bool canResize = haveOffsets && !hold && !cropLocked && !jobActive && !drawFrameMode && !fillDrawMode;
 	const bool canMove = haveOffsets && !hold && !jobActive && !drawFrameMode && !fillDrawMode;
 	if(realPerf)
@@ -5159,7 +5173,10 @@ bool FrameSnedeWindow::applyOffsets(int left, int right, int top, int bottom, bo
 	offBottom = bottom;
 	haveOffsets = true;
 	if(fromUser)
+	{
 		fallback = false;
+		noteFaultEdit();
+	}
 	syncView();
 	paintButtons();
 	applying = false;
@@ -5388,8 +5405,12 @@ void FrameSnedeWindow::loadFrame(int nextIndex)
 		nextIndex = 0;
 	if(nextIndex >= frames.size())
 		nextIndex = frames.size() - 1;
+	if(faultEditDirty && faults.contains(shownFrame))
+		saveFaultFix(true);
 	holdingFix = false;
 	index = nextIndex;
+	if(skippedOnly && faultCropHeld)
+		putSharedCrop();
 	if(cloneTarget != frames.value(index))
 	{
 		clonePatches = QJsonArray();
@@ -5411,7 +5432,10 @@ void FrameSnedeWindow::loadFrame(int nextIndex)
 			[this, token](const QJsonObject &info) {
 		if(token != loadGeneration)
 			return;
+		if(faultFixes.contains(info.value("name").toString()))
+			pendingSelectionReference = faultFixes.value(info.value("name").toString());
 		applyInfo(info);
+		faultEditDirty = false;
 		loadPreview(info.value("preview_url").toString(), token);
 	},
 			[this, token](const QString &message) {
@@ -5543,8 +5567,23 @@ void FrameSnedeWindow::applyBrowse(bool checked)
 		setStatus(tr("Er zijn geen foute frames."), true);
 		return;
 	}
+	if(checked)
+		holdSharedCrop();
+	else
+	{
+		if(faultEditDirty && faults.contains(shownFrame))
+			saveFaultFix(true);
+		releaseSharedCrop();
+	}
 	skippedOnly = checked;
 	setBrowseChecked(checked);
+	if(!checked && !frames.isEmpty())
+	{
+		syncView();
+		paintButtons();
+		loadFrame(index);
+		return;
+	}
 	if(skippedOnly && !faults.contains(frames.value(index)))
 	{
 		const int first = firstFaultIndex();
@@ -5628,7 +5667,10 @@ void FrameSnedeWindow::rebuildFaults()
 		const QString name = frames.at(i);
 		if(!faults.contains(name))
 			continue;
-		QListWidgetItem *item = new QListWidgetItem(name + " - " + faults.value(name), faultList);
+		QString label = name + " - " + faults.value(name);
+		if(faultFixes.contains(name))
+			label += tr(" - Gecorrigeerd");
+		QListWidgetItem *item = new QListWidgetItem(label, faultList);
 		item->setData(Qt::UserRole, i);
 	}
 	selectFaultRow();
@@ -5826,6 +5868,10 @@ void FrameSnedeWindow::armRange(int from, int to)
 
 void FrameSnedeWindow::startScanJob(bool subset, bool fullFolder, const QStringList &onlyNames)
 {
+	if(faultEditDirty && faults.contains(shownFrame))
+		saveFaultFix(true);
+	if(faultCropHeld)
+		putSharedCrop();
 	ensureCropReady();
 	const QString side = jobSide();
 	if(!readyForJob() || side.isEmpty())
@@ -5909,6 +5955,10 @@ void FrameSnedeWindow::startScanJob(bool subset, bool fullFolder, const QStringL
 
 void FrameSnedeWindow::startProcess()
 {
+	if(faultEditDirty && faults.contains(shownFrame))
+		saveFaultFix(true);
+	if(faultCropHeld)
+		putSharedCrop();
 	ensureCropReady();
 	if(!readyForJob() || jobSide().isEmpty())
 	{
@@ -5932,6 +5982,8 @@ void FrameSnedeWindow::startProcess()
 	body.insert("name", project.isEmpty() ? QDir(inputDir).dirName() : project);
 	if(!applyVisibleReference(body, true))
 		return;
+	if(!faultFixes.isEmpty())
+		body.insert("frame_fixes", faultFixPayload());
 	selectionRun = false;
 	if(selectionBox && selectionBox->isChecked())
 	{
@@ -6344,6 +6396,8 @@ void FrameSnedeWindow::resetInputs()
 	refreshFilterLists();
 	setBrowseChecked(false);
 	skippedOnly = false;
+	faultEditDirty = false;
+	faultCropHeld = false;
 	clearPair(false);
 	applying = false;
 	syncView();
@@ -7089,6 +7143,7 @@ void FrameSnedeWindow::finishScan(const QJsonObject &job)
 	rebuildFaults();
 	if(!faults.isEmpty())
 	{
+		holdSharedCrop();
 		skippedOnly = true;
 		setBrowseChecked(true);
 		syncView();
@@ -7105,6 +7160,7 @@ void FrameSnedeWindow::finishScan(const QJsonObject &job)
 	}
 	else if(skippedOnly)
 	{
+		releaseSharedCrop();
 		skippedOnly = false;
 		setBrowseChecked(false);
 		syncView();
@@ -7124,6 +7180,7 @@ void FrameSnedeWindow::finishProcess(const QJsonObject &job)
 		refreshSelectionList();
 		processSummary->setText(error);
 		setStatus(error, true);
+		placingFixes = false;
 		return;
 	}
 	const bool paused = job.value("paused").toBool();
@@ -7143,6 +7200,14 @@ void FrameSnedeWindow::finishProcess(const QJsonObject &job)
 		summary += tr(" Rapport: %1").arg(report);
 	if(!paused && !job.value("cancelled").toBool() && job.value("failed").toInt() > 0)
 		summary += tr(" De overgeslagen frames staan in de map overgeslagen in de bronmap.");
+	if(placingFixes && !paused && !job.value("cancelled").toBool())
+	{
+		dropPlacedFaults(job);
+		summary = tr("%1 gecorrigeerde frames teruggeplaatst, %2 nog fout.")
+				.arg(job.value("succeeded").toInt())
+				.arg(job.value("failed").toInt());
+	}
+	placingFixes = false;
 	processSummary->setText(summary);
 	setStatus(summary, false);
 	if(selectionRun && !paused && !job.value("cancelled").toBool())
@@ -7960,6 +8025,7 @@ void FrameSnedeWindow::placeHole(int x, int y, int w, int h)
 	padBottom = (y + h) - (raw.y() + raw.height());
 	applyHolePad();
 	tieCropToHole();
+	noteFaultEdit();
 	syncView();
 	historyNoted = false;
 	if(!measured)
@@ -9846,6 +9912,181 @@ void FrameSnedeWindow::readMp4Progress()
 	setStatus(tr("MP4 maken...") + QString(" ") + eta, false);
 }
 
+bool FrameSnedeWindow::editingFault() const
+{
+	return skippedOnly && faults.contains(frames.value(index));
+}
+
+bool FrameSnedeWindow::linesHeld() const
+{
+	return skippedOnly && !cropLocked && !editingFault();
+}
+
+void FrameSnedeWindow::noteFaultEdit()
+{
+	if(editingFault())
+		faultEditDirty = true;
+}
+
+void FrameSnedeWindow::holdSharedCrop()
+{
+	if(faultCropHeld)
+		return;
+	sharedLeft = offLeft;
+	sharedRight = offRight;
+	sharedTop = offTop;
+	sharedBottom = offBottom;
+	sharedPadLeft = padLeft;
+	sharedPadTop = padTop;
+	sharedPadRight = padRight;
+	sharedPadBottom = padBottom;
+	sharedLeftInner = leftInner;
+	sharedRightInner = rightInner;
+	sharedHaveOffsets = haveOffsets;
+	sharedFallback = fallback;
+	sharedAnchor = anchorModeHole;
+	faultCropHeld = true;
+}
+
+void FrameSnedeWindow::putSharedCrop()
+{
+	if(!faultCropHeld)
+		return;
+	offLeft = sharedLeft;
+	offRight = sharedRight;
+	offTop = sharedTop;
+	offBottom = sharedBottom;
+	padLeft = sharedPadLeft;
+	padTop = sharedPadTop;
+	padRight = sharedPadRight;
+	padBottom = sharedPadBottom;
+	leftInner = sharedLeftInner;
+	rightInner = sharedRightInner;
+	haveOffsets = sharedHaveOffsets;
+	fallback = sharedFallback;
+	anchorModeHole = sharedAnchor;
+}
+
+void FrameSnedeWindow::releaseSharedCrop()
+{
+	putSharedCrop();
+	faultCropHeld = false;
+	faultEditDirty = false;
+}
+
+QJsonObject FrameSnedeWindow::faultFixPayload() const
+{
+	QJsonObject fixes;
+	QHash<QString, QJsonObject>::const_iterator it = faultFixes.constBegin();
+	for(; it != faultFixes.constEnd(); ++it)
+		fixes.insert(it.key(), it.value());
+	return fixes;
+}
+
+bool FrameSnedeWindow::saveFaultFix(bool quiet)
+{
+	const QString name = shownFrame.isEmpty() ? frames.value(index) : shownFrame;
+	if(!faults.contains(name))
+	{
+		if(!quiet)
+			setStatus(tr("Dit frame staat niet bij de foute frames."), true);
+		return false;
+	}
+	const QJsonObject fix = visibleReference();
+	if(fix.isEmpty())
+	{
+		if(!quiet)
+			setStatus(tr("Zet eerst het kader en de perforatie op dit frame."), true);
+		return false;
+	}
+	faultFixes.insert(name, fix);
+	faultEditDirty = false;
+	rebuildFaults();
+	paintButtons();
+	if(!quiet)
+		setStatus(tr("Correctie van %1 bewaard. Corrigeer de andere foute frames en plaats ze daarna terug.").arg(name), false);
+	return true;
+}
+
+void FrameSnedeWindow::placeFaultFixes()
+{
+	if(jobActive)
+		return;
+	if(faultEditDirty && faults.contains(shownFrame))
+		saveFaultFix(true);
+	if(faultFixes.isEmpty())
+	{
+		setStatus(tr("Er zijn geen gecorrigeerde frames om terug te plaatsen."), true);
+		return;
+	}
+	if(outputDir.trimmed().isEmpty())
+	{
+		setStatus(tr("Kies een doelmap."), true);
+		return;
+	}
+	if(jobSide().isEmpty())
+	{
+		setStatus(tr("Zet eerst de kant van de perforatie vast."), true);
+		return;
+	}
+	if(faultCropHeld)
+		putSharedCrop();
+	QJsonObject body = jobBody(false);
+	body.insert("output_dir", outputDir);
+	body.insert("input_dir", inputDir);
+	const QString project = projectNameEdit->text().trimmed();
+	body.insert("name", project.isEmpty() ? QDir(inputDir).dirName() : project);
+	body.insert("frame_fixes", faultFixPayload());
+	body.insert("place_fixes", true);
+	placingFixes = true;
+	outputBase = qMax(0, outputImages);
+	activeTask = QString("process");
+	scanMerge = false;
+	jobKind = QString("process");
+	processSummary->setText(tr("Gecorrigeerde frames terugplaatsen..."));
+	processEta->setText(tr("Resterende tijd: berekenen..."));
+	statusEta->setText(processEta->text());
+	setStatus(processSummary->text(), false);
+	send("POST", "/api/process", QJsonDocument(body).toJson(QJsonDocument::Compact),
+			[this](const QJsonObject &) {
+		pausedTask.clear();
+		resuming = false;
+		beginJob();
+	},
+			[this](const QString &message) {
+		placingFixes = false;
+		processSummary->setText(message);
+		setStatus(message, true);
+	});
+}
+
+void FrameSnedeWindow::dropPlacedFaults(const QJsonObject &job)
+{
+	QSet<QString> failed;
+	const QJsonArray failures = job.value("failures").toArray();
+	for(int i = 0; i < failures.size(); ++i)
+		failed.insert(failures.at(i).toObject().value("name").toString());
+	QStringList placed;
+	QHash<QString, QJsonObject>::const_iterator it = faultFixes.constBegin();
+	for(; it != faultFixes.constEnd(); ++it)
+	{
+		if(!failed.contains(it.key()))
+			placed.append(it.key());
+	}
+	for(int i = 0; i < placed.size(); ++i)
+	{
+		faults.remove(placed.at(i));
+		faultFixes.remove(placed.at(i));
+	}
+	rebuildFaults();
+	if(faults.isEmpty())
+	{
+		releaseSharedCrop();
+		skippedOnly = false;
+		setBrowseChecked(false);
+	}
+}
+
 void FrameSnedeWindow::restoreFaults()
 {
 	if(jobActive || kept.isEmpty())
@@ -9936,6 +10177,9 @@ void FrameSnedeWindow::openSource(const QString &path)
 					.arg(result.value("damaged").toArray().size()));
 		faults.clear();
 		kept.clear();
+		faultFixes.clear();
+		faultEditDirty = false;
+		faultCropHeld = false;
 		haveOffsets = false;
 		fallback = true;
 		anchorModeHole = false;
@@ -10013,7 +10257,7 @@ void FrameSnedeWindow::resetLines()
 		setStatus(tr("Er is nog geen perforatie gevonden om de lijnen aan vast te zetten."), true);
 		return;
 	}
-	if(skippedOnly && !cropLocked)
+	if(linesHeld())
 		return;
 	rememberEdit();
 	historyNoted = true;
@@ -10032,7 +10276,7 @@ void FrameSnedeWindow::changeOffset(int edge, int value)
 {
 	if(applying)
 		return;
-	if(skippedOnly && !cropLocked)
+	if(linesHeld())
 	{
 		syncView();
 		return;
@@ -10090,7 +10334,7 @@ void FrameSnedeWindow::changeCropSize()
 		syncView();
 		return;
 	}
-	if(skippedOnly && !cropLocked)
+	if(linesHeld())
 	{
 		syncView();
 		return;
@@ -10391,6 +10635,13 @@ void FrameSnedeWindow::applyRestore(const QJsonObject &project)
 	QSet<QString> present;
 	for(int i = 0; i < frames.size(); ++i)
 		present.insert(frames.at(i));
+	faultFixes.clear();
+	const QJsonObject savedFixes = project.value("frame_fixes").toObject();
+	for(QJsonObject::const_iterator fixIt = savedFixes.constBegin(); fixIt != savedFixes.constEnd(); ++fixIt)
+	{
+		if(fixIt.value().isObject())
+			faultFixes.insert(fixIt.key(), fixIt.value().toObject());
+	}
 	faults.clear();
 	const QJsonArray faultNames = project.value("faults").toArray();
 	for(int i = 0; i < faultNames.size(); ++i)
@@ -10544,6 +10795,7 @@ bool FrameSnedeWindow::saveLinkedProject()
 	}
 	body.insert("faults", faultNames);
 	body.insert("kept_faults", keptNames);
+	body.insert("frame_fixes", faultFixPayload());
 	body.insert("crop_selections", selectionPayload());
 	QJsonObject saved;
 	QString error;
@@ -10587,6 +10839,9 @@ void FrameSnedeWindow::closeLinkedProject()
 		frames.clear();
 		faults.clear();
 		kept.clear();
+		faultFixes.clear();
+		faultEditDirty = false;
+		faultCropHeld = false;
 		haveOffsets = false;
 		fallback = true;
 		anchorModeHole = false;

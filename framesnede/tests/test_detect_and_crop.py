@@ -580,6 +580,35 @@ def test_selected_frames_are_cropped_in_one_run(tmp_path: Path):
     assert not (output / "twee.png").exists()
 
 
+def test_a_saved_correction_crops_only_that_frame(tmp_path: Path):
+    source = tmp_path / "scans"
+    output = tmp_path / "out"
+    source.mkdir()
+    empty, _ = make_scan(hole=None)
+    good, _ = make_scan()
+    Image.fromarray(empty, mode="RGB").save(source / "fout.png")
+    Image.fromarray(good, mode="RGB").save(source / "goed.png")
+    offsets = CropOffsets(left=10, right=200, top=10, bottom=200)
+    measured = scan_folder(source, offsets, side="left")
+    assert measured.failed == 1
+    fix = {
+        "crop": {"left": 100, "top": 80, "right": 500, "bottom": 400},
+        "perforation": {"x": 20, "y": 200, "width": 40, "height": 80, "side": "left"},
+    }
+    result = process_folder(
+        source,
+        output,
+        offsets,
+        side="left",
+        fixes={"fout.png": fix},
+    )
+    assert result.failed == 0
+    assert (output / "fout.png").is_file()
+    assert Image.open(output / "fout.png").size == (400, 320)
+    assert (output / "goed.png").is_file()
+    assert Image.open(output / "goed.png").size != (400, 320)
+
+
 def test_rescan_keeps_a_frame_it_did_not_reach(tmp_path: Path):
     source = tmp_path / "scans"
     source.mkdir()
