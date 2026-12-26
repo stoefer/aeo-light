@@ -128,6 +128,30 @@ def save_project_order(mode: str, names: list | None = None) -> dict:
     return {"mode": mode, "names": clean}
 
 
+def create_project(name: str) -> dict:
+    if not str(name or "").strip():
+        raise ValueError("Geef het project een naam.")
+    renamed = safe_name(name)
+    path = project_path(renamed)
+    if path.exists():
+        raise ValueError("Er bestaat al een project met die naam.")
+    stored = {
+        "version": 1,
+        "name": renamed,
+        "saved_at": stamp(),
+        "input_dir": "",
+        "output_dir": "",
+        "side": "",
+        "offsets": {},
+        "completed": [],
+        "done": 0,
+        "total": 0,
+        "remaining": 0,
+    }
+    write_project(stored)
+    return stored
+
+
 def delete_project(name: str) -> None:
     path = project_path(name)
     if not path.is_file():

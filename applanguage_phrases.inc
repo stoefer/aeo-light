@@ -881,5 +881,11 @@ static const Phrase kPhrases[] = {
 	{ "Project %1 is gewist.", "Project %1 is deleted.", "" },
 	{ "Nieuwe naam", "New name", "" },
 	{ "Project heet nu %1.", "The project is now called %1.", "" },
+	{ "Nieuw project", "New project", "" },
+	{ "Nieuw project vraagt een naam. Daarna worden de volgende acties in dat project bewaard. Bewaar project legt de bronmap, de doelmap, de lijnen en de foute frames vast. Zonder naam gebruikt Frame crop de naam van de bronmap. Een bewaard AEO-Light-project opent dit project mee, en dit project opent dat AEO-Light-project.", "New project asks for a name. After that, the following actions are saved in that project. Save project stores the source folder, the output folder, the lines and the faulty frames. Without a name, Frame crop uses the name of the source folder. A saved AEO-Light project opens this project with it, and this project opens that AEO-Light project.", "" },
+	{ "Naam van het nieuwe project", "Name of the new project", "" },
+	{ "Geef het project een naam.", "Give the project a name.", "" },
+	{ "Project %1 is aangemaakt. De volgende acties worden in dit project bewaard.", "Project %1 is created. The following actions are saved in this project.", "" },
+	{ "Project geopend. Kies een bronmap.", "Project opened. Choose a source folder.", "" },
 };
-static const int kPhraseCount = 882;
+static const int kPhraseCount = 888;

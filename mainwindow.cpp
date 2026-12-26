@@ -12282,12 +12282,21 @@ void MainWindow::BindFrameSnedeLink()
 void MainWindow::InstallFrameSnedeProjectMenu()
 {
 	ui->menuFrameSnede->addSeparator();
+	frameNewAction = ui->menuFrameSnede->addAction(tr("Nieuw project"));
 	frameSaveAction = ui->menuFrameSnede->addAction(tr("Bewaar project"));
 	frameOpenAction = ui->menuFrameSnede->addAction(tr("Open project"));
 	frameCloseAction = ui->menuFrameSnede->addAction(tr("Close project"));
+	QAction *fresh = frameNewAction;
 	QAction *save = frameSaveAction;
 	QAction *open = frameOpenAction;
 	QAction *close = frameCloseAction;
+	connect(fresh, &QAction::triggered, this, [this]() {
+		FrameSnedeWindow *window = EnsureFrameSnede();
+		if(!window)
+			return;
+		window->showProjectPage();
+		window->newProject();
+	});
 	connect(save, &QAction::triggered, this, [this]() {
 		FrameSnedeWindow *window = EnsureFrameSnede();
 		if(!window)
@@ -12358,6 +12367,8 @@ void MainWindow::retranslateChrome()
 		if(framesnedeWindow.isNull())
 			waiting->setText(tr("FrameSnede wordt geladen wanneer je dit tabblad opent."));
 	}
+	if(frameNewAction)
+		frameNewAction->setText(tr("Nieuw project"));
 	if(frameSaveAction)
 		frameSaveAction->setText(tr("Bewaar project"));
 	if(frameOpenAction)

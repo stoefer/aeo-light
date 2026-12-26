@@ -64,6 +64,7 @@ public:
 	QString linkedProjectName() const;
 	bool hasOpenFolder() const;
 	bool saveLinkedProject();
+	void newProject();
 	void openNamedProject(const QString &name);
 	void setLinkedAeoProject(const QString &path);
 	void setSuppressAeoLink(bool on);
@@ -71,6 +72,10 @@ public:
 	void setRememberLinkHandler(const std::function<void(const QString &)> &handler);
 	void closeLinkedProject();
 	void showProjectPage();
+	void showProjectShell(const QJsonObject &project);
+	void applyNewProject(const QString &name);
+	bool saveOpenProject();
+	QJsonObject projectPayload() const;
 	void reject() override;
 
 private:
@@ -325,6 +330,7 @@ private:
 	QProcess *engine = 0;
 	QTimer *pollTimer = 0;
 	QTimer *armTimer = 0;
+	QTimer *projectSaveTimer = 0;
 	FrameSnedeView *view = 0;
 	QTabWidget *tabs = 0;
 	QWidget *sidePanel = 0;
@@ -406,6 +412,7 @@ private:
 	QLineEdit *projectNameEdit = 0;
 	QListWidget *projectList = 0;
 	QPushButton *saveProjectButton = 0;
+	QPushButton *newProjectButton = 0;
 	QPushButton *openProjectButton = 0;
 	QPushButton *closeProjectButton = 0;
 	QSpinBox *gotoSpin = 0;
@@ -708,7 +715,11 @@ private:
 	QString jobKind;
 	QString pendingFormatName;
 	QString pendingProjectName;
+	QString pendingNewProject;
+	QJsonObject pendingShell;
+	QByteArray lastProjectPayload;
 	bool projectSaved = false;
+	bool holdingProjectSave = false;
 	ConfirmKind confirmKind = ConfirmNone;
 };
 
