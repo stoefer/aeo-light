@@ -37,7 +37,7 @@
 # dspfilters
 # openexr
 
-QT       += core gui multimedia xml network
+QT       += core gui multimedia xml network printsupport
 
 win32: QT += opengl
 
@@ -48,7 +48,7 @@ TEMPLATE = app
 
 # The version of AEO-Light
 APP_NAME = AEO-Light
-VERSION = 3.1.164
+VERSION = 3.1.166
 
 # nb: when updating the version number, be sure to update LICENSE.txt too
 

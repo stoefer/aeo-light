@@ -28,7 +28,7 @@ static const Phrase kPhrases[] = {
 	{ "Save", "", "Bewaren" },
 	{ "Browse", "", "Bladeren" },
 	{ "Delete", "", "Wissen" },
-	{ "Extract", "", "Uitnemen" },
+	{ "Extract", "", "Exporteren" },
 	{ "Test Run", "", "Proefdraaien" },
 	{ "Add to Queue", "", "In de wachtrij" },
 	{ "Load Settings", "", "Instellingen laden" },
@@ -927,5 +927,17 @@ static const Phrase kPhrases[] = {
 	{ "Perforatie Frame crop", "Frame crop perforation", "" },
 	{ "Picture-strip", "Picture strip", "" },
 	{ "Perforatie Frame crop volgt de perforatie-instellingen van Frame crop. Picture-strip is de vorige stabilisatie.", "Frame crop perforation follows the Frame crop perforation settings. Picture strip is the previous stabilization.", "" },
+	{ "Instellingen", "Settings", "" },
+	{ "Afdrukken", "Print", "" },
+	{ "Audio-output WAV", "Audio output WAV", "" },
+	{ "Aan", "On", "" },
+	{ "Uit", "Off", "" },
+	{ "Zet Audio output of Output video aan.", "Turn on Audio output or Output video.", "" },
+	{ "Extractie gepauzeerd. Kies Ga verder of Stop.", "Extraction paused. Choose Continue or Stop.", "" },
+	{ "Pauzeer de lopende export.", "Pause the running export.", "" },
+	{ "Stop de lopende export.", "Stop the running export.", "" },
+	{ "Hervat de gepauzeerde export.", "Resume the paused export.", "" },
+	{ "Druk de huidige extractie-instellingen af.", "Print the current extraction settings.", "" },
+	{ "Schrijf het WAV-bestand. Uit laat de video toch met geluid starten.", "Write the WAV file. Off still starts the video with sound.", "" },
 };
-static const int kPhraseCount = 928;
+static const int kPhraseCount = 940;

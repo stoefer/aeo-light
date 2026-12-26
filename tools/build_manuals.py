@@ -101,7 +101,7 @@ EN = {
         (
             "AEO-Light",
             [
-                "New Project chooses the source pictures. Set the soundtrack, the picture and the export, then use Test Run for a short check or Extract for the full result. Add to Queue keeps several jobs, and Extract All runs them.",
+                "New Project chooses the source pictures. Set the soundtrack, the picture and the export, then use Test Run for a short check or Export for the full result. Add to Queue keeps several jobs, and Extract All runs them. Pause, Stop and Continue sit next to Export. Audio output WAV can be switched off. Output video can still start with the soundtrack. The settings summary at the bottom of Extract A/V can be printed. In HD the left panel is wide enough for the buttons.",
                 "Save Project writes the AEO-Light project. A saved Frame crop project with the same link opens with it. Opening a project loads both programs. The preview of AEO-Light or Frame crop is visible only on that program's own tab. A project without its own picture look opens with the neutral picture, the same look as Image Proc, Image Presets, Neutral.",
                 "Stabilization method chooses how AEO-Light steadies the picture. Frame crop perforation is the first choice and follows the Frame crop side, edge, sensitivity and search band. Picture strip is the second choice and keeps the previous stabilization.",
             ],
@@ -194,7 +194,7 @@ NL = {
         (
             "AEO-Light",
             [
-                "Nieuw project kiest de bronbeelden. Stel het geluid, het beeld en de uitvoer in. Test Run maakt een korte proef, Extract schrijft het hele resultaat. Add to Queue bewaart meerdere taken, Extract All voert ze uit.",
+                "Nieuw project kiest de bronbeelden. Stel het geluid, het beeld en de uitvoer in. Proefdraaien maakt een korte proef, Exporteren schrijft het hele resultaat. In de wachtrij bewaart meerdere taken. Pauze, Stop en Ga verder staan naast Exporteren. Audio output WAV kan uit. Output video start dan toch met het geluidsspoor. Onderaan Extract A/V staat een overzicht van de instellingen, met Afdrukken. In HD is het linkerpaneel breed genoeg voor de knoppen.",
                 "Project bewaren schrijft het AEO-Light-project. Een gekoppeld Frame crop-project opent mee. Bij het openen laden beide programma's. De preview van AEO-Light of Frame crop is alleen zichtbaar op het eigen tabblad. Een project zonder eigen beeldlook opent met het neutrale beeld, dezelfde stand als Image Proc, Image Presets, Neutraal.",
                 "Stabilisatiemethode kiest hoe AEO-Light het beeld stilzet. Perforatie Frame crop is de eerste keuze en volgt de kant, de rand, de gevoeligheid en de zoekstrook van Frame crop. Picture-strip is de tweede keuze en houdt de vorige stabilisatie.",
             ],

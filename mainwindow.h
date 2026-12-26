@@ -61,6 +61,8 @@ class QLabel;
 class QPushButton;
 class QShortcut;
 class QGroupBox;
+class QTextEdit;
+class QWidget;
 class QSlider;
 class QComboBox;
 class QCheckBox;
@@ -191,6 +193,9 @@ public:
 	{ static_cast<MainWindow *>(userData)->ApplyColorPick(mode, xNorm, yFromTop); }
 	void ApplyColorPick(int mode, float xNorm, float yFromTop);
 	void SetColorPickMode(int mode);
+	void WaitWhileExtractPaused(QProgressDialog *progress);
+	bool ExtractStopRequested() const;
+	void RequestExtractCancel();
 
 	ExtractedSound ExtractionParamsFromGUI();
 	void ExtractionParametersToGUI(const ExtractedSound &params);
@@ -375,6 +380,7 @@ private slots:
 	void on_videoOutputFilenameEdit_editingFinished();
 	void on_outputVideoSizeComboBox_currentIndexChanged(int index);
 	void on_outputVideoCheckBox_toggled(bool checked);
+	void on_outputAudioCheckBox_toggled(bool checked);
 	void on_outputFilenameTemplateEdit_editingFinished();
 	void on_outputConflictModeComboBox_currentIndexChanged(int index);
 	void on_outputOpenFolderCheckBox_toggled(bool checked);
@@ -423,6 +429,17 @@ private:
 	QPointer<QPushButton> previewNextButton;
 	QPointer<QLabel> layoutProfileStatusLabel;
 	QPointer<QGroupBox> extractViewOptionsGroupBox;
+	QPointer<QGroupBox> extractSettingsGroupBox;
+	QPointer<QTextEdit> extractSettingsSummary;
+	QPointer<QPushButton> extractSettingsPrintButton;
+	QPointer<QPushButton> extractPauseButton;
+	QPointer<QPushButton> extractStopButton;
+	QPointer<QPushButton> extractContinueButton;
+	QPointer<QWidget> extractTransportRow;
+	bool extractPaused = false;
+	bool extractRunning = false;
+	bool extractStopRequested = false;
+	bool keepAudioOutputFile = true;
 	QPointer<QGroupBox> imageToneGroupBox;
 	QPointer<QGroupBox> imagePresetGroupBox;
 	QPointer<QSlider> imageBrightnessSlider;
@@ -624,6 +641,11 @@ private:
 	bool PreviewSharesMainWindow() const;
 	void ApplyGuideLineSliderColors();
 	void PositionExtractTabAuxSections();
+	void InstallExtractRunControls();
+	void UpdateExtractRunButtons();
+	void RefreshExtractSettingsSummary();
+	void PrintExtractSettingsSummary();
+	bool AudioOutputEnabled() const;
 	void PositionTransportBarBelowTabs();
 	void SetupImageProcExtras();
 	void CaptureImageProcTargetFromControls(ImageProcTargetValues &values) const;
