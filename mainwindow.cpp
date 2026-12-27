@@ -14157,7 +14157,7 @@ void MainWindow::installLanguageChoice()
 		return;
 	QWidget *corner = new QWidget(appTabs);
 	QHBoxLayout *cornerLayout = new QHBoxLayout(corner);
-	cornerLayout->setContentsMargins(0, 0, 4, 0);
+	cornerLayout->setContentsMargins(0, 4, 4, 4);
 	cornerLayout->setSpacing(8);
 	helpBox = new QCheckBox(tr("Help"), corner);
 	helpBox->setObjectName("helpBox");
@@ -14248,7 +14248,7 @@ void MainWindow::attachCropStatus()
 		{
 			QHBoxLayout *cornerLayout = qobject_cast<QHBoxLayout *>(corner->layout());
 			if(cornerLayout && cornerLayout->indexOf(strip) < 0)
-				cornerLayout->insertWidget(0, strip, 1);
+				cornerLayout->insertWidget(0, strip, 1, Qt::AlignVCenter);
 			strip->setVisible(crop);
 			if(crop)
 				framesnedeWindow->fitStatusToTabBar(60);
@@ -14261,11 +14261,45 @@ void MainWindow::attachCropStatus()
 	}
 	if(corner)
 		corner->show();
-	if(appTabs->tabBar())
+	fitAppTabBarToEta();
+}
+
+void MainWindow::fitAppTabBarToEta()
+{
+	if(!appTabs || !appTabs->tabBar())
+		return;
+	QLabel *label = aeoEtaLabel;
+	const bool crop = appTabs->currentWidget() == framesnedePage;
+	if(crop && !cropDetached && !framesnedeWindow.isNull() && framesnedeWindow->topEtaLabel())
+		label = framesnedeWindow->topEtaLabel();
+	int need = 56;
+	if(label)
 	{
-		const int etaTall = aeoEtaLabel ? aeoEtaLabel->sizeHint().height() : 56;
-		appTabs->tabBar()->setMinimumHeight(qMax(64, etaTall + 8));
+		label->ensurePolished();
+		need = qMax(need, label->sizeHint().height());
+		need = qMax(need, label->minimumSizeHint().height());
+		QFont font = label->font();
+		font.setBold(true);
+		const int basePoint = label->property("appFontBasePt").toInt();
+		if(basePoint > font.pointSize())
+			font.setPointSize(basePoint);
+		need = qMax(need, QFontMetrics(font).height() + 18);
 	}
+	const int bar = need + 12;
+	QTabBar *tabBar = appTabs->tabBar();
+	tabBar->setMinimumHeight(bar);
+	tabBar->setStyleSheet(QString(
+			"QTabBar::tab { font-size: 14px; min-height: %1px; "
+			"min-width: 200px; padding: 4px 24px; }").arg(need));
+	tabBar->updateGeometry();
+	if(QWidget *corner = appTabs->cornerWidget(Qt::TopRightCorner))
+	{
+		corner->setMinimumHeight(bar);
+		corner->updateGeometry();
+	}
+	if(crop && !cropDetached && !framesnedeWindow.isNull())
+		framesnedeWindow->fitStatusToTabBar(bar);
+	appTabs->updateGeometry();
 }
 
 void MainWindow::paintAeoEta()
@@ -14294,6 +14328,7 @@ void MainWindow::paintAeoEta()
 	aeoEtaLabel->setMinimumWidth(qMax(280, qMax(idleWidth, textWidth) + 28));
 	aeoEtaLabel->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
 	aeoEtaLabel->updateGeometry();
+	fitAppTabBarToEta();
 }
 
 void MainWindow::setAeoEta(const QString &text)
@@ -16019,6 +16054,7 @@ void MainWindow::on_actionPreferences_triggered()
 		ApplyCompactModePreference();
 		UpdateAdaptiveUiScale();
 		AppFont::applyAll();
+		fitAppTabBarToEta();
 		applyShortcuts();
 		if(!framesnedeWindow.isNull())
 			framesnedeWindow->applyProjectsFolder();

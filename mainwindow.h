@@ -201,6 +201,7 @@ public:
 	void paintAeoEta();
 	void setAeoEta(const QString &text);
 	void clearAeoEta();
+	void fitAppTabBarToEta();
 
 	ExtractedSound ExtractionParamsFromGUI();
 	void ExtractionParametersToGUI(const ExtractedSound &params);
