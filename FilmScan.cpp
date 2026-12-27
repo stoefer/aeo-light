@@ -451,52 +451,75 @@ bool FilmScan::Source(const std::string filename, SourceFormat fmt)
 	if(fmt != SOURCE_UNKNOWN)
 	{
 		this->srcFormat = fmt;
-		switch(fmt)
+		bool opened = false;
+		try
 		{
-		case SOURCE_DPX:
-			if(SourceDPX(filename)) return true;
-			break;
-		case SOURCE_TIFF:
-			if(SourceTIFF(filename)) return true;
-			break;
-		case SOURCE_JPEG:
-			if(SourceJPG(filename)) return true;
-			break;
-		case SOURCE_PNG:
-			if(SourcePNG(filename)) return true;
-			break;
-		case SOURCE_OTHER_IMG:
-			try
+			switch(fmt)
 			{
-				if(SourceDPX(filename)) return true;
+			case SOURCE_DPX:
+				opened = SourceDPX(filename);
+				break;
+			case SOURCE_TIFF:
+				opened = SourceTIFF(filename);
+				break;
+			case SOURCE_JPEG:
+				opened = SourceJPG(filename);
+				break;
+			case SOURCE_PNG:
+				opened = SourcePNG(filename);
+				break;
+			case SOURCE_OTHER_IMG:
+				try
+				{
+					opened = SourceDPX(filename);
+				}
+				catch(...) {;}
+				if(!opened)
+				{
+					try
+					{
+						opened = SourceTIFF(filename);
+					}
+					catch(...) {;}
+				}
+				if(!opened)
+				{
+					try
+					{
+						opened = SourceJPG(filename);
+					}
+					catch(...) {;}
+				}
+				if(!opened)
+				{
+					try
+					{
+						opened = SourcePNG(filename);
+					}
+					catch(...) {;}
+				}
+				if(!opened)
+					throw AeoException("Unable to recognize image source file");
+				break;
+			case SOURCE_LIBAV:
+				opened = SourceLibAV(filename);
+				break;
+			case SOURCE_WAV:
+				opened = SourceWav(filename);
+				break;
+			default:
+				throw AeoException("Unrecognized FileType Request");
 			}
-			catch(...) {;}
-			try
-			{
-				if(SourceTIFF(filename)) return true;
-			}
-			catch(...) {;}
-			try
-			{
-				if(SourceJPG(filename)) return true;
-			}
-			catch(...) {;}
-			try
-			{
-				if(SourcePNG(filename)) return true;
-			}
-			catch(...) {;}
-			throw AeoException("Unable to recognize image source file");
-			break;
-		case SOURCE_LIBAV:
-			if(SourceLibAV(filename)) return true;
-			break;
-		case SOURCE_WAV:
-			if(SourceWav(filename)) return true;
-			break;
-		default:
-			throw AeoException("Unrecognized FileType Request");
 		}
+		catch(std::exception &)
+		{
+			// A saved project can name the original video while the stored
+			// format still says PNG, because opening the video extracts frames.
+			// Fall through to auto-detection instead of failing the open.
+			opened = false;
+		}
+		if(opened)
+			return true;
 
 		// If the user selected a restrictive file filter that does not match
 		// the actual content, fall back to auto-detection before failing.
@@ -1345,6 +1368,18 @@ bool FilmScan::SourceLibAV(const std::string filename)
 			if(SourcePNG(firstFramePath.toUtf8().constData()))
 			{
 				generatedFrameDir = outDirPath;
+				if(this->numFrames < frames.size())
+				{
+					this->firstFrame = 1;
+					this->numFrames = frames.size();
+					this->explicitFramePath.clear();
+					this->resolvedFramePathByNumber.clear();
+					for(int i = 0; i < frames.size(); ++i)
+					{
+						this->resolvedFramePathByNumber.insert(
+								i + 1, outDir.filePath(frames.at(i)));
+					}
+				}
 				return true;
 			}
 		}

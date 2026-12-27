@@ -5880,6 +5880,10 @@ bool MainWindow::NewSource(QString filename, SourceFormat ft)
 			SyncProgramPreviews();
 
 			traceCurrentOperation = "Updating GUI controls for new source";
+			ui->frameInSpinBox->setMinimum(int(this->scan.inFile.FirstFrame()));
+			ui->frameInSpinBox->setMaximum(int(this->scan.inFile.LastFrame()));
+			ui->frameOutSpinBox->setMinimum(int(this->scan.inFile.FirstFrame()));
+			ui->frameOutSpinBox->setMaximum(int(this->scan.inFile.LastFrame()));
 			ui->frameInSpinBox->setValue(this->scan.inFile.FirstFrame());
 			ui->frameInTimeCodeLabel->setText(Compute_Timecode_String(0));
 			ui->frameOutSpinBox->setValue(this->scan.inFile.LastFrame());
@@ -6004,7 +6008,17 @@ bool MainWindow::saveproject(QTextStream &out)
 
 	// Source Data
 	out<<"Source Scan = "<<this->scan.inFile.GetFileName().c_str()<<"\n";
-	out<<"Source Format = "<<this->scan.inFile.GetFormatStr()<<"\n";
+	{
+		QString sourceFormat = QString::fromLatin1(this->scan.inFile.GetFormatStr());
+		const QString sourceSuffix = QFileInfo(
+				QString::fromUtf8(this->scan.inFile.GetFileName().c_str()))
+				.suffix().toLower();
+		const QStringList videoSuffixes = QStringList()
+				<< "mp4" << "mov" << "avi" << "mkv" << "mxf" << "mpg" << "mpeg";
+		if(videoSuffixes.contains(sourceSuffix))
+			sourceFormat = QStringLiteral("LibAV Video");
+		out<<"Source Format = "<<sourceFormat<<"\n";
+	}
 	out<<"Frame Rate = "<<ui->filmrate_PD->currentText()<<"\n";
 
 	// Sondtrack Settings
@@ -7703,6 +7717,21 @@ bool MainWindow::LoadProjectSettings(QString fn)
 	GPU_Params_Update(1);
 	horizontalPictureStabilizationReferenceReady = false;
 	verticalPerforationReferenceReady = false;
+	if(scan.inFile.IsReady())
+	{
+		const int firstLoaded = int(scan.inFile.FirstFrame());
+		const int lastLoaded = int(scan.inFile.LastFrame());
+		ui->frameInSpinBox->setMinimum(firstLoaded);
+		ui->frameInSpinBox->setMaximum(lastLoaded);
+		ui->frameOutSpinBox->setMinimum(firstLoaded);
+		ui->frameOutSpinBox->setMaximum(lastLoaded);
+		const int frameIn = std::max(firstLoaded,
+				std::min(lastLoaded, ui->frameInSpinBox->value()));
+		const int frameOut = std::max(frameIn,
+				std::min(lastLoaded, ui->frameOutSpinBox->value()));
+		ui->frameInSpinBox->setValue(frameIn);
+		ui->frameOutSpinBox->setValue(frameOut);
+	}
 	if(ui->frame_numberSpinBox && scan.inFile.IsReady())
 		Load_Frame_Texture(ui->frame_numberSpinBox->value());
 	imageProcTargetSwitchLock = false;
@@ -10496,6 +10525,32 @@ bool MainWindow::extractGL(QString filename, bool doTimer,
 	videoFlipVertical = false;
 	videoRotationDegrees = 0;
 
+	if(!this->scan.inFile.IsReady() || this->scan.inFile.NumFrames() < 2)
+	{
+		QMessageBox::warning(
+				this,
+				tr("Exporteren"),
+				tr("De geladen bron bevat maar %1 frame. Voor de export is ook het volgende frame nodig.\n"
+				   "Open de eerste genummerde afbeelding van de reeks, of open het videobestand.")
+						.arg(this->scan.inFile.IsReady() ? this->scan.inFile.NumFrames() : 0));
+		lastExtractFailureReason = tr("De geladen bron heeft te weinig frames.");
+		return false;
+	}
+	if(ui->frameInSpinBox->value() < this->scan.inFile.FirstFrame() ||
+			ui->frameOutSpinBox->value() > this->scan.inFile.LastFrame() ||
+			ui->frameOutSpinBox->value() < ui->frameInSpinBox->value())
+	{
+		QMessageBox::warning(
+				this,
+				tr("Exporteren"),
+				tr("Het exportbereik valt buiten de geladen bron (%1 tot en met %2).\n"
+				   "Open de bron opnieuw als niet alle frames geladen zijn.")
+						.arg(this->scan.inFile.FirstFrame())
+						.arg(this->scan.inFile.LastFrame()));
+		lastExtractFailureReason = tr("Het exportbereik valt buiten de geladen bron.");
+		return false;
+	}
+
 	long firstFrame =
 			ui->frameInSpinBox->value() - this->scan.inFile.FirstFrame();
 	long numFrames =
@@ -11183,7 +11238,7 @@ ExtractedSound MainWindow::Extract(QString filename, QString videoFilename,
 	catch(std::exception &e)
 	{
 		QMessageBox w;
-		QString msg("Error extracting sound: \n");
+		QString msg("Fout bij het exporteren:\n");
 		int answer;
 
 		msg += QString(e.what());
@@ -12635,6 +12690,12 @@ bool MainWindow::WriteAudioToFile(const char *fn, const char *videoFn,
 		wout.set_timecode(sec,frames);
 
 		traceCurrentOperation = "Load Texture";
+		if(this->scan.inFile.FirstFrame() + firstFrame + 1 > this->scan.inFile.LastFrame())
+		{
+			throw AeoException(
+					QString("De geladen bron bevat maar %1 frame. Voor de export is ook het volgende frame nodig.")
+							.arg(this->scan.inFile.NumFrames()));
+		}
 		if(!Load_Frame_Texture(firstFrame + 1)) throw 1;
 		outputNumFrames = 1;
 
