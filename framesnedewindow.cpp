@@ -25,6 +25,7 @@
 #include "appfont.h"
 #include "appshortcuts.h"
 #include "buttonhelp.h"
+#include "mainwindow.h"
 
 #include <QSizePolicy>
 
@@ -3847,8 +3848,8 @@ void FrameSnedeWindow::buildUi()
 	statusEta->setWordWrap(false);
 	statusEta->setMinimumWidth(320);
 	statusRow->addWidget(statusLabel, 1);
-	statusRow->addWidget(statusEta);
-	statusRow->addWidget(stopButton);
+	statusRow->addWidget(statusEta, 0, Qt::AlignVCenter);
+	statusRow->addWidget(stopButton, 0, Qt::AlignVCenter);
 
 	sidePanel = new QWidget(this);
 	QVBoxLayout *sideLayout = new QVBoxLayout(sidePanel);
@@ -11105,6 +11106,11 @@ QWidget *FrameSnedeWindow::statusStrip() const
 	return statusBarStrip;
 }
 
+QLabel *FrameSnedeWindow::topEtaLabel() const
+{
+	return statusEta;
+}
+
 void FrameSnedeWindow::fitStatusToTabBar(int height)
 {
 	const int tall = qMax(60, height);
@@ -11119,7 +11125,6 @@ void FrameSnedeWindow::fitStatusToTabBar(int height)
 	if(statusEta)
 	{
 		statusEta->setWordWrap(false);
-		statusEta->setMinimumHeight(tall);
 		statusEta->setMaximumHeight(QWIDGETSIZE_MAX);
 		paintTopEta(statusEta);
 	}
@@ -11134,6 +11139,8 @@ void FrameSnedeWindow::showTopEta(const QString &text)
 	statusEta->setText(text);
 	paintTopEta(statusEta);
 	limitStatusStrip();
+	if(MainWindow *main = qobject_cast<MainWindow *>(window()))
+		main->fitAppTabBarToEta();
 }
 
 void FrameSnedeWindow::elideStatus()

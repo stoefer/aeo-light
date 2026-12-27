@@ -96,6 +96,7 @@ public:
 	void noteCropOutput();
 	void applyStoredAeoSettings(const QJsonObject &project);
 	QWidget *statusStrip() const;
+	QLabel *topEtaLabel() const;
 	void keepStatusInWindow();
 	void fitStatusToTabBar(int height);
 	void applyShortcuts();
