@@ -194,6 +194,39 @@ static QString FormatEtaSeconds(double seconds)
 			.arg(secs, 2, 10, QChar('0'));
 }
 
+static QString AeoRemainingText(bool known, double remainingSec)
+{
+	if(!known)
+		return QObject::tr("Resterende tijd: berekenen...");
+	if(remainingSec < 1.0)
+		return QObject::tr("Resterende tijd: minder dan een seconde");
+	return QObject::tr("Resterende tijd: nog %1").arg(FormatEtaSeconds(remainingSec));
+}
+
+static void EnlargeProgress(QProgressDialog &progress)
+{
+	progress.setMinimumWidth(560);
+	const QList<QLabel *> labels = progress.findChildren<QLabel *>();
+	for(QLabel *label : labels)
+	{
+		QFont font = label->font();
+		font.setPointSize(18);
+		font.setBold(true);
+		label->setFont(font);
+	}
+}
+
+struct AeoEtaReset
+{
+	MainWindow *window;
+	explicit AeoEtaReset(MainWindow *owner) : window(owner) {}
+	~AeoEtaReset()
+	{
+		if(window)
+			window->clearAeoEta();
+	}
+};
+
 static QString FormatBytesHumanReadable(qint64 bytes)
 {
 	double value = std::max<qint64>(0, bytes);
@@ -994,6 +1027,7 @@ static void EncodeVideoWithExternalFfmpeg(const QString &frameDir,
 		bool allowCancel, MainWindow *window)
 {
 	if(wasCanceled) *wasCanceled = false;
+	AeoEtaReset etaReset(window);
 
 	QString ffmpegBin = FindExternalFfmpeg();
 	if(ffmpegBin.isEmpty())
@@ -1151,6 +1185,15 @@ static void EncodeVideoWithExternalFfmpeg(const QString &frameDir,
 		}
 		status += "\n(klik op Cancel om te onderbreken)";
 		progress->setLabelText(status);
+		if(window)
+		{
+			const bool known = totalFrames > 0 && encodedFrames > 0;
+			const double fpsNow = encodedFrames / std::max(0.001, elapsedSec);
+			const double remainingSec = known
+					? (totalFrames - encodedFrames) / std::max(0.001, fpsNow)
+					: 0.0;
+			window->setAeoEta(AeoRemainingText(known, remainingSec));
+		}
 	};
 
 	updateFfmpegProgress();
@@ -9956,6 +9999,7 @@ void MainWindow::ApplyThemeFromSettings()
 		qApp->setStyleSheet(BuildLightThemeStyleSheet());
 
 	UpdateEmbeddedPreviewBadgeAppearance();
+	paintAeoEta();
 }
 
 void MainWindow::on_frame_numberSpinBox_valueChanged(int arg1)
@@ -12205,8 +12249,10 @@ bool MainWindow::WriteAudioToFile(const char *fn, const char *videoFn,
 	progress.setWindowTitle(
 			exportingVideo ? "Extracting Audio/Video..." : "Extracting Audio...");
 	progress.setMinimumDuration(0);
+	EnlargeProgress(progress);
 
 	this->requestCancel = false;
+	AeoEtaReset etaReset(this);
 	struct AutoOptimizeExtractionGuard
 	{
 		bool &flag;
@@ -12256,11 +12302,16 @@ bool MainWindow::WriteAudioToFile(const char *fn, const char *videoFn,
 
 		progressStatusText = status;
 		progress.setLabelText(status);
+		const bool known = shownFrames > 0;
+		const double fps = shownFrames / std::max(0.001, elapsedSec);
+		const double remainingSec = known
+				? (numFrames - shownFrames) / std::max(0.001, fps)
+				: 0.0;
+		setAeoEta(AeoRemainingText(known, remainingSec));
 	};
 
 	updateProgressUi(0, "Audio Rendering...");
-
-	//qApp->processEvents();
+	qApp->processEvents();
 
 	frame_window->overrideOverlap = 0;
 
@@ -12577,6 +12628,7 @@ bool MainWindow::WriteAudioToFile(const char *fn, const char *videoFn,
 
 				updateProgressUi(a, videoFn ? "Audio + Video Rendering..." : "Audio Rendering...");
 				traceCurrentOperation = "Process GUI events";
+				qApp->processEvents();
 
 				if(extractStopRequested || requestCancel || progress.wasCanceled())
 				{
@@ -14113,10 +14165,20 @@ void MainWindow::installLanguageChoice()
 	helpBox->setToolTip(tr("Toon een korte uitleg als je de muis op een knop houdt."));
 	languageButton = new QPushButton(QStringLiteral("Select language"), corner);
 	languageButton->setObjectName("languageButton");
+	aeoEtaLabel = new QLabel(tr("Resterende tijd: -"), corner);
+	aeoEtaLabel->setObjectName("aeoEtaLabel");
+	aeoEtaLabel->setAlignment(Qt::AlignCenter);
+	cornerLayout->addWidget(aeoEtaLabel);
 	cornerLayout->addWidget(helpBox);
 	cornerLayout->addWidget(languageButton);
 	appTabs->setCornerWidget(corner, Qt::TopRightCorner);
+	paintAeoEta();
 	attachCropStatus();
+	QTimer::singleShot(0, this, [this]() {
+		if(QWidget *shown = appTabs ? appTabs->cornerWidget(Qt::TopRightCorner) : 0)
+			shown->show();
+		attachCropStatus();
+	});
 	connect(helpBox, &QCheckBox::toggled, this, [](bool on) {
 		ButtonHelp::setEnabled(on);
 	});
@@ -14173,29 +14235,82 @@ void MainWindow::applyShortcuts()
 
 void MainWindow::attachCropStatus()
 {
-	if(!appTabs || framesnedeWindow.isNull())
+	if(!appTabs)
 		return;
-	QWidget *strip = framesnedeWindow->statusStrip();
 	QWidget *corner = appTabs->cornerWidget(Qt::TopRightCorner);
-	if(!strip || !corner)
-		return;
-	if(cropDetached)
-	{
-		framesnedeWindow->keepStatusInWindow();
-		return;
-	}
-	QHBoxLayout *cornerLayout = qobject_cast<QHBoxLayout *>(corner->layout());
-	if(!cornerLayout)
-		return;
-	if(cornerLayout->indexOf(strip) < 0)
-		cornerLayout->insertWidget(0, strip, 1);
 	const bool crop = appTabs->currentWidget() == framesnedePage;
-	strip->setVisible(crop);
-	if(crop)
+	if(!framesnedeWindow.isNull() && corner)
 	{
-		strip->setMinimumWidth(360);
-		framesnedeWindow->fitStatusToTabBar(appTabs->tabBar()->height());
+		QWidget *strip = framesnedeWindow->statusStrip();
+		if(strip && cropDetached)
+			framesnedeWindow->keepStatusInWindow();
+		else if(strip)
+		{
+			QHBoxLayout *cornerLayout = qobject_cast<QHBoxLayout *>(corner->layout());
+			if(cornerLayout && cornerLayout->indexOf(strip) < 0)
+				cornerLayout->insertWidget(0, strip, 1);
+			strip->setVisible(crop);
+			if(crop)
+				framesnedeWindow->fitStatusToTabBar(60);
+		}
 	}
+	if(aeoEtaLabel)
+	{
+		aeoEtaLabel->setVisible(!crop || cropDetached || framesnedeWindow.isNull());
+		paintAeoEta();
+	}
+	if(corner)
+		corner->show();
+	if(appTabs->tabBar())
+	{
+		const int etaTall = aeoEtaLabel ? aeoEtaLabel->sizeHint().height() : 56;
+		appTabs->tabBar()->setMinimumHeight(qMax(64, etaTall + 8));
+	}
+}
+
+void MainWindow::paintAeoEta()
+{
+	if(!aeoEtaLabel)
+		return;
+	QSettings settings;
+	settings.beginGroup("ui");
+	const bool dark = settings.value("theme", "light").toString().toLower() == "dark";
+	settings.endGroup();
+	const QString ink = dark ? QString("#ffd24a") : QString("#9a5b00");
+	QFont font = aeoEtaLabel->font();
+	font.setBold(true);
+	font.setPointSize(28);
+	aeoEtaLabel->setFont(font);
+	aeoEtaLabel->setProperty("appFontBasePt", 28);
+	aeoEtaLabel->setProperty("appFontBasePx", false);
+	const QString style = QString(
+			"QLabel { background: transparent; color: %1; font-weight: 800;"
+			" font-size: 28pt; padding: 4px 10px; border: 2px solid %1; }").arg(ink);
+	aeoEtaLabel->setProperty("appFontBaseStyle", style);
+	aeoEtaLabel->setStyleSheet(style);
+	aeoEtaLabel->setMinimumHeight(56);
+	const int idleWidth = aeoEtaLabel->fontMetrics().horizontalAdvance(tr("Resterende tijd: -"));
+	const int textWidth = aeoEtaLabel->fontMetrics().horizontalAdvance(aeoEtaLabel->text());
+	aeoEtaLabel->setMinimumWidth(qMax(280, qMax(idleWidth, textWidth) + 28));
+	aeoEtaLabel->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
+	aeoEtaLabel->updateGeometry();
+}
+
+void MainWindow::setAeoEta(const QString &text)
+{
+	if(!aeoEtaLabel)
+		return;
+	aeoEtaLabel->setText(text);
+	paintAeoEta();
+	attachCropStatus();
+	aeoEtaLabel->repaint();
+}
+
+void MainWindow::clearAeoEta()
+{
+	if(queueBatchRunning)
+		return;
+	setAeoEta(tr("Resterende tijd: -"));
 }
 
 void MainWindow::retranslateChrome()
@@ -14234,6 +14349,8 @@ void MainWindow::retranslateChrome()
 		helpBox->setText(tr("Help"));
 		helpBox->setToolTip(tr("Toon een korte uitleg als je de muis op een knop houdt."));
 	}
+	if(aeoEtaLabel && !extractRunning && !queueBatchRunning)
+		aeoEtaLabel->setText(tr("Resterende tijd: -"));
 	if(QAction *manual = findChild<QAction *>(QString("manualAction")))
 		manual->setText(tr("Handleiding"));
 	ButtonHelp::apply(this);
@@ -14831,6 +14948,8 @@ void MainWindow::on_queueExtractButton_clicked()
 	queueBatchRunning = true;
 	queueBatchPaused = false;
 	queueBatchSkipRequested = false;
+	AeoEtaReset etaReset(this);
+	setAeoEta(tr("Resterende tijd: berekenen..."));
 	UpdateQueueWidgets();
 	bool retryFailedAfterDialog = false;
 
@@ -14894,6 +15013,9 @@ void MainWindow::on_queueExtractButton_clicked()
 				.arg(etaText)
 				.arg(currentSourceName)
 				.arg(currentRangeText));
+		setAeoEta(processedCount > 0
+				? tr("Resterende tijd: nog %1").arg(etaText)
+				: tr("Resterende tijd: berekenen..."));
 		qApp->processEvents();
 		Log() << "Batch start item: "
 			  << currentSourceName
