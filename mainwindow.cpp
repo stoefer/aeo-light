@@ -1089,7 +1089,13 @@ static void EncodeVideoWithExternalFfmpeg(const QString &frameDir,
 	QString fpsArg = QString::number(fps, 'f', 3);
 	QString pattern = QDir(frameDir).filePath("frame_%06d.png");
 	QStringList args;
+	// pipe:1 keeps the frame count coming while ffmpeg writes the file.
+	// Without it, a piped ffmpeg can hold the usual status line until the end,
+	// and the remaining time then stays on "berekenen..." for the whole encode.
 	args << "-y"
+	     << "-hide_banner"
+	     << "-nostats"
+	     << "-progress" << "pipe:1"
 	     << "-framerate" << fpsArg
 	     << "-i" << pattern
 	     << "-i" << audioWav
@@ -1150,6 +1156,8 @@ static void EncodeVideoWithExternalFfmpeg(const QString &frameDir,
 	QString ffmpegOutput;
 	QRegularExpression frameRegex("frame=\\s*(\\d+)");
 	int encodedFrames = 0;
+	int rateStartFrames = -1;
+	qint64 rateStartMs = -1;
 	QElapsedTimer ffmpegTimer;
 	ffmpegTimer.start();
 
@@ -1162,18 +1170,33 @@ static void EncodeVideoWithExternalFfmpeg(const QString &frameDir,
 			progress->setValue(std::max(0, std::min(totalFrames, encodedFrames)));
 		}
 
+		// The encoder can sit on the first frames while it starts. Measure the
+		// remaining time from the frames that follow, so the first countdown is
+		// not stretched by that start-up.
+		if(encodedFrames > 0 && rateStartFrames < 0)
+		{
+			rateStartFrames = encodedFrames;
+			rateStartMs = ffmpegTimer.elapsed();
+		}
 		const double elapsedSec = ffmpegTimer.elapsed() / 1000.0;
+		const int framesSinceStart = rateStartFrames >= 0
+				? std::max(0, encodedFrames - rateStartFrames) : 0;
+		const double rateSec = rateStartMs >= 0
+				? (ffmpegTimer.elapsed() - rateStartMs) / 1000.0 : 0.0;
+		const bool known = totalFrames > 0 && framesSinceStart > 0 && rateSec >= 0.2;
+		const double fpsNow = framesSinceStart / std::max(0.001, rateSec);
+		const double remainingSec = known
+				? (totalFrames - encodedFrames) / std::max(0.001, fpsNow)
+				: 0.0;
+
 		QString status = QString("Video coderen... (%1/%2 frames)")
 				.arg(std::max(0, encodedFrames))
 				.arg(std::max(0, totalFrames));
 		status += QString("\nVerstreken: %1")
 				.arg(FormatEtaSeconds(elapsedSec));
 
-		if(totalFrames > 0 && encodedFrames > 0)
+		if(known)
 		{
-			const double fpsNow = encodedFrames / std::max(0.001, elapsedSec);
-			const double remainingSec = (totalFrames - encodedFrames) /
-					std::max(0.001, fpsNow);
 			const double expectedTotalSec = elapsedSec + remainingSec;
 			status += QString(" | Verwacht totaal: %1 | Resterend: %2")
 					.arg(FormatEtaSeconds(expectedTotalSec))
@@ -1186,14 +1209,7 @@ static void EncodeVideoWithExternalFfmpeg(const QString &frameDir,
 		status += "\n(klik op Cancel om te onderbreken)";
 		progress->setLabelText(status);
 		if(window)
-		{
-			const bool known = totalFrames > 0 && encodedFrames > 0;
-			const double fpsNow = encodedFrames / std::max(0.001, elapsedSec);
-			const double remainingSec = known
-					? (totalFrames - encodedFrames) / std::max(0.001, fpsNow)
-					: 0.0;
 			window->setAeoEta(AeoRemainingText(known, remainingSec));
-		}
 	};
 
 	updateFfmpegProgress();
@@ -1943,6 +1959,7 @@ void MainWindow::resizeEvent(QResizeEvent *event)
 		ApplyEmbeddedPreviewDockSizing(false);
 	ApplyAeoSplitSizes();
 	PositionPreviewWindowBesideMainWindow();
+	paintAeoEta();
 }
 
 void MainWindow::CaptureUiScaleBaseGeometry()
@@ -9485,51 +9502,87 @@ QString MainWindow::RunFfmpegSelfTest(QString *errorOut) const
 		return QString();
 	}
 
-	QProcess ffmpeg;
-	ffmpeg.setProcessChannelMode(QProcess::MergedChannels);
-	ffmpeg.start(ffmpegBin, QStringList() << "-hide_banner" << "-version");
-	if(!ffmpeg.waitForStarted(5000))
+	if(!ffmpegSelfTestVersion.isEmpty() && ffmpegSelfTestBinary == ffmpegBin)
+		return ffmpegSelfTestVersion;
+
+	// The first start of the bundled ffmpeg.exe can take longer than a few
+	// seconds while Windows loads the file and its libraries. Read the version
+	// text while waiting, and try once more before reporting a time-out.
+	QString lastError;
+	for(int attempt = 0; attempt < 2; ++attempt)
 	{
-		if(errorOut)
-			*errorOut = tr("FFmpeg kon niet starten via: %1")
+		QProcess ffmpeg;
+		ffmpeg.setProcessChannelMode(QProcess::MergedChannels);
+		ffmpeg.start(ffmpegBin, QStringList() << "-hide_banner" << "-version");
+		if(!ffmpeg.waitForStarted(15000)
+				&& ffmpeg.state() == QProcess::NotRunning
+				&& ffmpeg.error() == QProcess::FailedToStart)
+		{
+			lastError = tr("FFmpeg kon niet starten via: %1")
 					.arg(QDir::toNativeSeparators(ffmpegBin));
-		return QString();
-	}
-	if(!ffmpeg.waitForFinished(6000))
-	{
-		ffmpeg.kill();
-		ffmpeg.waitForFinished(1000);
-		if(errorOut)
-			*errorOut = tr("FFmpeg test time-out. Controleer de installatie.");
-		return QString();
+			continue;
+		}
+
+		QByteArray raw;
+		QElapsedTimer timer;
+		timer.start();
+		const int timeoutMs = 25000;
+		bool finished = false;
+		while(timer.elapsed() < timeoutMs)
+		{
+			if(ffmpeg.state() == QProcess::NotRunning)
+			{
+				finished = true;
+				break;
+			}
+			ffmpeg.waitForReadyRead(200);
+			raw += ffmpeg.readAll();
+		}
+		if(!finished && ffmpeg.state() == QProcess::NotRunning)
+			finished = true;
+		raw += ffmpeg.readAll();
+
+		if(!finished)
+		{
+			ffmpeg.kill();
+			ffmpeg.waitForFinished(2000);
+			lastError = tr("FFmpeg test time-out. Controleer de installatie.");
+			continue;
+		}
+
+		const QString output = QString::fromLocal8Bit(raw).trimmed();
+		if(ffmpeg.exitStatus() != QProcess::NormalExit || ffmpeg.exitCode() != 0)
+		{
+			if(errorOut)
+			{
+				*errorOut = tr("FFmpeg reageerde met een foutcode (%1).\n%2")
+						.arg(ffmpeg.exitCode())
+						.arg(output.left(800));
+			}
+			return QString();
+		}
+
+		QString firstLine;
+		const QStringList lines = output.split('\n', Qt::SkipEmptyParts);
+		for(const QString &line : lines)
+		{
+			const QString trimmed = line.trimmed();
+			if(!trimmed.isEmpty())
+			{
+				firstLine = trimmed;
+				break;
+			}
+		}
+		if(firstLine.isEmpty())
+			firstLine = tr("FFmpeg reageerde zonder versie-output.");
+		ffmpegSelfTestBinary = ffmpegBin;
+		ffmpegSelfTestVersion = firstLine;
+		return firstLine;
 	}
 
-	const QString output = QString::fromLocal8Bit(ffmpeg.readAll()).trimmed();
-	if(ffmpeg.exitStatus() != QProcess::NormalExit || ffmpeg.exitCode() != 0)
-	{
-		if(errorOut)
-		{
-			*errorOut = tr("FFmpeg reageerde met een foutcode (%1).\n%2")
-					.arg(ffmpeg.exitCode())
-					.arg(output.left(800));
-		}
-		return QString();
-	}
-
-	QString firstLine;
-	const QStringList lines = output.split('\n', Qt::SkipEmptyParts);
-	for(const QString &line : lines)
-	{
-		const QString trimmed = line.trimmed();
-		if(!trimmed.isEmpty())
-		{
-			firstLine = trimmed;
-			break;
-		}
-	}
-	if(firstLine.isEmpty())
-		firstLine = tr("FFmpeg reageerde zonder versie-output.");
-	return firstLine;
+	if(errorOut)
+		*errorOut = lastError;
+	return QString();
 #endif
 }
 
@@ -14388,26 +14441,79 @@ void MainWindow::paintAeoEta()
 {
 	if(!aeoEtaLabel)
 		return;
+	static bool painting = false;
+	if(painting)
+		return;
+	painting = true;
+	struct PaintGuard
+	{
+		bool &flag;
+		~PaintGuard() { flag = false; }
+	} paintGuard{painting};
 	QSettings settings;
 	settings.beginGroup("ui");
 	const bool dark = settings.value("theme", "light").toString().toLower() == "dark";
 	settings.endGroup();
 	const QString ink = dark ? QString("#ffd24a") : QString("#9a5b00");
+	const QStringList samples = QStringList()
+			<< aeoEtaLabel->text()
+			<< tr("Resterende tijd: -")
+			<< tr("Resterende tijd: berekenen...")
+			<< tr("Resterende tijd: minder dan een seconde")
+			<< tr("Resterende tijd: nog 00:00:00");
+	int available = 0;
+	if(appTabs)
+	{
+		int tabsWidth = 420;
+		if(QTabBar *tabBar = appTabs->tabBar())
+			tabsWidth = qMax(tabsWidth, tabBar->sizeHint().width());
+		int controls = 24;
+		if(helpBox)
+			controls += helpBox->sizeHint().width() + 8;
+		if(languageButton)
+			controls += languageButton->sizeHint().width() + 8;
+		available = appTabs->width() - tabsWidth - controls;
+	}
+	int pointSize = 28;
+	int textWidth = 0;
+	while(true)
+	{
+		QFont measure = aeoEtaLabel->font();
+		measure.setBold(true);
+		measure.setPointSize(pointSize);
+		QFontMetrics metrics(measure);
+		textWidth = 0;
+		for(const QString &sample : samples)
+			textWidth = qMax(textWidth, metrics.horizontalAdvance(sample));
+		if(pointSize <= 12 || available < 160 || textWidth + 28 <= available)
+			break;
+		--pointSize;
+	}
 	QFont font = aeoEtaLabel->font();
 	font.setBold(true);
-	font.setPointSize(28);
+	font.setPointSize(pointSize);
 	aeoEtaLabel->setFont(font);
-	aeoEtaLabel->setProperty("appFontBasePt", 28);
+	aeoEtaLabel->setProperty("appFontBasePt", pointSize);
 	aeoEtaLabel->setProperty("appFontBasePx", false);
 	const QString style = QString(
 			"QLabel { background: transparent; color: %1; font-weight: 800;"
-			" font-size: 28pt; padding: 4px 10px; border: 2px solid %1; }").arg(ink);
+			" font-size: %2pt; padding: 4px 10px; border: 2px solid %1; }")
+			.arg(ink)
+			.arg(pointSize);
 	aeoEtaLabel->setProperty("appFontBaseStyle", style);
 	aeoEtaLabel->setStyleSheet(style);
-	aeoEtaLabel->setMinimumHeight(56);
-	const int idleWidth = aeoEtaLabel->fontMetrics().horizontalAdvance(tr("Resterende tijd: -"));
-	const int textWidth = aeoEtaLabel->fontMetrics().horizontalAdvance(aeoEtaLabel->text());
-	aeoEtaLabel->setMinimumWidth(qMax(280, qMax(idleWidth, textWidth) + 28));
+	aeoEtaLabel->setMinimumHeight(qMax(40, pointSize + 28));
+	const int wanted = qMax(220, textWidth + 28);
+	if(available >= 160)
+	{
+		aeoEtaLabel->setMinimumWidth(qMin(wanted, available));
+		aeoEtaLabel->setMaximumWidth(available);
+	}
+	else
+	{
+		aeoEtaLabel->setMinimumWidth(wanted);
+		aeoEtaLabel->setMaximumWidth(QWIDGETSIZE_MAX);
+	}
 	aeoEtaLabel->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
 	aeoEtaLabel->updateGeometry();
 	fitAppTabBarToEta();
@@ -16555,6 +16661,8 @@ void MainWindow::on_queueSkipCurrentButton_clicked()
 
 void MainWindow::on_videoExportTestFfmpegButton_clicked()
 {
+	ffmpegSelfTestBinary.clear();
+	ffmpegSelfTestVersion.clear();
 	QString error;
 	const QString testResult = RunFfmpegSelfTest(&error);
 	if(error.isEmpty())

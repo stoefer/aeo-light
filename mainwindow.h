@@ -605,6 +605,8 @@ private:
 	void RunProjectHealthCheck();
 	void ResetWindowLayoutToStandard();
 	QString RunFfmpegSelfTest(QString *errorOut = nullptr) const;
+	mutable QString ffmpegSelfTestBinary;
+	mutable QString ffmpegSelfTestVersion;
 	QString ExportTempRoot() const;
 	void SetExportTempRoot(const QString &directory);
 	bool CheckExportDiskSpace(const QString &audioPath, const QString &videoPath,
