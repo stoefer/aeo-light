@@ -1445,11 +1445,7 @@ MainWindow::MainWindow(QWidget *parent) :
 		tabs->setUsesScrollButtons(false);
 		tabs->setElideMode(Qt::ElideNone);
 	}
-	// Shorter labels avoid clipping while tabs stretch across full width.
-	ui->tabWidget->setTabText(0, tr("A/V-track"));
-	ui->tabWidget->setTabText(1, tr("Image Proc"));
-	ui->tabWidget->setTabText(2, tr("Video"));
-	ui->tabWidget->setTabText(3, tr("Extract A/V"));
+	applyInnerTabLabels();
 	if(ui->statusBar && !layoutProfileStatusLabel)
 	{
 		layoutProfileStatusLabel = new QLabel(ui->statusBar);
@@ -3681,6 +3677,7 @@ void MainWindow::UpdateAdaptiveUiScale()
 		const int basePt = (tabFont.pointSize() > 0) ? tabFont.pointSize() : 9;
 		const int targetPt = std::max(7, basePt + tuning.tabFontDeltaPt);
 		tabFont.setPointSize(targetPt);
+		tabFont.setBold(true);
 
 		const int tabCount = std::max(1, tabs->count());
 		const int availableTabWidth = std::max(
@@ -3925,6 +3922,68 @@ void MainWindow::UpdateAdaptiveUiScale()
 	PositionTransportBarBelowTabs();
 }
 
+void MainWindow::applyInnerTabLabels()
+{
+	if(!ui || !ui->tabWidget)
+		return;
+	ui->tabWidget->setTabText(0, tr("A/V-track"));
+	ui->tabWidget->setTabText(1, tr("Image Processing"));
+	ui->tabWidget->setTabText(2, tr("Video"));
+	ui->tabWidget->setTabText(3, tr("Extract A/V"));
+	if(ui->tabWidget->count() > 4)
+		ui->tabWidget->setTabText(4, tr("Queue"));
+}
+
+void MainWindow::fitProjectButtonGrid()
+{
+	if(!ui || !ui->gridLayoutWidget_4)
+		return;
+	QWidget *grid = ui->gridLayoutWidget_4;
+	QGridLayout *layout = qobject_cast<QGridLayout *>(grid->layout());
+	if(!layout)
+		return;
+
+	int columnNeed[3] = {0, 0, 0};
+	for(int i = 0; i < layout->count(); ++i)
+	{
+		QLayoutItem *item = layout->itemAt(i);
+		QWidget *child = item ? item->widget() : 0;
+		if(!child)
+			continue;
+		int row = 0;
+		int column = 0;
+		int rowSpan = 0;
+		int columnSpan = 0;
+		layout->getItemPosition(i, &row, &column, &rowSpan, &columnSpan);
+		if(column < 0 || column > 2)
+			continue;
+		int textWidth = child->sizeHint().width();
+		if(QPushButton *button = qobject_cast<QPushButton *>(child))
+			textWidth = button->fontMetrics().horizontalAdvance(button->text()) + 28;
+		else if(QComboBox *combo = qobject_cast<QComboBox *>(child))
+			textWidth = combo->fontMetrics().horizontalAdvance(combo->currentText()) + 36;
+		columnNeed[column] = std::max(columnNeed[column], textWidth);
+		child->setMinimumWidth(textWidth);
+	}
+	const int spacing = std::max(6, layout->horizontalSpacing());
+	const int margins = layout->contentsMargins().left() + layout->contentsMargins().right();
+	const int need = columnNeed[0] + columnNeed[1] + columnNeed[2] + (2 * spacing) + margins + 8;
+	QRect rect = grid->geometry();
+	rect.setWidth(std::max(rect.width(), need));
+	grid->setMinimumWidth(need);
+	grid->setGeometry(rect);
+	if(ui->logosLabel)
+	{
+		QRect logo = ui->logosLabel->geometry();
+		const int logoLeft = rect.right() + 12;
+		if(logo.left() < logoLeft)
+		{
+			logo.moveLeft(logoLeft);
+			ui->logosLabel->setGeometry(logo);
+		}
+	}
+}
+
 int MainWindow::panelContentWidth() const
 {
 	int width = 760;
@@ -3934,6 +3993,22 @@ int MainWindow::panelContentWidth() const
 		width = std::max(
 				width,
 				uiScaleBaseGeometry.value(ui->scrollAreaWidgetContents).width() + 48);
+	}
+	if(ui && ui->gridLayoutWidget_4)
+	{
+		const int logoWidth = ui->logosLabel ? std::max(275, ui->logosLabel->width()) : 275;
+		width = std::max(width, ui->gridLayoutWidget_4->minimumWidth() + logoWidth + 36);
+	}
+	if(ui && ui->tabWidget && ui->tabWidget->tabBar())
+	{
+		QTabBar *tabs = ui->tabWidget->tabBar();
+		QFont tabFont = tabs->font();
+		tabFont.setBold(true);
+		QFontMetrics metrics(tabFont);
+		int widest = 0;
+		for(int i = 0; i < tabs->count(); ++i)
+			widest = std::max(widest, metrics.horizontalAdvance(tabs->tabText(i)));
+		width = std::max(width, tabs->count() * (widest + 36) + 28);
 	}
 	if(AppFont::percent() > 100)
 		width = std::max(width, qRound(width * (AppFont::percent() / 100.0)));
@@ -3990,6 +4065,8 @@ void MainWindow::FitControlsToFont()
 			label->resize(textWidth, std::max(label->height(), label->sizeHint().height()));
 	}
 
+	fitProjectButtonGrid();
+
 	int minimumPanelWidth = panelContentWidth();
 	QScreen *screen = this->screen();
 	if(!screen)
@@ -4006,13 +4083,16 @@ void MainWindow::FitControlsToFont()
 	if(ui->tabWidget && ui->tabWidget->tabBar())
 	{
 		QTabBar *tabs = ui->tabWidget->tabBar();
-		QFontMetrics metrics(tabs->font());
+		tabs->setElideMode(Qt::ElideNone);
+		QFont tabFont = tabs->font();
+		tabFont.setBold(true);
+		QFontMetrics metrics(tabFont);
 		int widest = 0;
 		for(int i = 0; i < tabs->count(); ++i)
 			widest = std::max(widest, metrics.horizontalAdvance(tabs->tabText(i)));
-		const int tabWidth = std::max(tabs->width() / std::max(1, tabs->count()), widest + 24);
+		const int tabWidth = std::max(tabs->width() / std::max(1, tabs->count()), widest + 28);
 		tabs->setStyleSheet(QString(
-				"QTabBar::tab { min-height: %1px; min-width: %2px; padding: 4px 8px; }")
+				"QTabBar::tab { min-height: %1px; min-width: %2px; padding: 4px 10px; }")
 				.arg(std::max(30, tabs->height()))
 				.arg(tabWidth));
 	}
@@ -14157,7 +14237,7 @@ void MainWindow::installLanguageChoice()
 		return;
 	QWidget *corner = new QWidget(appTabs);
 	QHBoxLayout *cornerLayout = new QHBoxLayout(corner);
-	cornerLayout->setContentsMargins(0, 4, 4, 4);
+	cornerLayout->setContentsMargins(0, 6, 8, 8);
 	cornerLayout->setSpacing(8);
 	helpBox = new QCheckBox(tr("Help"), corner);
 	helpBox->setObjectName("helpBox");
@@ -14165,6 +14245,8 @@ void MainWindow::installLanguageChoice()
 	helpBox->setToolTip(tr("Toon een korte uitleg als je de muis op een knop houdt."));
 	languageButton = new QPushButton(QStringLiteral("Select language"), corner);
 	languageButton->setObjectName("languageButton");
+	languageButton->setMinimumWidth(
+			languageButton->fontMetrics().horizontalAdvance(languageButton->text()) + 28);
 	aeoEtaLabel = new QLabel(tr("Resterende tijd: -"), corner);
 	aeoEtaLabel->setObjectName("aeoEtaLabel");
 	aeoEtaLabel->setAlignment(Qt::AlignCenter);
@@ -14285,12 +14367,12 @@ void MainWindow::fitAppTabBarToEta()
 			font.setPointSize(basePoint);
 		need = qMax(need, QFontMetrics(font).height() + 18);
 	}
-	const int bar = need + 12;
+	const int bar = need + 24;
 	QTabBar *tabBar = appTabs->tabBar();
 	tabBar->setMinimumHeight(bar);
 	tabBar->setStyleSheet(QString(
 			"QTabBar::tab { font-size: 14px; min-height: %1px; "
-			"min-width: 200px; padding: 4px 24px; }").arg(need));
+			"min-width: 200px; padding: 6px 24px; }").arg(need + 8));
 	tabBar->updateGeometry();
 	if(QWidget *corner = appTabs->cornerWidget(Qt::TopRightCorner))
 	{
@@ -14354,6 +14436,7 @@ void MainWindow::retranslateChrome()
 		setWindowTitle(tr("Film restoration"));
 	else
 		setWindowTitle(tr("Film restoration") + " - " + sharedProjectName);
+	applyInnerTabLabels();
 	if(appTabs && framesnedePage)
 	{
 		const int aeo = appTabs->indexOf(appTabs->widget(0));
@@ -14378,7 +14461,11 @@ void MainWindow::retranslateChrome()
 	if(frameCloseAction)
 		frameCloseAction->setText(tr("Close project"));
 	if(languageButton)
+	{
 		languageButton->setText(QStringLiteral("Select language"));
+		languageButton->setMinimumWidth(
+				languageButton->fontMetrics().horizontalAdvance(languageButton->text()) + 28);
+	}
 	if(helpBox)
 	{
 		helpBox->setText(tr("Help"));
@@ -14407,6 +14494,7 @@ void MainWindow::changeEvent(QEvent *event)
 		UpdateAutoOptimizationControls();
 		UpdateQueueWidgets();
 		ButtonHelp::apply(this);
+		FitControlsToFont();
 		if(!framesnedeWindow.isNull())
 			ButtonHelp::apply(framesnedeWindow);
 	}

@@ -635,6 +635,8 @@ private:
 	void UpdateAdaptiveUiScale();
 	void FitControlsToFont();
 	void FillControlPanelToWindow();
+	void fitProjectButtonGrid();
+	void applyInnerTabLabels();
 	int panelContentWidth() const;
 	void PlaceMainWindowInArea(const QRect &area);
 	void ClearMainWindowWidthLimit();
