@@ -198,6 +198,9 @@ public:
 	void WaitWhileExtractPaused(QProgressDialog *progress);
 	bool ExtractStopRequested() const;
 	void RequestExtractCancel();
+	void paintAeoEta();
+	void setAeoEta(const QString &text);
+	void clearAeoEta();
 
 	ExtractedSound ExtractionParamsFromGUI();
 	void ExtractionParametersToGUI(const ExtractedSound &params);
@@ -804,6 +807,7 @@ private:
 	void applyShortcuts();
 	void openLanguageSettings();
 	QCheckBox *helpBox = 0;
+	QLabel *aeoEtaLabel = 0;
 	QAction *frameNewAction = 0;
 	QAction *frameSaveAction = 0;
 	QAction *frameOpenAction = 0;

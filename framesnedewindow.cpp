@@ -317,15 +317,34 @@ void paintDisplay(QLabel *label)
 			" padding: 3px 6px; border: 1px solid #8a8a8a; }").arg(fieldInk()));
 }
 
-void paintFolderDisplay(QLabel *label, const QString &ink)
+void paintMeter(QLabel *label, const QString &ink, int pointSize, int border)
 {
 	QFont font = label->font();
 	font.setBold(true);
+	font.setPointSize(pointSize);
 	label->setFont(font);
+	label->setProperty("appFontBasePt", pointSize);
+	label->setProperty("appFontBasePx", false);
 	label->setAlignment(Qt::AlignCenter);
-	label->setStyleSheet(QString(
-			"QLabel { background: transparent; color: %1; font-weight: 700;"
-			" padding: 3px 6px; border: 1px solid #8a8a8a; }").arg(ink));
+	const QString style = QString(
+			"QLabel { background: transparent; color: %1; font-weight: 800;"
+			" font-size: %2pt; padding: 4px 10px; border: %3px solid %1; }")
+			.arg(ink)
+			.arg(pointSize)
+			.arg(border);
+	label->setProperty("appFontBaseStyle", style);
+	label->setStyleSheet(style);
+}
+
+QString etaInk()
+{
+	return darkFrameTheme() ? QString("#ffd24a") : QString("#9a5b00");
+}
+
+void paintFolderDisplay(QLabel *label, const QString &ink)
+{
+	paintMeter(label, ink, 22, 2);
+	label->setMinimumHeight(46);
 }
 
 QString sourceFolderInk()
@@ -367,8 +386,31 @@ void paintRangeDisplay(QSpinBox *spin, const QString &caption)
 void paintEta(QLabel *label)
 {
 	label->setWordWrap(true);
-	paintDisplay(label);
+	paintMeter(label, etaInk(), 16, 2);
 	label->setText(QObject::tr("Resterende tijd: -"));
+}
+
+void paintTopEta(QLabel *label, int maxWidth = 0)
+{
+	label->setWordWrap(false);
+	if(label->text().isEmpty())
+		label->setText(QObject::tr("Resterende tijd: -"));
+	int point = 28;
+	int need = 280;
+	while(true)
+	{
+		paintMeter(label, etaInk(), point, 2);
+		label->setMinimumHeight(56);
+		const int idleWidth = label->fontMetrics().horizontalAdvance(QObject::tr("Resterende tijd: -"));
+		const int textWidth = label->fontMetrics().horizontalAdvance(label->text());
+		need = qMax(280, qMax(idleWidth, textWidth) + 28);
+		if(maxWidth <= 0 || need <= maxWidth || point <= 18)
+			break;
+		point -= 1;
+	}
+	label->setMinimumWidth(maxWidth > 0 ? qMin(need, maxWidth) : need);
+	label->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
+	label->updateGeometry();
 }
 
 QJsonObject blankImprint()
@@ -2611,7 +2653,8 @@ void FrameSnedeWindow::applyFieldTheme()
 	if(dupEta)
 		paintDisplay(dupEta);
 	if(statusEta)
-		paintDisplay(statusEta);
+		paintTopEta(statusEta);
+	limitStatusStrip();
 	if(mp4Eta)
 		paintDisplay(mp4Eta);
 	if(statusLabel)
@@ -2825,7 +2868,7 @@ void FrameSnedeWindow::buildUi()
 	paintEta(processEta);
 	paintEta(scanEta);
 	paintEta(dupEta);
-	paintEta(statusEta);
+	paintTopEta(statusEta);
 	formatNameEdit = new QLineEdit(this);
 	markPlaceholder(formatNameEdit, "Naam van het formaat");
 	formatList = new QListWidget(this);
@@ -3068,7 +3111,8 @@ void FrameSnedeWindow::buildUi()
 	faultBrowseBox = i18n(new QCheckBox(this), "Alleen door foute frames");
 	statusLabel = new QLabel(this);
 	statusLabel->setWordWrap(false);
-	statusLabel->setMinimumWidth(180);
+	statusLabel->setMinimumWidth(120);
+	statusLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
 
 	QWidget *projectTab = new QWidget(this);
 	QVBoxLayout *projectLayout = new QVBoxLayout(projectTab);
@@ -3801,7 +3845,7 @@ void FrameSnedeWindow::buildUi()
 	statusRow->setContentsMargins(0, 0, 0, 0);
 	statusRow->setSpacing(6);
 	statusEta->setWordWrap(false);
-	statusEta->setMinimumWidth(128);
+	statusEta->setMinimumWidth(320);
 	statusRow->addWidget(statusLabel, 1);
 	statusRow->addWidget(statusEta);
 	statusRow->addWidget(stopButton);
@@ -4900,8 +4944,12 @@ void FrameSnedeWindow::pingEngine(int attempt)
 void FrameSnedeWindow::setStatus(const QString &text, bool error)
 {
 	const QByteArray bytes = text.toUtf8();
-	statusLabel->setText(QCoreApplication::translate("QDialog", bytes.constData()));
+	const QString shown = QCoreApplication::translate("QDialog", bytes.constData());
+	statusFullText = shown;
+	statusLabel->setToolTip(shown);
+	statusLabel->setText(shown);
 	paintDisplay(statusLabel);
+	elideStatus();
 	if(error)
 		statusLabel->setStyleSheet(
 				"QLabel { background: transparent; color: #e15b4c; font-weight: 700;"
@@ -6120,7 +6168,7 @@ void FrameSnedeWindow::startScanJob(bool subset, bool fullFolder, const QStringL
 		activeTask = QString("scan-first");
 	jobKind = QString("scan");
 	scanEta->setText(tr("Resterende tijd: berekenen..."));
-	statusEta->setText(scanEta->text());
+	showTopEta(scanEta->text());
 	if(ranged)
 		scanSummary->setText(tr("Deel van de map opnieuw meten, frames %1 tot %2...")
 				.arg(pendingRangeFrom).arg(pendingRangeTo));
@@ -6225,7 +6273,7 @@ void FrameSnedeWindow::startProcess()
 	processEta->setText(tr("Resterende tijd: berekenen..."));
 	if(selectionRun)
 		refreshSelectionList();
-	statusEta->setText(processEta->text());
+	showTopEta(processEta->text());
 	setStatus(processSummary->text(), false);
 	send("POST", "/api/process", QJsonDocument(body).toJson(QJsonDocument::Compact),
 			[this](const QJsonObject &) {
@@ -6278,7 +6326,7 @@ void FrameSnedeWindow::continuePaused(const QString &task)
 		outputBase = qMax(0, outputImages);
 		processSummary->setText(tr("Bezig met uitsnijden..."));
 		processEta->setText(tr("Resterende tijd: berekenen..."));
-		statusEta->setText(processEta->text());
+		showTopEta(processEta->text());
 		setStatus(processSummary->text(), false);
 	}
 	else if(task == QLatin1String("duplicates"))
@@ -6286,14 +6334,14 @@ void FrameSnedeWindow::continuePaused(const QString &task)
 		jobKind = QString("duplicates");
 		dupSummary->setText(tr("Identieke frames zoeken..."));
 		dupEta->setText(tr("Resterende tijd: berekenen..."));
-		statusEta->setText(dupEta->text());
+		showTopEta(dupEta->text());
 		setStatus(dupSummary->text(), false);
 	}
 	else
 	{
 		jobKind = QString("scan");
 		scanEta->setText(tr("Resterende tijd: berekenen..."));
-		statusEta->setText(scanEta->text());
+		showTopEta(scanEta->text());
 		if(task == QLatin1String("scan-range"))
 			scanSummary->setText(tr("Deel van de map opnieuw meten, frames %1 tot %2...")
 					.arg(pendingRangeFrom).arg(pendingRangeTo));
@@ -7135,6 +7183,7 @@ void FrameSnedeWindow::onJob(const QJsonObject &job)
 	jobActive = false;
 	pausing = false;
 	pollTimer->stop();
+	resetEta();
 	const QString kind = job.value("kind").toString();
 	if(kind == "scan")
 		finishScan(job);
@@ -7142,7 +7191,6 @@ void FrameSnedeWindow::onJob(const QJsonObject &job)
 		finishDuplicates(job);
 	else
 		finishProcess(job);
-	resetEta();
 	paintCounts();
 	paintButtons();
 	syncView();
@@ -7176,7 +7224,7 @@ void FrameSnedeWindow::showProgress(const QJsonObject &job)
 			.arg(job.value("name").toString());
 	const QString eta = remainingTime(current, total);
 	setStatus(text, false);
-	statusEta->setText(eta);
+	showTopEta(eta);
 	if(kind == "scan")
 	{
 		scanSummary->setText(text);
@@ -7491,7 +7539,7 @@ void FrameSnedeWindow::resetEta()
 	processEta->setText(idle);
 	scanEta->setText(idle);
 	dupEta->setText(idle);
-	statusEta->setText(idle);
+	showTopEta(idle);
 	jobStartedMs = 0;
 }
 
@@ -7634,7 +7682,7 @@ void FrameSnedeWindow::startDuplicates()
 	jobKind = QString("duplicates");
 	dupSummary->setText(tr("Identieke frames zoeken..."));
 	dupEta->setText(tr("Resterende tijd: berekenen..."));
-	statusEta->setText(dupEta->text());
+	showTopEta(dupEta->text());
 	setStatus(dupSummary->text(), false);
 	send("POST", "/api/duplicates", QJsonDocument(body).toJson(QJsonDocument::Compact),
 			[this](const QJsonObject &) {
@@ -9588,7 +9636,7 @@ void FrameSnedeWindow::cropFixedFrames()
 	jobKind = QString("process");
 	processSummary->setText(tr("Bezig met uitsnijden van de herstelde frames..."));
 	processEta->setText(tr("Resterende tijd: berekenen..."));
-	statusEta->setText(processEta->text());
+	showTopEta(processEta->text());
 	setStatus(processSummary->text(), false);
 	send("POST", "/api/process", QJsonDocument(body).toJson(QJsonDocument::Compact),
 			[this](const QJsonObject &) {
@@ -10625,7 +10673,7 @@ void FrameSnedeWindow::placeFaultFixes()
 	jobKind = QString("process");
 	processSummary->setText(tr("Gecorrigeerde frames terugplaatsen..."));
 	processEta->setText(tr("Resterende tijd: berekenen..."));
-	statusEta->setText(processEta->text());
+	showTopEta(processEta->text());
 	setStatus(processSummary->text(), false);
 	send("POST", "/api/process", QJsonDocument(body).toJson(QJsonDocument::Compact),
 			[this](const QJsonObject &) {
@@ -11059,20 +11107,90 @@ QWidget *FrameSnedeWindow::statusStrip() const
 
 void FrameSnedeWindow::fitStatusToTabBar(int height)
 {
-	if(height < 24)
-		height = 24;
+	const int tall = qMax(60, height);
+	if(statusBarStrip)
+		statusBarStrip->setMinimumHeight(tall);
 	if(statusLabel)
 	{
 		statusLabel->setWordWrap(false);
-		statusLabel->setMinimumHeight(height);
-		statusLabel->setMaximumHeight(height);
+		statusLabel->setMinimumHeight(tall);
+		statusLabel->setMaximumHeight(QWIDGETSIZE_MAX);
 	}
 	if(statusEta)
 	{
 		statusEta->setWordWrap(false);
-		statusEta->setMinimumHeight(height);
-		statusEta->setMaximumHeight(height);
+		statusEta->setMinimumHeight(tall);
+		statusEta->setMaximumHeight(QWIDGETSIZE_MAX);
+		paintTopEta(statusEta);
 	}
+	limitStatusStrip();
+	QTimer::singleShot(0, this, [this]() { elideStatus(); });
+}
+
+void FrameSnedeWindow::showTopEta(const QString &text)
+{
+	if(!statusEta)
+		return;
+	statusEta->setText(text);
+	paintTopEta(statusEta);
+	limitStatusStrip();
+}
+
+void FrameSnedeWindow::elideStatus()
+{
+	if(!statusLabel || statusFullText.isEmpty())
+		return;
+	const int room = qMax(36, statusLabel->contentsRect().width() - 14);
+	statusLabel->setText(statusLabel->fontMetrics().elidedText(
+			statusFullText, Qt::ElideRight, room));
+}
+
+void FrameSnedeWindow::limitStatusStrip()
+{
+	if(!statusBarStrip)
+		return;
+	statusBarStrip->setMaximumWidth(QWIDGETSIZE_MAX);
+	statusBarStrip->updateGeometry();
+	QWidget *corner = statusBarStrip->parentWidget();
+	QTabWidget *tabs = corner ? qobject_cast<QTabWidget *>(corner->parentWidget()) : 0;
+	if(!tabs || !tabs->tabBar() || !statusBarStrip->isVisible())
+	{
+		statusBarStrip->setMinimumWidth(qMax(620, statusBarStrip->sizeHint().width()));
+		return;
+	}
+	int tabsRight = 0;
+	QTabBar *bar = tabs->tabBar();
+	for(int i = 0; i < bar->count(); ++i)
+		tabsRight = qMax(tabsRight, bar->tabRect(i).right());
+	int reserved = 16;
+	if(QLayout *layout = corner->layout())
+	{
+		for(int i = 0; i < layout->count(); ++i)
+		{
+			QWidget *widget = layout->itemAt(i)->widget();
+			if(widget && widget != statusBarStrip && widget->isVisible())
+				reserved += widget->sizeHint().width() + layout->spacing();
+		}
+	}
+	const int room = tabs->width() - tabsRight - reserved - 8;
+	if(room <= 280)
+	{
+		statusBarStrip->setMinimumWidth(qMax(620, statusBarStrip->sizeHint().width()));
+		return;
+	}
+	const int stopNeed = stopButton ? stopButton->sizeHint().width() + 8 : 72;
+	const int statusFloor = 48;
+	const int etaRoom = qMax(220, room - stopNeed - statusFloor - 12);
+	if(statusEta)
+		paintTopEta(statusEta, etaRoom);
+	const int etaNeed = statusEta ? statusEta->minimumWidth() : 280;
+	const int statusRoom = qMax(statusFloor, room - stopNeed - etaNeed - 12);
+	if(statusLabel)
+		statusLabel->setMinimumWidth(qMin(120, statusRoom));
+	const int wanted = etaNeed + stopNeed + qMin(120, statusRoom) + 12;
+	statusBarStrip->setMaximumWidth(room);
+	statusBarStrip->setMinimumWidth(qMin(room, qMax(wanted, etaNeed + stopNeed + statusFloor)));
+	QTimer::singleShot(0, this, [this]() { elideStatus(); });
 }
 
 void FrameSnedeWindow::applyShortcuts()

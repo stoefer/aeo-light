@@ -134,6 +134,9 @@ private:
 	void readEngineOutput();
 	void pingEngine(int attempt);
 	void setStatus(const QString &text, bool error);
+	void showTopEta(const QString &text);
+	void elideStatus();
+	void limitStatusStrip();
 	void paintButtons();
 	void syncView();
 	bool applyOffsets(int left, int right, int top, int bottom, bool fromUser);
@@ -405,6 +408,7 @@ private:
 	QLabel *dupSummary = 0;
 	QLabel *frameLabel = 0;
 	QLabel *statusLabel = 0;
+	QString statusFullText;
 	QLabel *sensitivityLabel = 0;
 	QLabel *bandLabel = 0;
 	QPushButton *chooseSourceButton = 0;
