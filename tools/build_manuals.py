@@ -108,7 +108,8 @@ EN = {
             [
                 "Set In and Set Out mark the first and last frame of the range.",
                 "Pause Batch, Skip Current and Retry Failed control a queue that is running.",
-                "Test FFmpeg checks that the video writer can be found.",
+                "Test FFmpeg checks that the video writer can be found. The first video export waits until FFmpeg has started, and tries that check again if the first start is slow.",
+                "While a video with sound is exported, the remaining time keeps counting during the picture frames and while the video is encoded. The yellow display stays inside the window.",
             ],
         ),
         (
@@ -201,7 +202,8 @@ NL = {
             [
                 "Begin zetten en Einde zetten markeren het eerste en het laatste frame van het bereik.",
                 "Pause Batch, Skip Current en Retry Failed sturen een wachtrij die loopt.",
-                "Test FFmpeg controleert of de videoschrijver gevonden wordt.",
+                "Test FFmpeg controleert of de videoschrijver gevonden wordt. De eerste video-export wacht tot FFmpeg gestart is, en probeert die controle opnieuw als de eerste start traag is.",
+                "Bij het exporteren van een video met geluid blijft de resterende tijd meetellen tijdens de beeldframes en tijdens het coderen van de video. De gele tijdweergave blijft binnen het venster.",
             ],
         ),
         (
