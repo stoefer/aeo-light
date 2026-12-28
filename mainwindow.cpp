@@ -608,6 +608,45 @@ static bool DeserializeExtractTaskMap(const QVariantMap &map, ExtractTask &task)
 	return !task.source.isEmpty() && !task.output.isEmpty();
 }
 
+static bool EnsureOutputParentDirectory(const QString &filePath, QString *errorOut)
+{
+	if(errorOut) errorOut->clear();
+	const QString trimmed = filePath.trimmed();
+	if(trimmed.isEmpty())
+	{
+		if(errorOut) *errorOut = QObject::tr("Er is geen uitvoerbestand gekozen.");
+		return false;
+	}
+
+	const QString directory = QFileInfo(trimmed).absolutePath();
+	if(directory.isEmpty())
+	{
+		if(errorOut)
+			*errorOut = QObject::tr("De uitvoermap van %1 is ongeldig.")
+					.arg(QDir::toNativeSeparators(trimmed));
+		return false;
+	}
+
+	QDir dir(directory);
+	if(!dir.exists() && !QDir().mkpath(directory))
+	{
+		if(errorOut)
+			*errorOut = QObject::tr("De uitvoermap kon niet worden gemaakt:\n%1")
+					.arg(QDir::toNativeSeparators(directory));
+		return false;
+	}
+
+	const QFileInfo info(directory);
+	if(!info.exists() || !info.isDir() || !info.isWritable())
+	{
+		if(errorOut)
+			*errorOut = QObject::tr("De uitvoermap is niet schrijfbaar:\n%1")
+					.arg(QDir::toNativeSeparators(directory));
+		return false;
+	}
+	return true;
+}
+
 static QString EnsureNonOverwritingPath(const QString &requestedPath)
 {
 	if(requestedPath.isEmpty()) return requestedPath;
@@ -11244,6 +11283,20 @@ bool MainWindow::extractGL(QString filename, bool doTimer,
 			videoFilename = EnsureNonOverwritingPath(videoFilename);
 	}
 
+	QString directoryError;
+	if(!EnsureOutputParentDirectory(filename, &directoryError))
+	{
+		QMessageBox::warning(this, tr("Exporteren"), directoryError);
+		lastExtractFailureReason = directoryError;
+		return false;
+	}
+	if(!videoFilename.isEmpty() && !EnsureOutputParentDirectory(videoFilename, &directoryError))
+	{
+		QMessageBox::warning(this, tr("Exporteren"), directoryError);
+		lastExtractFailureReason = directoryError;
+		return false;
+	}
+
 	if(!videoFilename.isEmpty())
 	{
 		QString ffmpegError;
@@ -11347,6 +11400,11 @@ bool MainWindow::extractGL(QString filename, bool doTimer,
 			processMsg = tr("Extraction Stopped (Partial Output Saved)");
 			timingMsg = tr("Extraction was stopped early. A short preview file was saved for quality review.");
 			lastExtractFailureReason = tr("Geannuleerd door gebruiker (gedeeltelijke output opgeslagen).");
+		}
+		else if(!this->requestCancel && !lastExtractFailureReason.trimmed().isEmpty())
+		{
+			processMsg = tr("Export mislukt");
+			timingMsg = lastExtractFailureReason;
 		}
 		else
 		{
@@ -11762,16 +11820,9 @@ ExtractedSound MainWindow::Extract(QString filename, QString videoFilename,
 		ret.err = 1;
 	else
 	{
-		QMessageBox w;
-		QString msg("Error writing wav file.\n");
-		int answer;
-
-		w.setText(msg);
-		w.setStandardButtons(QMessageBox::Abort | QMessageBox::Ok);
-		w.setDefaultButton(QMessageBox::Ok);
-		answer = w.exec();
-
-		if(answer == QMessageBox::Abort) exit(1);
+		if(lastExtractFailureReason.trimmed().isEmpty())
+			lastExtractFailureReason = tr("Het audiobestand kon niet worden geschreven.");
+		Log() << lastExtractFailureReason << "\n";
 		ret.err = 3;
 	}
 
@@ -13150,7 +13201,13 @@ bool MainWindow::WriteAudioToFile(const char *fn, const char *videoFn,
 	try
 	{
 		traceCurrentOperation = "Opening Output File";
-		if(wout.open(fn) == NULL) throw 1;
+		if(wout.open(fn) == NULL)
+		{
+			lastExtractFailureReason = tr("Het audiobestand kon niet worden geopend:\n%1")
+					.arg(QDir::toNativeSeparators(QString::fromLocal8Bit(fn)));
+			Log() << lastExtractFailureReason << "\n";
+			throw 1;
+		}
 
 		#ifndef USE_MUX_HACK
 		if(videoFn)
@@ -13163,7 +13220,13 @@ bool MainWindow::WriteAudioToFile(const char *fn, const char *videoFn,
 		#endif
 
 		traceCurrentOperation = "Load Base Texture";
-		if(!Load_Frame_Texture(firstFrame + 0)) throw 1;
+		if(!Load_Frame_Texture(firstFrame + 0))
+		{
+			lastExtractFailureReason = tr("Frame %1 kon niet worden gelezen.")
+					.arg(this->scan.inFile.FirstFrame() + firstFrame);
+			Log() << lastExtractFailureReason << "\n";
+			throw 1;
+		}
 		if(videoFn && autoOptimizeVideoEnabled)
 		{
 			if(ComputeAutoVideoEqSettings(
@@ -13197,7 +13260,13 @@ bool MainWindow::WriteAudioToFile(const char *fn, const char *videoFn,
 					QString("De geladen bron bevat maar %1 frame. Voor de export is ook het volgende frame nodig.")
 							.arg(this->scan.inFile.NumFrames()));
 		}
-		if(!Load_Frame_Texture(firstFrame + 1)) throw 1;
+		if(!Load_Frame_Texture(firstFrame + 1))
+		{
+			lastExtractFailureReason = tr("Frame %1 kon niet worden gelezen.")
+					.arg(this->scan.inFile.FirstFrame() + firstFrame + 1);
+			Log() << lastExtractFailureReason << "\n";
+			throw 1;
+		}
 		outputNumFrames = 1;
 
 		#ifdef USE_MUX_HACK
@@ -13347,7 +13416,11 @@ bool MainWindow::WriteAudioToFile(const char *fn, const char *videoFn,
 		const int recordedSamples = frame_window->GetRecordedSamples();
 		outputNumFrames = recordedSamples / frameratesamples;
 		if(outputNumFrames < 1)
+		{
+			lastExtractFailureReason = tr("Er zijn geen audioframes opgenomen.");
+			Log() << lastExtractFailureReason << "\n";
 			throw 1;
+		}
 
 		traceCurrentOperation = "Process Recording";
 		frame_window->ProcessRecording(recordedSamples);

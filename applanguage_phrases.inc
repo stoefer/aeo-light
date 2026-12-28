@@ -950,5 +950,14 @@ static const Phrase kPhrases[] = {
 	{ "Zet perforatie terug", "Reset perforation", "" },
 	{ "De perforatie wordt opnieuw gezocht.", "The perforation is searched again.", "" },
 	{ "Witbalans && Rotatie", "White balance && Rotation", "" },
+	{ "Er is geen uitvoerbestand gekozen.", "No output file was chosen.", "" },
+	{ "De uitvoermap van %1 is ongeldig.", "The output folder of %1 is invalid.", "" },
+	{ "De uitvoermap kon niet worden gemaakt:\n%1", "The output folder could not be created:\n%1", "" },
+	{ "De uitvoermap is niet schrijfbaar:\n%1", "The output folder is not writable:\n%1", "" },
+	{ "Export mislukt", "Export failed", "" },
+	{ "Het audiobestand kon niet worden geschreven.", "The audio file could not be written.", "" },
+	{ "Het audiobestand kon niet worden geopend:\n%1", "The audio file could not be opened:\n%1", "" },
+	{ "Frame %1 kon niet worden gelezen.", "Frame %1 could not be read.", "" },
+	{ "Er zijn geen audioframes opgenomen.", "No audio frames were recorded.", "" },
 };
-static const int kPhraseCount = 951;
+static const int kPhraseCount = 960;
