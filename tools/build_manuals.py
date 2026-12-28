@@ -106,7 +106,7 @@ EN = {
                 "Stabilization method chooses how AEO-Light steadies the picture. Frame crop perforation is the first choice and follows the Frame crop side, edge, sensitivity and search band. Picture strip is the second choice and keeps the previous stabilization.",
             ],
             [
-                "Set In and Set Out mark the first and last frame of the range.",
+                "Start point and End point mark the first and last frame of the range. On Image Proc they sit in the White balance & Rotation panel, under Scan frame. Rotate and its value sit under Scan frame.",
                 "Pause Batch, Skip Current and Retry Failed control a queue that is running.",
                 "Test FFmpeg checks that the video writer can be found. The first video export waits until FFmpeg has started, and tries that check again if the first start is slow.",
                 "While a video with sound is exported, the remaining time keeps counting during the picture frames and while the video is encoded. The yellow display stays inside the window.",
@@ -204,7 +204,7 @@ NL = {
                 "Stabilisatiemethode kiest hoe AEO-Light het beeld stilzet. Perforatie Frame crop is de eerste keuze en volgt de kant, de rand, de gevoeligheid en de zoekstrook van Frame crop. Picture-strip is de tweede keuze en houdt de vorige stabilisatie.",
             ],
             [
-                "Begin zetten en Einde zetten markeren het eerste en het laatste frame van het bereik.",
+                "Startpunt en Eindpunt markeren het eerste en het laatste frame van het bereik. Op Beeldverwerking staan ze in het paneel Witbalans & Rotatie, onder Scanframe. Draaien en de waarde staan onder Scanframe.",
                 "Pause Batch, Skip Current en Retry Failed sturen een wachtrij die loopt.",
                 "Test FFmpeg controleert of de videoschrijver gevonden wordt. De eerste video-export wacht tot FFmpeg gestart is, en probeert die controle opnieuw als de eerste start traag is.",
                 "Bij het exporteren van een video met geluid blijft de resterende tijd meetellen tijdens de beeldframes en tijdens het coderen van de video. De gele tijdweergave blijft binnen het venster.",
