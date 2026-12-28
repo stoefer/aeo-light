@@ -650,6 +650,7 @@ private:
 	void StepPreviewFrame(int delta);
 	bool PreviewSharesMainWindow() const;
 	void ApplyGuideLineSliderColors();
+	void SpreadAvTrackControls();
 	void PositionExtractTabAuxSections();
 	void InstallExtractRunControls();
 	void UpdateExtractRunButtons();
