@@ -363,6 +363,7 @@ private:
 	QStringList frames;
 	QStringList sequenceNames;
 	QString shownFrame;
+	QString heldActionStatus;
 	QStringList duplicateNames;
 	QStringList duplicateMessages;
 	QJsonArray imprints;

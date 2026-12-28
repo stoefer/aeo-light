@@ -5707,6 +5707,11 @@ void FrameSnedeWindow::applyInfo(const QJsonObject &info)
 		beginPairPlacement();
 	if(!frameName.isEmpty())
 		shownFrame = frameName;
+	if(!heldActionStatus.isEmpty())
+	{
+		setStatus(heldActionStatus, false);
+		heldActionStatus.clear();
+	}
 	paintButtons();
 }
 
@@ -5721,6 +5726,7 @@ void FrameSnedeWindow::loadFrame(int nextIndex)
 	if(faultEditDirty && faults.contains(shownFrame))
 		saveFaultFix(true);
 	holdingFix = false;
+	heldActionStatus.clear();
 	index = nextIndex;
 	if(skippedOnly && faultCropHeld)
 		putSharedCrop();
@@ -12710,6 +12716,8 @@ void FrameSnedeWindow::applyMoved(const QJsonObject &result)
 		return;
 	}
 	loadFrame(index);
+	if(result.contains("renamed") && !message.isEmpty())
+		heldActionStatus = message;
 }
 
 bool FrameSnedeWindow::waitForJson(const QString &method, const QString &path, const QByteArray &body,
