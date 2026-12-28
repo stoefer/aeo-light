@@ -61,6 +61,7 @@
 #include <QFile>
 #include <QLabel>
 #include <QMouseEvent>
+#include <QEvent>
 #include <QDateTime>
 #include <QTemporaryFile>
 #include <QTemporaryDir>
@@ -1712,6 +1713,7 @@ MainWindow::MainWindow(QWidget *parent) :
 	RestoreUiWindowSettings();
 	UpdateAdaptiveUiScale();
 	InstallAppTabs();
+	InstallExtractFrameKeyboardEntry();
 	AppFont::applyAll();
 	aeoTabKey = new QShortcut(AppShortcuts::sequence("aeo-tab"), this);
 	aeoTabKey->setContext(Qt::WindowShortcut);
@@ -13683,7 +13685,7 @@ void MainWindow::on_actionShow_Overlap_triggered()
 
 void MainWindow::on_frameInSpinBox_valueChanged(int arg1)
 {
-      ui->frameOutTimeCodeLabel->setText(Compute_Timecode_String(arg1 - this->scan.inFile.FirstFrame()));
+	ui->frameInTimeCodeLabel->setText(Compute_Timecode_String(arg1 - this->scan.inFile.FirstFrame()));
 }
 
 void MainWindow::on_waveformZoomCheckBox_clicked(bool checked)
@@ -15013,6 +15015,75 @@ void MainWindow::on_frame_numberSpinBox_editingFinished()
 void MainWindow::on_frameOutSpinBox_valueChanged(int arg1)
 {
 	ui->frameOutTimeCodeLabel->setText(Compute_Timecode_String(arg1 - this->scan.inFile.FirstFrame()));
+}
+
+void MainWindow::InstallExtractFrameKeyboardEntry()
+{
+	if(!ui)
+		return;
+	const QList<QSpinBox *> boxes = { ui->frameInSpinBox, ui->frameOutSpinBox };
+	for(QSpinBox *box : boxes)
+	{
+		if(!box)
+			continue;
+		box->setKeyboardTracking(true);
+		box->setFocusPolicy(Qt::StrongFocus);
+		if(QLineEdit *edit = box->findChild<QLineEdit *>())
+		{
+			edit->setReadOnly(false);
+			edit->installEventFilter(this);
+		}
+		connect(box, &QSpinBox::editingFinished,
+				this, &MainWindow::ClampExtractFrameRange);
+	}
+}
+
+void MainWindow::ClampExtractFrameRange()
+{
+	if(!ui || !ui->frameInSpinBox || !ui->frameOutSpinBox || !scan.inFile.IsReady())
+		return;
+	const int firstLoaded = int(scan.inFile.FirstFrame());
+	const int lastLoaded = int(scan.inFile.LastFrame());
+	if(lastLoaded < firstLoaded)
+		return;
+	ui->frameInSpinBox->setMinimum(firstLoaded);
+	ui->frameInSpinBox->setMaximum(lastLoaded);
+	ui->frameOutSpinBox->setMinimum(firstLoaded);
+	ui->frameOutSpinBox->setMaximum(lastLoaded);
+	const int frameIn = std::max(firstLoaded,
+			std::min(lastLoaded, ui->frameInSpinBox->value()));
+	const int frameOut = std::max(frameIn,
+			std::min(lastLoaded, ui->frameOutSpinBox->value()));
+	if(ui->frameInSpinBox->value() != frameIn)
+		ui->frameInSpinBox->setValue(frameIn);
+	if(ui->frameOutSpinBox->value() != frameOut)
+		ui->frameOutSpinBox->setValue(frameOut);
+	ui->frameInTimeCodeLabel->setText(
+			Compute_Timecode_String(frameIn - firstLoaded));
+	ui->frameOutTimeCodeLabel->setText(
+			Compute_Timecode_String(frameOut - firstLoaded));
+}
+
+bool MainWindow::eventFilter(QObject *watched, QEvent *event)
+{
+	if(event && ui &&
+			(event->type() == QEvent::FocusIn ||
+			 event->type() == QEvent::MouseButtonRelease))
+	{
+		QLineEdit *edit = qobject_cast<QLineEdit *>(watched);
+		QLineEdit *frameInEdit = ui->frameInSpinBox ?
+				ui->frameInSpinBox->findChild<QLineEdit *>() : nullptr;
+		QLineEdit *frameOutEdit = ui->frameOutSpinBox ?
+				ui->frameOutSpinBox->findChild<QLineEdit *>() : nullptr;
+		if(edit && (edit == frameInEdit || edit == frameOutEdit))
+		{
+			QTimer::singleShot(0, edit, [edit]() {
+				if(edit->hasFocus())
+					edit->selectAll();
+			});
+		}
+	}
+	return QMainWindow::eventFilter(watched, event);
 }
 
 

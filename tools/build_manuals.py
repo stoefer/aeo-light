@@ -112,6 +112,7 @@ EN = {
                 "While a video with sound is exported, the remaining time keeps counting during the picture frames and while the video is encoded. The yellow display stays inside the window.",
                 "Export needs at least two loaded frames. If only one frame is loaded, or Frame Out is past the last loaded frame, AEO-Light says how many frames are loaded. Open the first numbered picture of the sequence, or open the video file. A saved video source opens again as video.",
                 "On A/V-track, each slider handle has the colour of the line it moves. The slider track itself is gray. On a tall panel, such as a 4K screen, the rows of Optical Audio and Video sit further apart and fill the panel. On a shorter panel, such as HD, the rows stay closer together so everything remains on screen.",
+                "Click Frame In or Frame Out and type the frame number. The click selects the current number, so the typed number replaces it. Frame Out can be typed even when it already shows the last loaded frame.",
             ],
         ),
         (
@@ -208,6 +209,7 @@ NL = {
                 "Bij het exporteren van een video met geluid blijft de resterende tijd meetellen tijdens de beeldframes en tijdens het coderen van de video. De gele tijdweergave blijft binnen het venster.",
                 "De export heeft minstens twee geladen frames nodig. Is er maar één frame geladen, of valt Frame uit voorbij het laatste geladen frame, dan meldt AEO-Light hoeveel frames geladen zijn. Open de eerste genummerde afbeelding van de reeks, of open het videobestand. Een bewaarde videobron opent opnieuw als video.",
                 "Op A/V-track heeft elke schuifknop de kleur van de lijn die hij verzet. De schuifbaan zelf is grijs. Op een hoog paneel, zoals bij 4K, staan de regels van Optisch geluid en Video verder uit elkaar en vullen ze het paneel. Op een lager paneel, zoals bij HD, blijven de regels dichter bij elkaar zodat alles op het beeld past.",
+                "Klik in Frame in of Frame uit en typ het framenummer. De klik selecteert het huidige getal, zodat het getypte getal het vervangt. Frame uit kan ook getypt worden wanneer het al het laatste geladen frame toont.",
             ],
         ),
         (

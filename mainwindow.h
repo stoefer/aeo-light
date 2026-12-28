@@ -182,6 +182,7 @@ public:
 	void changeEvent(QEvent *event) Q_DECL_OVERRIDE;
 	void moveEvent(QMoveEvent *event) Q_DECL_OVERRIDE;
 	void resizeEvent(QResizeEvent *event) Q_DECL_OVERRIDE;
+	bool eventFilter(QObject *watched, QEvent *event) Q_DECL_OVERRIDE;
 	void Render_Frame();
 	Project scan;
 	std::vector< ExtractedSound > samplesPlayed;
@@ -651,6 +652,8 @@ private:
 	bool PreviewSharesMainWindow() const;
 	void ApplyGuideLineSliderColors();
 	void SpreadAvTrackControls();
+	void InstallExtractFrameKeyboardEntry();
+	void ClampExtractFrameRange();
 	void PositionExtractTabAuxSections();
 	void InstallExtractRunControls();
 	void UpdateExtractRunButtons();
