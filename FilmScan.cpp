@@ -45,6 +45,7 @@
 #include <cmath>
 #include <cstring>
 #include <vector>
+#include <algorithm>
 
 //#include <boost/numeric/ublas/matrix.hpp>
 
@@ -616,14 +617,14 @@ bool FilmScan::SourceDPX(const std::string filename)
 	SourceIdentifyImageSet(filename);
 
 	// Pull the TimeCode from the first DPX in the sequence:
-	sprintf(this->fnbuf+strlen(this->path)+1, this->name, this->FirstFrame());
-	if(!img.Open(this->fnbuf))
+	const QByteArray firstFramePath = FramePathUtf8(this->FirstFrame());
+	if(!img.Open(firstFramePath.constData()))
 	{
 		QString msg;
 		int err;
 
 		msg += QString("FilmScan: Cannot open ");
-		msg += QString(this->fnbuf);
+		msg += QString(firstFramePath.constData());
 		msg += QString("\n");
 		if((err=errno)!=0) msg += QString(strerror(err));
 		throw AeoException(msg);
@@ -879,9 +880,11 @@ bool FilmScan::SourceIdentifyImageSet(const std::string filename)
 		return setSingleFrameSource();
 
 	const int numDigits = digits.size();
+	int patternDigits = numDigits;
 	std::vector<long> frames;
 	frames.reserve(1024);
 	QMap<long, QString> discoveredFramePaths;
+	QMap<long, int> discoveredDigitWidth;
 
 	QDir dir(dirPath);
 	const QFileInfoList entries = dir.entryInfoList(
@@ -895,7 +898,7 @@ bool FilmScan::SourceIdentifyImageSet(const std::string filename)
 		if(!entryStem.startsWith(prefix))
 			continue;
 		const QString entryDigits = entryStem.mid(prefix.size());
-		if(entryDigits.size() != numDigits)
+		if(entryDigits.isEmpty())
 			continue;
 		bool allDigits = true;
 		for(int i = 0; i < entryDigits.size(); ++i)
@@ -911,10 +914,24 @@ bool FilmScan::SourceIdentifyImageSet(const std::string filename)
 
 		bool okFrame = false;
 		const long frameNum = entryDigits.toLong(&okFrame);
-		if(okFrame)
+		if(!okFrame)
+			continue;
+
+		if(entryDigits.size() > patternDigits)
+			patternDigits = entryDigits.size();
+
+		if(!discoveredFramePaths.contains(frameNum))
 		{
 			frames.push_back(frameNum);
 			discoveredFramePaths.insert(frameNum, entry.absoluteFilePath());
+			discoveredDigitWidth.insert(frameNum, entryDigits.size());
+		}
+		else if(entryDigits.size() == numDigits &&
+				discoveredDigitWidth.value(frameNum) != numDigits)
+		{
+			// Same frame number with another padding: keep the opened width.
+			discoveredFramePaths.insert(frameNum, entry.absoluteFilePath());
+			discoveredDigitWidth.insert(frameNum, entryDigits.size());
 		}
 	}
 
@@ -922,37 +939,42 @@ bool FilmScan::SourceIdentifyImageSet(const std::string filename)
 		return setSingleFrameSource();
 
 	std::sort(frames.begin(), frames.end());
+	frames.erase(std::unique(frames.begin(), frames.end()), frames.end());
 	std::vector<long>::iterator framei = std::lower_bound(
 			frames.begin(), frames.end(), inputFrame);
 	if(framei == frames.end() || *framei != inputFrame)
 		return setSingleFrameSource();
 
-	long firstIdx(framei - frames.begin());
-	while(firstIdx > 0 && frames[firstIdx-1] == frames[firstIdx] - 1)
-		firstIdx--;
-	this->firstFrame = frames[firstIdx];
-
-	long lastIdx(framei - frames.begin());
-	while(lastIdx + 1 < long(frames.size()) &&
-			frames[lastIdx+1] == frames[lastIdx] + 1)
-		lastIdx++;
-	this->numFrames = frames[lastIdx] - this->firstFrame + 1;
+	// Keep every numbered file with this prefix. A change from 3 to 4 digits,
+	// or a missing number, must not hide the rest of the folder.
+	this->firstFrame = frames.front();
+	this->numFrames = frames.back() - this->firstFrame + 1;
 
 	QString patternName = prefix;
 	patternName.replace("%", "%%");
-	patternName += QString("%%0%1ld.%2").arg(numDigits).arg(extension);
+	patternName += QString("%%0%1ld.%2").arg(patternDigits).arg(extension);
 	assignPathNameAndBuffer(dirPath, patternName, 16);
-	this->explicitFramePath = (this->numFrames == 1) ?
+	this->explicitFramePath = (frames.size() == 1) ?
 			sourceInfo.absoluteFilePath() : QString();
 	this->resolvedFramePathByNumber.clear();
-	for(long idx = firstIdx; idx <= lastIdx; ++idx)
+	for(QMap<long, QString>::const_iterator it = discoveredFramePaths.constBegin();
+			it != discoveredFramePaths.constEnd(); ++it)
 	{
-		const long frameValue = frames[idx];
-		if(discoveredFramePaths.contains(frameValue))
-			this->resolvedFramePathByNumber.insert(
-					frameValue, discoveredFramePaths.value(frameValue));
+		this->resolvedFramePathByNumber.insert(it.key(), it.value());
 	}
 	return true;
+}
+
+QByteArray FilmScan::FramePathUtf8(long frameNum) const
+{
+	if(this->resolvedFramePathByNumber.contains(frameNum))
+		return this->resolvedFramePathByNumber.value(frameNum).toUtf8();
+	if(!this->explicitFramePath.isEmpty() && this->numFrames == 1)
+		return this->explicitFramePath.toUtf8();
+	if(!this->resolvedFramePathByNumber.isEmpty())
+		throw AeoException(QString("Frame file missing: %1").arg(frameNum));
+	sprintf(this->fnbuf+strlen(this->path)+1, this->name, frameNum);
+	return QByteArray(this->fnbuf);
 }
 
 
@@ -1428,47 +1450,27 @@ double* FilmScan::GetFrame(long frameNum, double *buf) const
 	switch(this->srcFormat)
 	{
 	case SOURCE_DPX:
-		sprintf(this->fnbuf+strlen(this->path)+1, this->name, frameNum);
-		buf = ReadFrameDPX(fnbuf, buf);
+		{
+			const QByteArray framePath = FramePathUtf8(frameNum);
+			buf = ReadFrameDPX(framePath.constData(), buf);
+		}
 		break;
 	case SOURCE_TIFF:
-		sprintf(this->fnbuf+strlen(this->path)+1, this->name, frameNum);
-		buf = ReadFrameTIFF(fnbuf, buf);
+		{
+			const QByteArray framePath = FramePathUtf8(frameNum);
+			buf = ReadFrameTIFF(framePath.constData(), buf);
+		}
 		break;
 	case SOURCE_JPEG:
-		if(this->resolvedFramePathByNumber.contains(frameNum))
 		{
-			const QByteArray resolvedUtf8 =
-					this->resolvedFramePathByNumber.value(frameNum).toUtf8();
-			buf = ReadFrameJPG(resolvedUtf8.constData(), buf);
-		}
-		else if(!this->explicitFramePath.isEmpty() && this->numFrames == 1)
-		{
-			const QByteArray explicitUtf8 = this->explicitFramePath.toUtf8();
-			buf = ReadFrameJPG(explicitUtf8.constData(), buf);
-		}
-		else
-		{
-			sprintf(this->fnbuf+strlen(this->path)+1, this->name, frameNum);
-			buf = ReadFrameJPG(fnbuf, buf);
+			const QByteArray framePath = FramePathUtf8(frameNum);
+			buf = ReadFrameJPG(framePath.constData(), buf);
 		}
 		break;
 	case SOURCE_PNG:
-		if(this->resolvedFramePathByNumber.contains(frameNum))
 		{
-			const QByteArray resolvedUtf8 =
-					this->resolvedFramePathByNumber.value(frameNum).toUtf8();
-			buf = ReadFramePNG(resolvedUtf8.constData(), buf);
-		}
-		else if(!this->explicitFramePath.isEmpty() && this->numFrames == 1)
-		{
-			const QByteArray explicitUtf8 = this->explicitFramePath.toUtf8();
-			buf = ReadFramePNG(explicitUtf8.constData(), buf);
-		}
-		else
-		{
-			sprintf(this->fnbuf+strlen(this->path)+1, this->name, frameNum);
-			buf = ReadFramePNG(fnbuf, buf);
+			const QByteArray framePath = FramePathUtf8(frameNum);
+			buf = ReadFramePNG(framePath.constData(), buf);
 		}
 		break;
 	case SOURCE_LIBAV:
@@ -1526,61 +1528,33 @@ FrameTexture* FilmScan::GetFrameImage(long frameNum, FrameTexture *frame) const
 	switch(this->srcFormat)
 	{
 	case SOURCE_DPX:
-		sprintf(this->fnbuf+strlen(this->path)+1, this->name, frameNum);
-		frame->buf = ReadFrameDPX_ImageData(fnbuf, frame->buf, frame->bufSize,
-				frame->width, frame->height, frame->isNonNativeEndianess,
-				frame->format, frame->nComponents);
+		{
+			const QByteArray framePath = FramePathUtf8(frameNum);
+			frame->buf = ReadFrameDPX_ImageData(framePath.constData(), frame->buf, frame->bufSize,
+					frame->width, frame->height, frame->isNonNativeEndianess,
+					frame->format, frame->nComponents);
+		}
 		break;
 	case SOURCE_TIFF:
-		sprintf(this->fnbuf+strlen(this->path)+1, this->name, frameNum);
-		frame->buf = ReadFrameTIFF_ImageData(fnbuf, frame->buf,
-				frame->width, frame->height, frame->isNonNativeEndianess,
-				frame->format, frame->nComponents);
+		{
+			const QByteArray framePath = FramePathUtf8(frameNum);
+			frame->buf = ReadFrameTIFF_ImageData(framePath.constData(), frame->buf,
+					frame->width, frame->height, frame->isNonNativeEndianess,
+					frame->format, frame->nComponents);
+		}
 		break;
 	case SOURCE_JPEG:
-		if(this->resolvedFramePathByNumber.contains(frameNum))
 		{
-			const QByteArray resolvedUtf8 =
-					this->resolvedFramePathByNumber.value(frameNum).toUtf8();
-			frame->buf = ReadFrameJPG_ImageData(resolvedUtf8.constData(), frame->buf,
-					frame->width, frame->height, frame->isNonNativeEndianess,
-					frame->format, frame->nComponents);
-		}
-		else if(!this->explicitFramePath.isEmpty() && this->numFrames == 1)
-		{
-			const QByteArray explicitUtf8 = this->explicitFramePath.toUtf8();
-			frame->buf = ReadFrameJPG_ImageData(explicitUtf8.constData(), frame->buf,
-					frame->width, frame->height, frame->isNonNativeEndianess,
-					frame->format, frame->nComponents);
-		}
-		else
-		{
-			sprintf(this->fnbuf+strlen(this->path)+1, this->name, frameNum);
-			frame->buf = ReadFrameJPG_ImageData(fnbuf, frame->buf,
+			const QByteArray framePath = FramePathUtf8(frameNum);
+			frame->buf = ReadFrameJPG_ImageData(framePath.constData(), frame->buf,
 					frame->width, frame->height, frame->isNonNativeEndianess,
 					frame->format, frame->nComponents);
 		}
 		break;
 	case SOURCE_PNG:
-		if(this->resolvedFramePathByNumber.contains(frameNum))
 		{
-			const QByteArray resolvedUtf8 =
-					this->resolvedFramePathByNumber.value(frameNum).toUtf8();
-			frame->buf = ReadFramePNG_ImageData(resolvedUtf8.constData(), frame->buf,
-					frame->width, frame->height, frame->isNonNativeEndianess,
-					frame->format, frame->nComponents);
-		}
-		else if(!this->explicitFramePath.isEmpty() && this->numFrames == 1)
-		{
-			const QByteArray explicitUtf8 = this->explicitFramePath.toUtf8();
-			frame->buf = ReadFramePNG_ImageData(explicitUtf8.constData(), frame->buf,
-					frame->width, frame->height, frame->isNonNativeEndianess,
-					frame->format, frame->nComponents);
-		}
-		else
-		{
-			sprintf(this->fnbuf+strlen(this->path)+1, this->name, frameNum);
-			frame->buf = ReadFramePNG_ImageData(fnbuf, frame->buf,
+			const QByteArray framePath = FramePathUtf8(frameNum);
+			frame->buf = ReadFramePNG_ImageData(framePath.constData(), frame->buf,
 					frame->width, frame->height, frame->isNonNativeEndianess,
 					frame->format, frame->nComponents);
 		}

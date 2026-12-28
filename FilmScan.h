@@ -52,6 +52,7 @@ extern "C"
 
 #include <vector>
 #include <QMap>
+#include <QByteArray>
 #include "wav.h"
 #include "videoencoder.h"
 
@@ -150,6 +151,7 @@ private:
 	QString generatedFrameDir;
 	QString explicitFramePath;
 	QMap<long, QString> resolvedFramePathByNumber;
+	QByteArray FramePathUtf8(long frameNum) const;
 
 	std::string inputName;
 
