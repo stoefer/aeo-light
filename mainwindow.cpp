@@ -3935,6 +3935,8 @@ void MainWindow::UpdateAdaptiveUiScale()
 	AppFont::applyAll();
 	FitControlsToFont();
 	FillControlPanelToWindow();
+	SpreadAvTrackControls();
+	ApplyGuideLineSliderColors();
 	PositionExtractTabAuxSections();
 	PositionTransportBarBelowTabs();
 }
@@ -4229,49 +4231,377 @@ void MainWindow::ApplyGuideLineSliderColors()
 {
 	if(!ui)
 		return;
-	auto paint = [](QSlider *slider, const char *groove, const char *edge,
-			const char *handle, const QString &tip)
+	QSettings settings;
+	settings.beginGroup("ui");
+	const bool darkTheme = settings.value("theme", "light")
+			.toString().toLower().trimmed() == "dark";
+	settings.endGroup();
+	const char *groove = darkTheme ? "#6a6a6a" : "#8d8d8d";
+	const bool roomy = this->height() >= 900;
+	const int handleW = roomy ? 14 : 11;
+	const int handleH = roomy ? 20 : 16;
+	const int handleMargin = -(handleH / 2) + 1;
+	auto paint = [&](QSlider *slider, const char *handle, const char *edge,
+			const QString &tip)
 	{
 		if(!slider)
 			return;
 		slider->setStyleSheet(QString(
 				"QSlider::groove:horizontal {"
-				" background: %1; height: 2px; margin: 0;"
+				" background: %1; height: 3px; margin: 0;"
 				" border: none; }"
 				"QSlider::sub-page:horizontal {"
-				" background: %1; height: 2px; margin: 0; border: none; }"
+				" background: %1; height: 3px; margin: 0; border: none; }"
 				"QSlider::add-page:horizontal {"
-				" background: %1; height: 2px; margin: 0; border: none; }"
+				" background: %1; height: 3px; margin: 0; border: none; }"
 				"QSlider::handle:horizontal {"
-				" background: %3; border: 1px solid %2;"
-				" width: 11px; height: 16px; margin: -7px 0; border-radius: 2px; }")
+				" background: %2; border: 1px solid %3;"
+				" width: %4px; height: %5px; margin: %6px 0; border-radius: 2px; }")
 				.arg(QString::fromLatin1(groove),
-						QString::fromLatin1(edge),
-						QString::fromLatin1(handle)));
+						QString::fromLatin1(handle),
+						QString::fromLatin1(edge))
+				.arg(handleW)
+				.arg(handleH)
+				.arg(handleMargin));
 		if(!tip.isEmpty())
 			slider->setToolTip(tip);
 	};
-	const char *lightHandle = "#f7f7f7";
-	paint(ui->leftSlider, "#FF00FF", "#FF00FF", lightHandle,
-			tr("Magenta lijn: linkerkant van het optische geluidsspoor."));
-	paint(ui->rightSlider, "#FF0000", "#FF0000", lightHandle,
-			tr("Rode lijn: rechterkant van het optische geluidsspoor."));
-	paint(ui->leftPixSlider, "#FFFF00", "#C6C600", lightHandle,
-			tr("Gele lijn: linkerkant van de Picture Strip."));
-	paint(ui->rightPixSlider, "#FFFF00", "#C6C600", lightHandle,
-			tr("Gele lijn: rechterkant van de Picture Strip."));
-	paint(ui->leftPixSearchSlider, "#33B8FF", "#33B8FF", lightHandle,
-			tr("Lichtblauwe zone: zoekgebied rond de linker Picture Strip-lijn."));
-	paint(ui->framepitchstartSlider, "#F2F2F2", "#6E6E6E", "#3C3C3C",
-			tr("Witte lijn: Frame Pitch Start."));
-	paint(ui->FramePitchendSlider, "#FF00FF", "#FF00FF", lightHandle,
-			tr("Paarse lijn: Frame Pitch End."));
-	paint(ui->overlapSlider, "#C46AD6", "#C46AD6", lightHandle,
-			tr("Breedte van de paarse Frame Pitch-band."));
-	paint(ui->videoFrameTopSlider, "#00FFFF", "#00A8A8", lightHandle,
-			tr("Cyaan lijn: bovenkant van het videokader."));
-	paint(ui->videoFrameBottomSlider, "#FF9900", "#FF9900", lightHandle,
-			tr("Oranje lijn: onderkant van het videokader."));
+	paint(ui->leftSlider, "#FF00FF", "#B000B0",
+			tr("Magenta knop: linkerkant van het optische geluidsspoor."));
+	paint(ui->rightSlider, "#FF0000", "#B00000",
+			tr("Rode knop: rechterkant van het optische geluidsspoor."));
+	paint(ui->leftPixSlider, "#FFFF00", "#A8A800",
+			tr("Gele knop: linkerkant van de Picture Strip."));
+	paint(ui->rightPixSlider, "#FFFF00", "#A8A800",
+			tr("Gele knop: rechterkant van de Picture Strip."));
+	paint(ui->leftPixSearchSlider, "#33B8FF", "#1A7AAA",
+			tr("Lichtblauwe knop: zoekgebied rond de linker Picture Strip-lijn."));
+	paint(ui->framepitchstartSlider, "#F4F4F4", "#7A7A7A",
+			tr("Witte knop: Frame Pitch Start."));
+	paint(ui->FramePitchendSlider, "#FF00FF", "#B000B0",
+			tr("Paarse knop: Frame Pitch End."));
+	paint(ui->overlapSlider, "#C46AD6", "#8A3A9A",
+			tr("Paarse knop: breedte van de Frame Pitch-band."));
+	paint(ui->videoFrameTopSlider, "#00E5E5", "#008888",
+			tr("Cyaan knop: bovenkant van het videokader."));
+	paint(ui->videoFrameBottomSlider, "#FF9900", "#B86A00",
+			tr("Oranje knop: onderkant van het videokader."));
+	const char *plainHandle = darkTheme ? "#d8d8d8" : "#f4f4f4";
+	const char *plainEdge = darkTheme ? "#8a8a8a" : "#6a6a6a";
+	paint(ui->videoDriftSensitivitySlider, plainHandle, plainEdge,
+			tr("Sterkte van de videostabilisatie."));
+	paint(ui->horizontalPictureStabilizationStrengthSlider, plainHandle, plainEdge,
+			tr("Sterkte van de horizontale stabilisatie."));
+}
+
+void MainWindow::SpreadAvTrackControls()
+{
+	if(!ui || !ui->tab || !ui->gridLayoutWidget || !ui->soundtrackSettingGrid)
+		return;
+
+	const int pageWidth = ui->tab->width();
+	int pageHeight = ui->tab->height();
+	QScrollArea *scroll = qobject_cast<QScrollArea *>(ui->centralWidget);
+	if(scroll && scroll->viewport() && ui->tabWidget)
+	{
+		const int tabBarHeight = ui->tabWidget->tabBar() ?
+				ui->tabWidget->tabBar()->height() : 34;
+		const int visibleTabBottom = scroll->viewport()->height() -
+				ui->tabWidget->mapTo(scroll->viewport(), QPoint(0, 0)).y() -
+				tabBarHeight - 8;
+		if(visibleTabBottom > 200)
+			pageHeight = visibleTabBottom;
+	}
+	if(pageHeight < 240 || pageWidth < 240)
+		return;
+
+	const int textHeight = std::max(16, fontMetrics().height());
+	const int spinHeight = ui->leftSpinBox ?
+			std::max(18, ui->leftSpinBox->sizeHint().height()) : textHeight + 8;
+	const int sliderHeight = std::max(16, textHeight);
+	const int pairFloor = spinHeight * 2 + 4;
+	const int singleFloor = std::max(spinHeight, sliderHeight) + 2;
+	const bool roomy = pageHeight >= 820;
+	int marginTop = roomy ? 8 : 4;
+	int marginBottom = roomy ? 8 : 4;
+	int gridGap = roomy ? 14 : 6;
+	int outerGap = roomy ? 12 : 4;
+	int audioGap = roomy ? 8 : 3;
+	int pairGap = roomy ? 6 : 2;
+	int pitchGap = roomy ? 8 : 3;
+	int videoGap = roomy ? 8 : 3;
+	int pairRow = std::max(pairFloor, spinHeight * 2 + (roomy ? 10 : 4));
+	int singleRow = std::max(singleFloor, textHeight + (roomy ? 10 : 4));
+
+	const QList<QSlider *> trackSliders = {
+		ui->leftSlider, ui->rightSlider, ui->leftPixSlider, ui->rightPixSlider,
+		ui->leftPixSearchSlider, ui->framepitchstartSlider, ui->FramePitchendSlider,
+		ui->overlapSlider, ui->videoFrameTopSlider, ui->videoFrameBottomSlider,
+		ui->videoDriftSensitivitySlider, ui->horizontalPictureStabilizationStrengthSlider
+	};
+	for(QSlider *slider : trackSliders)
+	{
+		if(slider)
+			slider->setMinimumHeight(sliderHeight);
+	}
+
+	auto setGroupMargins = [&](QGroupBox *box)
+	{
+		if(!box || !box->layout())
+			return;
+		box->layout()->setContentsMargins(6, marginTop, 6, marginBottom);
+	};
+	auto applySpacing = [&]()
+	{
+		setGroupMargins(ui->opticalAudioGroupBox);
+		setGroupMargins(ui->audioTrackGroupBox);
+		setGroupMargins(ui->framePitchGroupBox);
+		setGroupMargins(ui->videoGroupBox);
+		ui->soundtrackSettingGrid->setContentsMargins(0, 0, 0, 0);
+		ui->soundtrackSettingGrid->setVerticalSpacing(gridGap);
+		if(ui->opticalAudioOuterLayout)
+		{
+			ui->opticalAudioOuterLayout->setContentsMargins(6, marginTop, 6, marginBottom);
+			ui->opticalAudioOuterLayout->setSpacing(outerGap);
+		}
+		if(ui->audioTrackGridLayout)
+		{
+			ui->audioTrackGridLayout->setVerticalSpacing(audioGap);
+			ui->audioTrackGridLayout->setRowMinimumHeight(0, textHeight + 4);
+			ui->audioTrackGridLayout->setRowMinimumHeight(1, pairRow);
+			ui->audioTrackGridLayout->setRowMinimumHeight(2, pairRow);
+			ui->audioTrackGridLayout->setRowMinimumHeight(3, singleRow);
+		}
+		if(ui->framePitchGridLayout)
+		{
+			ui->framePitchGridLayout->setVerticalSpacing(pitchGap);
+			ui->framePitchGridLayout->setRowMinimumHeight(0, pairRow);
+			ui->framePitchGridLayout->setRowMinimumHeight(1, singleRow);
+			ui->framePitchGridLayout->setRowMinimumHeight(2, singleRow);
+		}
+		if(ui->videoGridLayout)
+		{
+			ui->videoGridLayout->setVerticalSpacing(videoGap);
+			ui->videoGridLayout->setRowMinimumHeight(0, pairRow);
+			for(int row = 1; row <= 7; ++row)
+				ui->videoGridLayout->setRowMinimumHeight(row, singleRow);
+		}
+		const QList<QVBoxLayout *> pairs = {
+			ui->verticalLayout_2,
+			ui->verticalLayout_3,
+			ui->verticalLayout_5,
+			ui->verticalLayout_6,
+			ui->verticalLayout_11,
+			ui->videoFrameCropSliderLayout
+		};
+		for(QVBoxLayout *pair : pairs)
+		{
+			if(pair)
+				pair->setSpacing(pairGap);
+		}
+	};
+	auto clearGroupMinimums = [&]()
+	{
+		if(ui->opticalAudioGroupBox)
+			ui->opticalAudioGroupBox->setMinimumHeight(0);
+		if(ui->videoGroupBox)
+			ui->videoGroupBox->setMinimumHeight(0);
+		if(ui->audioTrackGroupBox)
+			ui->audioTrackGroupBox->setMinimumHeight(0);
+		if(ui->framePitchGroupBox)
+			ui->framePitchGroupBox->setMinimumHeight(0);
+	};
+	auto contentHeight = [&]() -> int
+	{
+		clearGroupMinimums();
+		applySpacing();
+		ui->soundtrackSettingGrid->invalidate();
+		ui->soundtrackSettingGrid->activate();
+		if(ui->opticalAudioOuterLayout)
+			ui->opticalAudioOuterLayout->activate();
+		if(ui->audioTrackGridLayout)
+			ui->audioTrackGridLayout->activate();
+		if(ui->framePitchGridLayout)
+			ui->framePitchGridLayout->activate();
+		if(ui->videoGridLayout)
+			ui->videoGridLayout->activate();
+		return ui->soundtrackSettingGrid->minimumSize().height();
+	};
+	auto lockGroupMinimums = [&]()
+	{
+		if(ui->audioTrackGroupBox)
+			ui->audioTrackGroupBox->setMinimumHeight(
+					ui->audioTrackGroupBox->minimumSizeHint().height());
+		if(ui->framePitchGroupBox)
+			ui->framePitchGroupBox->setMinimumHeight(
+					ui->framePitchGroupBox->minimumSizeHint().height());
+		if(ui->opticalAudioGroupBox)
+			ui->opticalAudioGroupBox->setMinimumHeight(
+					ui->opticalAudioGroupBox->minimumSizeHint().height());
+		if(ui->videoGroupBox)
+			ui->videoGroupBox->setMinimumHeight(
+					ui->videoGroupBox->minimumSizeHint().height());
+	};
+
+	int buttonHeight = 30;
+	if(ui->soundtrackDefaultsButton)
+		buttonHeight = std::max(buttonHeight, ui->soundtrackDefaultsButton->sizeHint().height());
+	const int margin = 8;
+	const int gridBudget = std::max(180, pageHeight - buttonHeight - margin * 3);
+	QRect gridRect(margin, margin, std::max(200, pageWidth - 2 * margin), gridBudget);
+	ui->gridLayoutWidget->setGeometry(gridRect);
+
+	int neededHeight = contentHeight();
+	int guard = 0;
+	while(neededHeight > gridBudget && guard < 16)
+	{
+		marginTop = std::max(2, marginTop - 1);
+		marginBottom = std::max(2, marginBottom - 1);
+		gridGap = std::max(3, gridGap - 1);
+		outerGap = std::max(2, outerGap - 1);
+		audioGap = std::max(1, audioGap - 1);
+		pairGap = std::max(1, pairGap - 1);
+		pitchGap = std::max(1, pitchGap - 1);
+		videoGap = std::max(1, videoGap - 1);
+		pairRow = std::max(pairFloor, pairRow - 2);
+		singleRow = std::max(singleFloor, singleRow - 1);
+		neededHeight = contentHeight();
+		++guard;
+	}
+
+	const int gapCap = roomy ? std::max(18, std::min(56, pageHeight / 28)) : 8;
+	const int pairCap = pairFloor + (roomy ? 12 : 4);
+	const int rowCap = singleFloor + (roomy ? std::max(8, pageHeight / 70) : 4);
+	const int pairGapCap = roomy ? 4 : 2;
+	const QList<QVBoxLayout *> pairLayouts = {
+		ui->verticalLayout_2,
+		ui->verticalLayout_3,
+		ui->verticalLayout_5,
+		ui->verticalLayout_6,
+		ui->verticalLayout_11,
+		ui->videoFrameCropSliderLayout,
+		ui->verticalLayout,
+		ui->verticalLayout_4,
+		ui->verticalLayout_8,
+		ui->verticalLayout_9,
+		ui->verticalLayout_10,
+		ui->verticalLayout_13,
+		ui->videoFrameCropLabelLayout,
+		ui->videoFrameCropValueLayout
+	};
+	for(QVBoxLayout *pair : pairLayouts)
+	{
+		if(pair)
+			pair->setAlignment(Qt::AlignVCenter);
+	}
+	guard = 0;
+	while(neededHeight + 10 < gridBudget && guard < 120)
+	{
+		const int before = neededHeight;
+		const int oldGridGap = gridGap;
+		const int oldOuterGap = outerGap;
+		const int oldAudioGap = audioGap;
+		const int oldPairGap = pairGap;
+		const int oldPitchGap = pitchGap;
+		const int oldVideoGap = videoGap;
+		const int oldPairRow = pairRow;
+		const int oldSingleRow = singleRow;
+		const int oldMarginTop = marginTop;
+		const int oldMarginBottom = marginBottom;
+		if(gridGap < gapCap) ++gridGap;
+		if(outerGap < gapCap) ++outerGap;
+		if(audioGap < gapCap) ++audioGap;
+		if(pairGap < pairGapCap) ++pairGap;
+		if(pitchGap < gapCap) ++pitchGap;
+		if(videoGap < gapCap) ++videoGap;
+		if(pairRow < pairCap) pairRow += 1;
+		if(singleRow < rowCap) ++singleRow;
+		if(roomy && marginTop < 14) ++marginTop;
+		if(roomy && marginBottom < 12) ++marginBottom;
+		neededHeight = contentHeight();
+		++guard;
+		if(neededHeight > gridBudget)
+		{
+			gridGap = oldGridGap;
+			outerGap = oldOuterGap;
+			audioGap = oldAudioGap;
+			pairGap = oldPairGap;
+			pitchGap = oldPitchGap;
+			videoGap = oldVideoGap;
+			pairRow = oldPairRow;
+			singleRow = oldSingleRow;
+			marginTop = oldMarginTop;
+			marginBottom = oldMarginBottom;
+			neededHeight = contentHeight();
+			break;
+		}
+		if(neededHeight <= before &&
+				gridGap >= gapCap && outerGap >= gapCap &&
+				audioGap >= gapCap && pitchGap >= gapCap &&
+				videoGap >= gapCap && pairRow >= pairCap &&
+				singleRow >= rowCap && pairGap >= pairGapCap)
+			break;
+	}
+
+	neededHeight = contentHeight();
+	const bool fitsVisible = neededHeight <= gridBudget;
+	gridRect.setHeight(fitsVisible ? gridBudget : neededHeight);
+	ui->gridLayoutWidget->setGeometry(gridRect);
+	lockGroupMinimums();
+	ui->soundtrackSettingGrid->activate();
+
+	const int usedPageHeight = fitsVisible ?
+			pageHeight :
+			(gridRect.bottom() + buttonHeight + margin * 2);
+	ui->tab->resize(ui->tab->width(), usedPageHeight);
+	if(scroll && scroll->widget() && ui->tabWidget &&
+			ui->tabWidget->currentWidget() == ui->tab)
+	{
+		const int viewportHeight = scroll->viewport() ?
+				scroll->viewport()->height() : pageHeight;
+		const int contentBottom = ui->tabWidget->geometry().bottom() + margin;
+		const int contentHeightWanted = std::max(viewportHeight, contentBottom);
+		scroll->widget()->setMinimumHeight(contentHeightWanted);
+		scroll->widget()->resize(scroll->widget()->width(), contentHeightWanted);
+	}
+
+	const int placedBottom = ui->gridLayoutWidget->geometry().bottom();
+	auto placeButton = [&](QPushButton *button, int x)
+	{
+		if(!button)
+			return;
+		const int textWidth = button->fontMetrics().horizontalAdvance(button->text()) + 28;
+		const int buttonWidth = std::max(button->sizeHint().width(), textWidth);
+		const int buttonTall = std::max(28, button->sizeHint().height());
+		QRect rect(x, 0, buttonWidth, buttonTall);
+		const int preferredTop = fitsVisible ?
+				(pageHeight - buttonTall - 6) :
+				(placedBottom + 8);
+		rect.moveTop(preferredTop);
+		button->setGeometry(rect);
+	};
+	int buttonX = margin;
+	if(ui->soundtrackDefaultsButton)
+	{
+		placeButton(ui->soundtrackDefaultsButton, buttonX);
+		buttonX = ui->soundtrackDefaultsButton->geometry().right() + 6;
+	}
+	if(ui->soundtrackResetButton)
+	{
+		placeButton(ui->soundtrackResetButton, buttonX);
+		buttonX = ui->soundtrackResetButton->geometry().right() + 6;
+	}
+	const QList<QPushButton *> tabButtons = ui->tab->findChildren<QPushButton *>(
+			QString(), Qt::FindDirectChildrenOnly);
+	for(QPushButton *button : tabButtons)
+	{
+		if(!button || button == ui->soundtrackDefaultsButton ||
+				button == ui->soundtrackResetButton)
+			continue;
+		if(!button->text().contains("Factory", Qt::CaseInsensitive))
+			continue;
+		placeButton(button, buttonX);
+	}
 }
 
 void MainWindow::UpdateLayoutProfileStatusBadge(
