@@ -22,6 +22,7 @@ QVector<AppShortcut> AppShortcuts::all()
 	items.append({"prev-tab", QStringLiteral("Vorig tabblad"), QStringLiteral("Shift+Tab")});
 	items.append({"undo", QStringLiteral("Ongedaan maken"), QStringLiteral("Ctrl+Z")});
 	items.append({"redo", QStringLiteral("Opnieuw"), QStringLiteral("Alt+Z")});
+	items.append({"renumber", QStringLiteral("Hernummer frames"), QStringLiteral("Ctrl+Shift+R")});
 	return items;
 }
 

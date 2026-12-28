@@ -66,6 +66,7 @@ const HelpRow kHelp[] = {
 	{ "Vorige", "Ga naar het vorige frame." },
 	{ "Volgende", "Ga naar het volgende frame." },
 	{ "Ga naar", "Ga naar het gekozen framenummer." },
+	{ "Hernummer frames", "Geef alle frames in de map een nieuwe voortekst en een gesloten nummering van Van tot Tot." },
 	{ "Wis frame", "Haal dit frame uit de reeks." },
 	{ "Verplaats frame", "Zet dit frame in de map Foute frames." },
 	{ "Nieuw project", "Kies een naam. De volgende acties worden in dat project bewaard." },

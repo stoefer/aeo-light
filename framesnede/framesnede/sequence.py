@@ -6,7 +6,7 @@ import shutil
 import string
 from pathlib import Path
 
-from .images import IMAGE_EXTENSIONS, entry_kind, natural_key
+from .images import IMAGE_EXTENSIONS, entry_kind, list_frames, natural_key
 
 
 def name_between(
@@ -84,6 +84,90 @@ def insert_frame(folder: Path, names: list[str], index: int, where: str, source:
     except OSError as error:
         raise ValueError("Het beeld kon niet in de bronmap gezet worden.") from error
     return new_name
+
+
+def renumber_frames(
+    folder: Path,
+    prefix: str,
+    start: int,
+    end: int,
+    fault_names: list[str] | None = None,
+) -> list[str]:
+    """Hernoem alle beelden in de map tot een gesloten reeks met dezelfde voortekst."""
+
+    folder = folder.resolve()
+    prefix = _renumber_prefix(prefix)
+    if start < 0 or end < start:
+        raise ValueError("Van en Tot moeten oplopen, en Van is minstens 0.")
+    if end > 999999:
+        raise ValueError("Tot is te groot.")
+    frames = list_frames(folder)
+    if not frames:
+        raise ValueError("De map heeft geen frames.")
+    still = []
+    present = {path.name for path in frames}
+    for name in fault_names or []:
+        if isinstance(name, str) and name in present and name not in still:
+            still.append(name)
+    if still:
+        raise ValueError("Haal eerst de foute frames uit de map.")
+    expected = end - start + 1
+    if len(frames) != expected:
+        raise ValueError(
+            f"De map heeft {len(frames)} frames. Van {start} tot {end} zijn dat {expected} nummers."
+        )
+    width = len(str(end))
+    planned: list[tuple[Path, str]] = []
+    targets: set[str] = set()
+    for offset, path in enumerate(frames):
+        number = start + offset
+        new_name = f"{prefix}{number:0{width}d}{path.suffix}"
+        key = new_name.lower()
+        if key in targets:
+            raise ValueError("Twee frames zouden dezelfde naam krijgen.")
+        targets.add(key)
+        planned.append((path, new_name))
+    occupied = {path.name.lower() for path in frames}
+    for _path, new_name in planned:
+        target = folder / new_name
+        if target.exists() and new_name.lower() not in occupied:
+            raise ValueError(f"De naam {new_name} is al in gebruik.")
+    temporary: list[tuple[Path, Path, Path]] = []
+    try:
+        for index, (path, new_name) in enumerate(planned):
+            temp = folder / f".aeo-renumber-{index}{path.suffix}"
+            if temp.exists():
+                raise ValueError("Hernummeren is niet gelukt.")
+            path.rename(temp)
+            temporary.append((path, temp, folder / new_name))
+        written: list[str] = []
+        for _original, temp, target in temporary:
+            if target.exists():
+                raise ValueError(f"De naam {target.name} is al in gebruik.")
+            temp.rename(target)
+            written.append(target.name)
+    except Exception as error:
+        for original, temp, target in temporary:
+            if original.exists():
+                continue
+            if target.exists() and target != original:
+                target.rename(original)
+            elif temp.exists():
+                temp.rename(original)
+        if isinstance(error, ValueError):
+            raise
+        raise ValueError("Hernummeren is niet gelukt.") from error
+    return written
+
+
+def _renumber_prefix(raw: str) -> str:
+    prefix = str(raw or "").strip()
+    if not prefix or len(prefix) > 12:
+        raise ValueError("De voortekst heeft 1 tot 12 tekens.")
+    allowed = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
+    if any(char not in allowed for char in prefix):
+        raise ValueError("De voortekst mag letters, cijfers, een streepje of een laag streepje hebben.")
+    return prefix
 
 
 def _candidate_stems(before: str | None, after: str | None) -> list[str]:

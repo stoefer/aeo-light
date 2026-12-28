@@ -114,6 +114,7 @@ private:
 		ConfirmExtract,
 		ConfirmRange,
 		ConfirmTween,
+		ConfirmRenumber,
 		ConfirmDeleteFormat,
 		ConfirmDeleteProject
 	};
@@ -311,6 +312,10 @@ private:
 	void armMove(ConfirmKind kind);
 	void moveToFaultFolder(const QStringList &names);
 	void applyMoved(const QJsonObject &result);
+	void armRenumber();
+	void startRenumber();
+	void syncRenumberRange();
+	bool faultsStillInFolder() const;
 	bool waitForJson(const QString &method, const QString &path, const QByteArray &body,
 			QJsonObject *out, QString *error);
 	void resetLines();
@@ -406,6 +411,7 @@ private:
 	QShortcut *prevTabKey = 0;
 	QShortcut *undoKeys = 0;
 	QShortcut *redoKeys = 0;
+	QShortcut *renumberKeys = 0;
 	QLabel *dupSummary = 0;
 	QLabel *frameLabel = 0;
 	QLabel *statusLabel = 0;
@@ -475,6 +481,11 @@ private:
 	QPushButton *gotoButton = 0;
 	QPushButton *wipeButton = 0;
 	QPushButton *moveButton = 0;
+	QLineEdit *renumberPrefix = 0;
+	QSpinBox *renumberFrom = 0;
+	QSpinBox *renumberTo = 0;
+	QPushButton *renumberButton = 0;
+	int renumberCount = -1;
 	QPushButton *findDupButton = 0;
 	QPushButton *extractDupButton = 0;
 	QSpinBox *shiftSpin = 0;
