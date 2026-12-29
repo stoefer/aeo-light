@@ -6161,34 +6161,55 @@ void MainWindow::GPU_Params_Update(bool renderyes)
 }
 
 //-----------------------------------------------------------------------------
+bool MainWindow::PreviewHiddenForCrop() const
+{
+	if(previewHiddenForCrop)
+		return true;
+	return !cropOnOtherScreen() && appTabs && framesnedePage
+			&& appTabs->currentWidget() == framesnedePage;
+}
+
 bool MainWindow::Load_Frame_Texture(int frame_num)
 {
 	if (frame_window==NULL) return false;
 
 	if(!frame_window->isExposed())
 	{
-		Log() << "Frame window not exposed. Attempting to raise.\n";
-
-		frame_window->raise();
-		frame_window->showNormal();
-		frame_window->setWindowState(Qt::WindowActive);
-		//qApp->setActiveWindow(frame_window);
-
-		qApp->processEvents();
-
-		while (!frame_window->isExposed())
+		if(PreviewHiddenForCrop())
 		{
-			Log() << "Frame window still not exposed. Asking for user help.\n";
-			int raise = QMessageBox::question(this, "Select image Window",
-					"The image window is obscured. Please move it to the front.",
-					QMessageBox::Ok | QMessageBox::Cancel,
-					QMessageBox::Ok);
-
-			if(raise == QMessageBox::Cancel)
+			Log() << "Frame window hidden for Frame crop. Loading without raising it.\n";
+			if(!frame_window->ensureContext())
 			{
-				Log() << "User cancelled (could not raise window?)\n";
-				LogClose();
+				pendingHiddenFrameLoad = frame_num;
+				Log() << "Frame window context is not ready while Frame crop is open.\n";
 				return false;
+			}
+		}
+		else
+		{
+			Log() << "Frame window not exposed. Attempting to raise.\n";
+
+			frame_window->raise();
+			frame_window->showNormal();
+			frame_window->setWindowState(Qt::WindowActive);
+			//qApp->setActiveWindow(frame_window);
+
+			qApp->processEvents();
+
+			while (!frame_window->isExposed())
+			{
+				Log() << "Frame window still not exposed. Asking for user help.\n";
+				int raise = QMessageBox::question(this, "Select image Window",
+						"The image window is obscured. Please move it to the front.",
+						QMessageBox::Ok | QMessageBox::Cancel,
+						QMessageBox::Ok);
+
+				if(raise == QMessageBox::Cancel)
+				{
+					Log() << "User cancelled (could not raise window?)\n";
+					LogClose();
+					return false;
+				}
 			}
 		}
 	}
@@ -6213,6 +6234,11 @@ bool MainWindow::Load_Frame_Texture(int frame_num)
 		return false;
 	}
 	traceCurrentOperation = "Loading scan into texture";
+	if(!frame_window->isExposed() && !frame_window->ensureContext())
+	{
+		pendingHiddenFrameLoad = frame_num;
+		return false;
+	}
 	frame_window->load_frame_texture(currentFrameTexture);
 
 	/*
@@ -6222,7 +6248,10 @@ bool MainWindow::Load_Frame_Texture(int frame_num)
 	*/
 
 	traceCurrentOperation = "GL render";
-	frame_window->renderNow();
+	if(frame_window->isExposed())
+		frame_window->renderNow();
+	else
+		pendingHiddenFrameLoad = frame_num;
 	traceCurrentOperation = "";
 
 	// record frame in static variable for debugging/restarting from error:
@@ -11733,31 +11762,47 @@ ExtractedSound MainWindow::Extract(QString filename, QString videoFilename,
 		{
 			if(flags & EXTRACT_LOG) Log() << "Frame window not exposed.\n";
 
-			this->frame_window->raise();
-			this->frame_window->showNormal();
-			this->frame_window->setWindowState(Qt::WindowActive);
-			//qApp->setActiveWindow(this->frame_window);
-
-			qApp->processEvents();
-		}
-
-		while (!this->frame_window->isExposed())
-		{
-			if(flags & EXTRACT_LOG)
-				Log() << "Frame window still not exposed. "
-						"Asking for user help.\n";
-			int raise = QMessageBox::question(this, "Select image Window",
-					"The image window is obscured. "
-					"Please move it to the front.",
-					QMessageBox::Ok | QMessageBox::Cancel,
-					QMessageBox::Ok);
-
-			if(raise == QMessageBox::Cancel)
+			if(PreviewHiddenForCrop())
 			{
 				if(flags & EXTRACT_LOG)
-					Log() << "User cancelled (could not raise window?)\n";
-				ret.err = 1;
-				return ret;
+					Log() << "Frame window hidden for Frame crop. "
+							"Preparing the picture context.\n";
+				if(!this->frame_window->ensureContext())
+				{
+					if(flags & EXTRACT_LOG)
+						Log() << "Frame window context is not ready.\n";
+					ret.err = 1;
+					return ret;
+				}
+			}
+			else
+			{
+				this->frame_window->raise();
+				this->frame_window->showNormal();
+				this->frame_window->setWindowState(Qt::WindowActive);
+				//qApp->setActiveWindow(this->frame_window);
+
+				qApp->processEvents();
+
+				while (!this->frame_window->isExposed())
+				{
+					if(flags & EXTRACT_LOG)
+						Log() << "Frame window still not exposed. "
+								"Asking for user help.\n";
+					int raise = QMessageBox::question(this, "Select image Window",
+							"The image window is obscured. "
+							"Please move it to the front.",
+							QMessageBox::Ok | QMessageBox::Cancel,
+							QMessageBox::Ok);
+
+					if(raise == QMessageBox::Cancel)
+					{
+						if(flags & EXTRACT_LOG)
+							Log() << "User cancelled (could not raise window?)\n";
+						ret.err = 1;
+						return ret;
+					}
+				}
 			}
 		}
 
@@ -14373,6 +14418,15 @@ void MainWindow::SyncProgramPreviews()
 		frame_window->show();
 		if(!previewDockWidget)
 			PositionPreviewWindowBesideMainWindow();
+		qApp->processEvents();
+		if(pendingHiddenFrameLoad >= 0 && scan.inFile.IsReady())
+		{
+			const int frame = pendingHiddenFrameLoad;
+			pendingHiddenFrameLoad = -1;
+			Load_Frame_Texture(frame);
+		}
+		else
+			frame_window->renderNow();
 	}
 }
 

@@ -425,6 +425,7 @@ private:
 	QPointer<Frame_Window> frame_window;
 	QPointer<QDockWidget> previewDockWidget;
 	bool previewHiddenForCrop = false;
+	int pendingHiddenFrameLoad = -1;
 	bool previewHostedInPanel = false;
 	QPointer<QWidget> previewContainerWidget;
 	QPointer<QLabel> previewBetaBadgeLabel;
@@ -790,6 +791,7 @@ private:
 	void ApplyProgramScreens();
 	QString windowLayoutMode() const;
 	bool cropOnOtherScreen() const;
+	bool PreviewHiddenForCrop() const;
 	void installLanguageChoice();
 	void attachCropStatus();
 	void retranslateChrome();
