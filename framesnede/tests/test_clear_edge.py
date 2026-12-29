@@ -142,6 +142,27 @@ def test_a_hole_cut_by_the_scan_edge_is_not_the_anchor():
     assert holes[0].y + holes[0].h < image.shape[0] - 2
 
 
+def test_automatic_side_keeps_the_left_hole_when_the_picture_has_a_bright_pair():
+    """Kant Automatisch. Op het ene frame liggen twee lichte vlekken rechts
+    op de perforatiesteek. Het echte gat zit links, dichter bij de scanrand.
+    """
+
+    root = Path(__file__).parent / "fixtures"
+    for name in ("pale-hole-core.jpg", "pale-hole-full.jpg"):
+        image = np.asarray(Image.open(root / name).convert("RGB"))
+        for sensitivity in (50, 60, 70):
+            holes = find_perforations(
+                image,
+                side="auto",
+                edge="clear",
+                band_fraction=0.36,
+                sensitivity=sensitivity,
+            )
+            assert holes, (name, sensitivity)
+            assert {hole.side for hole in holes} == {"left"}, (name, sensitivity, holes)
+            assert holes[0].anchor_x >= 155, (name, sensitivity, holes[0])
+
+
 def test_a_bright_core_does_not_leave_the_anchor_inside_the_hole():
     """Twee gave frames van dezelfde film. Op het ene blijft de strenge
     drempel bij de kern van het gat. Het anker hoort toch op de binnenrand,

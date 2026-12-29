@@ -502,13 +502,13 @@ def _detect_hits(
         return measured
     # Twee gaten op de juiste steek zijn een perforatierij. Eén licht vlekje
     # aan een andere rand, hoe hoog zijn score ook, is dat niet.
-    best_key: tuple[int, float] | None = None
+    best_key: tuple[int, int, float] | None = None
     chosen_side = measured[0].side
     for candidate_side in SIDES:
         hits = [hit for hit in measured if hit.side == candidate_side]
         if not hits:
             continue
-        side_key = (1 if _pitch_pairs(hits) else 0, max(hit.score for hit in hits))
+        side_key = auto_side_key(hits, width, height, fraction)
         if best_key is None or side_key > best_key:
             best_key = side_key
             chosen_side = candidate_side
@@ -791,6 +791,26 @@ def _pitch_pairs(hits: list[_Hit]) -> list[tuple[_Hit, _Hit]]:
 
 def _across_size(hit: _Hit) -> int:
     return hit.w if hit.side in ("left", "right") else hit.h
+
+
+def auto_side_key(
+    hits: list[_Hit], width: int, height: int, fraction: float
+) -> tuple[int, int, float]:
+    """Kies de kant waar de gaten in de filmrand liggen.
+
+    Een paar lichte vlekken in het beeld kan op de perforatiesteek liggen.
+    Die vlekken staan verder van de scanrand dan een echt gat. Een paar
+    telt daarom alleen als beide gaten bij de buitenrand horen.
+    """
+
+    side = hits[0].side
+    span = width if side in ("left", "right") else height
+    thickness = max(8, int(round(span * float(np.clip(fraction, 0.08, 0.5)))))
+    limit = max(24, int(round(0.45 * thickness)))
+    near = [hit for hit in hits if _outer_distance(hit, width, height) <= limit]
+    pool = near or hits
+    paired = 1 if len(near) >= 2 and _pitch_pairs(near) else 0
+    return (paired, 1 if near else 0, max(hit.score for hit in pool))
 
 
 def _outer_distance(hit: _Hit, width: int, height: int) -> int:

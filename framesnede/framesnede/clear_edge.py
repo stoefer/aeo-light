@@ -26,6 +26,7 @@ from .detect import (
     _matches_perf_shape,
     _perforation,
     _pitch_pairs,
+    auto_side_key,
     cover_perforation_rim,
 )
 
@@ -130,13 +131,14 @@ def _detect(
     if side != "auto":
         measured.sort(key=lambda hit: hit.score, reverse=True)
         return measured
-    best_key: tuple[int, float] | None = None
+    best_key: tuple[int, int, float] | None = None
     chosen_side = measured[0].side
+    height, width = rgb.shape[:2]
     for candidate in SIDES:
         hits = [hit for hit in measured if hit.side == candidate]
         if not hits:
             continue
-        side_key = (1 if _pitch_pairs(hits) else 0, max(hit.score for hit in hits))
+        side_key = auto_side_key(hits, width, height, fraction)
         if best_key is None or side_key > best_key:
             best_key = side_key
             chosen_side = candidate
