@@ -184,6 +184,50 @@ def test_a_bright_core_does_not_leave_the_anchor_inside_the_hole():
     assert abs(anchors[0] - anchors[1]) <= 4, anchors
 
 
+def test_pale_pair_keeps_one_frame_between_both_holes():
+    """Op deze 16mm-scan is het bovenste gat zwakker. Bij gevoeligheid 50
+    horen beide gaten gevonden te worden, en het groene vlak blijft op het
+    gat. Het kader hoort tussen de twee gaten, niet over de beeldlijn.
+    """
+
+    from framesnede.crop import (
+        clamp_box,
+        nominal_picture_box,
+        separate_picture_from_soundtrack,
+        suggest_soundtrack_box,
+    )
+
+    root = Path(__file__).parent / "fixtures"
+    for name in ("pale-pair-cage.jpg", "pale-pair-gram.jpg", "pale-hole-full.jpg"):
+        image = np.asarray(Image.open(root / name).convert("RGB"))
+        holes = find_perforations(
+            image,
+            side="left",
+            edge="clear",
+            band_fraction=0.36,
+            sensitivity=50,
+        )
+        assert len(holes) >= 2, (name, holes)
+        assert {hole.side for hole in holes} == {"left"}
+        for hole in holes:
+            assert hole.x >= 40, (name, hole)
+            assert hole.anchor_x >= 155, (name, hole)
+            assert hole.w <= 130, (name, hole)
+            assert hole.h <= 100, (name, hole)
+        picture = nominal_picture_box(holes[0], holes)
+        sound = suggest_soundtrack_box(image, holes[0])
+        sound = type(sound)(sound.left, picture.top, sound.right, picture.bottom)
+        box = clamp_box(
+            separate_picture_from_soundtrack(picture, sound, holes[0]),
+            image.shape[1],
+            image.shape[0],
+        )
+        assert 90 <= box.top <= 140, (name, box)
+        assert 470 <= box.bottom <= 530, (name, box)
+        assert box.left >= 200, (name, box)
+        assert box.right <= 860, (name, box)
+
+
 def test_right_edge_anchors_the_inner_side():
     image = np.ascontiguousarray(_frame(base=(101, 156, 128), hole=(102, 181, 177))[:, ::-1])
     holes = find_clear_perforations(image, side="right")
