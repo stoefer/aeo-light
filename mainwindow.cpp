@@ -6000,11 +6000,25 @@ bool MainWindow::Load_Frame_Texture(int frame_num)
 		}
 	}
 
-	traceCurrentOperation = "Retrieving scan image";
-	currentFrameTexture = this->scan.inFile.GetFrameImage(
-			this->scan.inFile.FirstFrame()+frame_num, currentFrameTexture);
-	traceCurrentOperation = "Applying horizontal picture-strip stabilization";
-	ApplyHorizontalPictureStabilizationForFrame(frame_num);
+	try
+	{
+		traceCurrentOperation = "Retrieving scan image";
+		currentFrameTexture = this->scan.inFile.GetFrameImage(
+				this->scan.inFile.FirstFrame()+frame_num, currentFrameTexture);
+		traceCurrentOperation = "Applying horizontal picture-strip stabilization";
+		ApplyHorizontalPictureStabilizationForFrame(frame_num);
+	}
+	catch(std::exception &e)
+	{
+		traceCurrentOperation = "";
+		if(ui && ui->statusBar)
+			ui->statusBar->showMessage(
+					tr("Frame %1 kon niet worden gelezen: %2")
+						.arg(this->scan.inFile.FirstFrame()+frame_num)
+						.arg(e.what()),
+					6000);
+		return false;
+	}
 	traceCurrentOperation = "Loading scan into texture";
 	frame_window->load_frame_texture(currentFrameTexture);
 
