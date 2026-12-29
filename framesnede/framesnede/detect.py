@@ -329,7 +329,6 @@ def cover_perforation_rim(
     blijft buiten het vlak. Een harde overgang schuift niet.
     """
 
-    del side
     height, width = gray.shape[:2]
     x = int(np.clip(x, 0, max(0, width - 1)))
     y = int(np.clip(y, 0, max(0, height - 1)))
@@ -349,7 +348,9 @@ def cover_perforation_rim(
         for edge in ("left", "right", "top", "bottom"):
             if grown[edge] >= cap:
                 continue
-            step = _rim_step(gray, x, y, w, h, edge, hole_level, cap - grown[edge])
+            step = _rim_step(
+                gray, x, y, w, h, edge, hole_level, cap - grown[edge], side
+            )
             if step <= 0:
                 continue
             grown[edge] += step
@@ -378,6 +379,7 @@ def _rim_step(
     edge: str,
     hole_level: float,
     room: int,
+    side: str = "",
 ) -> int:
     reach = min(room, max(8, int(round(0.45 * min(w, h)))))
     samples: list[float] = []
@@ -395,6 +397,16 @@ def _rim_step(
         samples.append(value)
     if len(samples) < 3:
         return 0
+    inner = {"left": "right", "right": "left", "top": "bottom", "bottom": "top"}.get(side)
+    # Buiten de beeldkant is de filmrand vaak maar een paar tinten donkerder
+    # dan het gat. Die vlakke strook is de film, niet het gat. De donkere
+    # scanrand verderop mag die film niet als gat laten doorgroeien.
+    if edge != inner:
+        near = samples[:4]
+        plateau = float(np.median(near))
+        span = float(np.max(near) - np.min(near))
+        if hole_level - plateau >= 4.5 and span <= 8.0:
+            return 0
     # Nog in het gat: de hele strook blijft dicht bij de kern.
     if float(np.min(samples)) >= hole_level - 14.0:
         return len(samples)

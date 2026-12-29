@@ -171,11 +171,12 @@ def _hits_on_side(
 def _weak_floor(sensitivity: float) -> float:
     """Laagste drempel waarbij een zwak gat nog van de filmrand gescheiden blijft.
 
-    50 mag tot ongeveer 26 zakken. 100 mag tot 14. Een lage gevoeligheid
-    blijft streng, zodat een lichte rand geen gat wordt.
+    50 mag tot ongeveer 20 zakken, zodat een zwakker tweede gat op de
+    perforatiesteek nog gevonden wordt. 100 mag tot 12. Een lage
+    gevoeligheid blijft strenger, zodat een lichte rand geen gat wordt.
     """
 
-    return float(np.clip(26.0 - (float(sensitivity) - DEFAULT_SENSITIVITY) * 0.24, 12.0, 40.0))
+    return float(np.clip(20.0 - (float(sensitivity) - DEFAULT_SENSITIVITY) * 0.24, 12.0, 40.0))
 
 
 def _overlap_area(left: _Hit, right: _Hit) -> int:
