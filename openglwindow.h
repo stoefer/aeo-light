@@ -49,6 +49,7 @@ public:
 	void PrintGLVersion(QTextStream &stream);
 	QString GLVersionString();
 	int MajorVersion() {return m_context->format().majorVersion();}
+	bool ensureContext();
 
 public slots:
 	void renderLater();

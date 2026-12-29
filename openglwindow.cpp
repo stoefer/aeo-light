@@ -99,33 +99,42 @@ void OpenGLWindow::exposeEvent(QExposeEvent *event)
         renderNow();
 }
 
-void OpenGLWindow::renderNow()
+bool OpenGLWindow::ensureContext()
 {
-	if (!isExposed())
-		return;
+	if (!handle())
+		create();
 
 	bool needsInitialize = false;
-
 	if (!m_context) {
 		m_context = new QOpenGLContext(this);
 		m_context->setFormat(requestedFormat());
-		m_context->create();
-
+		if (!m_context->create())
+			return false;
 		needsInitialize = true;
 	}
 
-	m_context->makeCurrent(this);
+	if (!m_context->makeCurrent(this))
+		return false;
 
 	if (needsInitialize) {
 		initializeOpenGLFunctions();
 		initialize();
 	}
 
+	return true;
+}
+
+void OpenGLWindow::renderNow()
+{
+	if (!ensureContext())
+		return;
+
 	render();
 
-	m_context->swapBuffers(this);
+	if (isExposed())
+		m_context->swapBuffers(this);
 
-	if (m_animating)
+	if (m_animating && isExposed())
 		renderLater();
 }
 
