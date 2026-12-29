@@ -8,7 +8,7 @@ import numpy as np
 from PIL import Image
 
 from framesnede.images import list_frames, natural_key
-from framesnede.sequence import insert_frame, insertion_name, name_between, remove_frame
+from framesnede.sequence import insert_frame, insertion_name, name_between, remove_frame, renumber_frames
 
 
 def test_a_name_sorts_between_its_neighbors():
@@ -93,3 +93,36 @@ def test_insert_copies_a_frame_before_or_after_the_visible_one(tmp_path: Path):
     assert ordered[2] == "scan_0002.png"
     assert (extra / "rechtgezet.png").is_file()
     assert insertion_name(ordered, ordered.index(added), "after", ".png")
+
+
+def test_renumber_closes_a_gap_and_keeps_order(tmp_path: Path):
+    for name in ("IMG00001.JPG", "IMG00003.JPG", "IMG00004.JPG"):
+        (tmp_path / name).write_bytes(b"x")
+    written = renumber_frames(tmp_path, "OS", 1, 3)
+    assert written == ["OS1.JPG", "OS2.JPG", "OS3.JPG"]
+    assert sorted(path.name for path in tmp_path.iterdir()) == written
+    wider = renumber_frames(tmp_path, "FR", 8, 10)
+    assert wider == ["FR08.JPG", "FR09.JPG", "FR10.JPG"]
+
+
+def test_renumber_waits_until_faults_are_gone(tmp_path: Path):
+    (tmp_path / "a1.png").write_bytes(b"x")
+    (tmp_path / "a2.png").write_bytes(b"x")
+    try:
+        renumber_frames(tmp_path, "FR", 1, 2, ["a2.png"])
+    except ValueError as error:
+        assert "foute frames" in str(error)
+    else:
+        raise AssertionError("hernummeren had moeten wachten")
+    assert (tmp_path / "a1.png").is_file()
+
+
+def test_renumber_rejects_a_range_that_does_not_fit(tmp_path: Path):
+    (tmp_path / "a1.png").write_bytes(b"x")
+    (tmp_path / "a2.png").write_bytes(b"x")
+    try:
+        renumber_frames(tmp_path, "FR", 10, 12)
+    except ValueError as error:
+        assert "2 frames" in str(error)
+    else:
+        raise AssertionError("een te ruim bereik had moeten falen")

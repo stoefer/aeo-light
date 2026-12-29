@@ -52,7 +52,7 @@ from .framefix import (
     restored_for_crop,
     sequence_names,
 )
-from .sequence import insert_frame, name_between, remove_frame
+from .sequence import insert_frame, name_between, remove_frame, renumber_frames
 from .tween import frames_between
 from .picker import pick_folder, windows_drives
 from .synthetic import write_demo
@@ -241,6 +241,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(200, _insert_frame(payload))
             elif parsed.path == "/api/frame/tween":
                 self._send_json(200, _tween_frames(payload))
+            elif parsed.path == "/api/frame/renumber":
+                self._send_json(200, _renumber_frames(payload))
             elif parsed.path == "/api/cancel":
                 STATE.cancel.set()
                 with STATE.lock:
@@ -2092,6 +2094,27 @@ def _insert_frame(payload: dict) -> dict:
         "index": names.index(added),
         "name": added,
         "message": f"{added} staat {place} {anchor}. Het origineel blijft staan.",
+    }
+
+
+def _renumber_frames(payload: dict) -> dict:
+    folder, frames = _open_frames()
+    prefix = str(payload.get("prefix") or "")
+    try:
+        start = int(payload.get("start"))
+        end = int(payload.get("end"))
+    except (TypeError, ValueError) as error:
+        raise ValueError("Van en Tot moeten getallen zijn.") from error
+    raw_faults = payload.get("faults")
+    fault_names = [name for name in raw_faults if isinstance(name, str)] if isinstance(raw_faults, list) else []
+    written = renumber_frames(folder, prefix, start, end, fault_names)
+    updated = _replace_open_frames(folder)
+    names = [frame.name for frame in updated]
+    return {
+        "frames": names,
+        "index": 0,
+        "renamed": written,
+        "message": f"{len(written)} frames heten nu {written[0]} tot {written[-1]}.",
     }
 
 

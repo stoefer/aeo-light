@@ -782,6 +782,27 @@ def test_remove_can_move_named_frames_into_foute_frames(tmp_path: Path):
         assert (source / "Foute frames" / "a.png").is_file()
         assert (source / "Foute frames" / "c.png").is_file()
         assert not (source / "a.png").exists()
+        import urllib.error
+
+        blocked = None
+        try:
+            _request(
+                base,
+                "/api/frame/renumber",
+                {"prefix": "FR", "start": 1, "end": 1, "faults": ["b.png"]},
+            )
+        except urllib.error.HTTPError as error:
+            blocked = json.loads(error.read().decode("utf-8"))["error"]
+        assert blocked and "foute frames" in blocked
+        assert (source / "b.png").is_file()
+        renamed = _request(
+            base,
+            "/api/frame/renumber",
+            {"prefix": "FR", "start": 1, "end": 1, "faults": []},
+        )
+        assert renamed["frames"] == ["FR1.png"]
+        assert (source / "FR1.png").is_file()
+        assert not (source / "b.png").exists()
     finally:
         server.shutdown()
         server.server_close()

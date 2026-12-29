@@ -2826,6 +2826,17 @@ void FrameSnedeWindow::buildUi()
 	gotoButton = i18n(new QPushButton(this), "Ga naar");
 	wipeButton = i18n(new QPushButton(this), "Wis frame");
 	moveButton = i18n(new QPushButton(this), "Verplaats frame");
+	renumberPrefix = new QLineEdit(this);
+	renumberPrefix->setMaxLength(12);
+	renumberPrefix->setText(QStringLiteral("IMG"));
+	renumberPrefix->setMaximumWidth(120);
+	renumberFrom = new QSpinBox(this);
+	renumberFrom->setRange(0, 999999);
+	renumberFrom->setValue(1);
+	renumberTo = new QSpinBox(this);
+	renumberTo->setRange(0, 999999);
+	renumberTo->setValue(1);
+	renumberButton = i18n(new QPushButton(this), "Hernummer frames");
 	saveProjectButton = i18n(new QPushButton(this), "Bewaar project");
 	newProjectButton = i18n(new QPushButton(this), "Nieuw project");
 	openProjectButton = i18n(new QPushButton(this), "Open project");
@@ -2838,6 +2849,7 @@ void FrameSnedeWindow::buildUi()
 	paintOpen(rescanButton);
 	paintOpen(restoreButton);
 	paintOpen(moveButton);
+	paintFresh(renumberButton);
 	paintDanger(saveProjectButton);
 	paintOpen(newProjectButton);
 	paintOpen(openProjectButton);
@@ -3419,6 +3431,22 @@ void FrameSnedeWindow::buildUi()
 	moveLayout->addLayout(moveRow);
 	moveLayout->addWidget(faultList, 1);
 	faultLayout->addWidget(moveGroup, 100);
+	QGroupBox *renumberGroup = i18nGroup(faultTab, "Hernummeren");
+	QVBoxLayout *renumberLayout = new QVBoxLayout(renumberGroup);
+	QLabel *renumberHint = i18n(new QLabel(renumberGroup), "Hernummeren geeft elk frame in de bronmap een nieuwe voortekst en een gesloten nummering van Van tot Tot. Doe dit pas nadat de foute frames uit de map zijn gehaald. De toets staat bij Voorkeuren.");
+	renumberHint->setWordWrap(true);
+	renumberLayout->addWidget(renumberHint);
+	QHBoxLayout *renumberRow = new QHBoxLayout();
+	renumberRow->addWidget(i18n(new QLabel(renumberGroup), "Voortekst"));
+	renumberRow->addWidget(renumberPrefix);
+	renumberRow->addWidget(i18n(new QLabel(renumberGroup), "Van"));
+	renumberRow->addWidget(renumberFrom);
+	renumberRow->addWidget(i18n(new QLabel(renumberGroup), "Tot"));
+	renumberRow->addWidget(renumberTo);
+	renumberRow->addStretch(1);
+	renumberLayout->addLayout(renumberRow);
+	renumberLayout->addWidget(renumberButton);
+	faultLayout->addWidget(renumberGroup);
 	faultLayout->addStretch(1);
 
 	QWidget *filterTab = new QWidget(this);
@@ -4057,6 +4085,12 @@ void FrameSnedeWindow::buildUi()
 			this, [this](int) { writeFilterParams(); });
 	connect(wipeButton, &QPushButton::clicked, this, [this]() { armMove(ConfirmWipe); });
 	connect(moveButton, &QPushButton::clicked, this, [this]() { armMove(ConfirmMove); });
+	connect(renumberButton, &QPushButton::clicked, this, [this]() { armRenumber(); });
+	connect(renumberFrom, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
+			this, [this](int) { syncRenumberRange(); });
+	renumberKeys = new QShortcut(AppShortcuts::sequence("renumber"), this);
+	renumberKeys->setContext(Qt::WidgetWithChildrenShortcut);
+	connect(renumberKeys, &QShortcut::activated, this, [this]() { armRenumber(); });
 	connect(saveProjectButton, &QPushButton::clicked, this, [this]() { saveLinkedProject(); });
 	connect(newProjectButton, &QPushButton::clicked, this, [this]() { newProject(); });
 	connect(openProjectButton, &QPushButton::clicked, this, [this]() {
@@ -4198,7 +4232,7 @@ void FrameSnedeWindow::buildUi()
 				<< processPauseButton << processResumeButton
 				<< scanButton << rescanButton << folderButton << restoreButton
 				<< saveFixButton << placeFixButton
-				<< wipeButton << moveButton << prevButton << nextButton << gotoButton
+				<< wipeButton << moveButton << renumberButton << prevButton << nextButton << gotoButton
 				<< findDupButton << extractDupButton << dupPauseButton << dupResumeButton
 				<< saveFormatButton << useFormatButton << deleteFormatButton
 				<< rangeButton << sourceScanButton << sourceRescanButton << sourceRangeButton
@@ -5063,6 +5097,22 @@ void FrameSnedeWindow::paintButtons()
 	const bool canShift = engineReady && !frames.isEmpty() && !jobActive;
 	wipeButton->setEnabled(canShift);
 	moveButton->setEnabled(canShift);
+	const bool canRenumber = canShift && !faultsStillInFolder();
+	if(renumberButton)
+		renumberButton->setEnabled(canRenumber);
+	if(renumberPrefix)
+		renumberPrefix->setEnabled(canShift);
+	if(renumberFrom)
+		renumberFrom->setEnabled(canShift);
+	if(renumberTo)
+		renumberTo->setEnabled(canShift);
+	if(renumberButton)
+	{
+		if(confirmKind != ConfirmRenumber)
+			renumberButton->setText(tr("Hernummer frames"));
+		else
+			renumberButton->setText(tr("Ja, hernummer"));
+	}
 	gotoButton->setEnabled(canShift);
 	findDupButton->setEnabled(canRun);
 	extractDupButton->setEnabled(!jobActive && !duplicateNames.isEmpty());
@@ -5657,6 +5707,11 @@ void FrameSnedeWindow::applyInfo(const QJsonObject &info)
 		beginPairPlacement();
 	if(!frameName.isEmpty())
 		shownFrame = frameName;
+	if(!heldActionStatus.isEmpty())
+	{
+		setStatus(heldActionStatus, false);
+		heldActionStatus.clear();
+	}
 	paintButtons();
 }
 
@@ -5671,6 +5726,7 @@ void FrameSnedeWindow::loadFrame(int nextIndex)
 	if(faultEditDirty && faults.contains(shownFrame))
 		saveFaultFix(true);
 	holdingFix = false;
+	heldActionStatus.clear();
 	index = nextIndex;
 	if(skippedOnly && faultCropHeld)
 		putSharedCrop();
@@ -5783,6 +5839,7 @@ void FrameSnedeWindow::updateTransport()
 		gotoSpin->setRange(1, qMax(1, frames.size()));
 		gotoSpin->setValue(frames.isEmpty() ? 1 : index + 1);
 	}
+	syncRenumberRange();
 	const int last = qMax(1, frames.size());
 	for(QSpinBox *spin : {rangeFromSpin, rangeToSpin, sourceRangeFrom, sourceRangeTo, referenceFrom, referenceTo, selectionFrom, selectionTo, spotFromSpin, spotToSpin})
 	{
@@ -11210,6 +11267,8 @@ void FrameSnedeWindow::applyShortcuts()
 		undoKeys->setKey(AppShortcuts::sequence("undo"));
 	if(redoKeys)
 		redoKeys->setKey(AppShortcuts::sequence("redo"));
+	if(renumberKeys)
+		renumberKeys->setKey(AppShortcuts::sequence("renumber"));
 }
 
 void FrameSnedeWindow::keepStatusInWindow()
@@ -12433,6 +12492,96 @@ void FrameSnedeWindow::goToFrame()
 	loadFrame(next);
 }
 
+bool FrameSnedeWindow::faultsStillInFolder() const
+{
+	for(int i = 0; i < frames.size(); ++i)
+	{
+		if(faults.contains(frames.at(i)))
+			return true;
+	}
+	return false;
+}
+
+void FrameSnedeWindow::syncRenumberRange()
+{
+	if(!renumberFrom || !renumberTo)
+		return;
+	const int count = frames.size();
+	if(count == renumberCount && renumberTo->hasFocus())
+		return;
+	const int start = renumberFrom->value();
+	const int end = count > 0 ? start + count - 1 : start;
+	if(renumberTo->value() != end)
+	{
+		QSignalBlocker block(renumberTo);
+		renumberTo->setValue(qBound(0, end, 999999));
+	}
+	renumberCount = count;
+}
+
+void FrameSnedeWindow::armRenumber()
+{
+	if(jobActive || frames.isEmpty() || inputDir.isEmpty())
+	{
+		setStatus(tr("Open eerst een bronmap."), true);
+		return;
+	}
+	if(faultsStillInFolder())
+	{
+		setStatus(tr("Haal eerst de foute frames uit de map."), true);
+		return;
+	}
+	syncRenumberRange();
+	const QString prefix = renumberPrefix ? renumberPrefix->text().trimmed() : QString();
+	const int start = renumberFrom ? renumberFrom->value() : 1;
+	const int end = renumberTo ? renumberTo->value() : 0;
+	if(prefix.isEmpty())
+	{
+		setStatus(tr("Vul een voortekst in."), true);
+		return;
+	}
+	if(end < start || end - start + 1 != frames.size())
+	{
+		setStatus(tr("Van en Tot moeten precies zoveel nummers hebben als er frames in de map staan."), true);
+		return;
+	}
+	if(confirmKind != ConfirmRenumber)
+	{
+		confirmKind = ConfirmRenumber;
+		armTimer->start(5000);
+		paintButtons();
+		setStatus(tr("Alle %1 frames krijgen de voortekst %2 en de nummers %3 tot %4. Klik nogmaals om te hernummeren.")
+				.arg(frames.size()).arg(prefix).arg(start).arg(end), false);
+		return;
+	}
+	confirmKind = ConfirmNone;
+	armTimer->stop();
+	paintButtons();
+	startRenumber();
+}
+
+void FrameSnedeWindow::startRenumber()
+{
+	if(!engineReady || jobActive || frames.isEmpty() || faultsStillInFolder())
+		return;
+	QJsonArray faultNames;
+	QHash<QString, QString>::const_iterator it = faults.constBegin();
+	while(it != faults.constEnd())
+	{
+		faultNames.append(it.key());
+		++it;
+	}
+	QJsonObject body;
+	body.insert("prefix", renumberPrefix ? renumberPrefix->text().trimmed() : QString());
+	body.insert("start", renumberFrom ? renumberFrom->value() : 1);
+	body.insert("end", renumberTo ? renumberTo->value() : 0);
+	body.insert("faults", faultNames);
+	setStatus(tr("Frames hernummeren..."), false);
+	send("POST", "/api/frame/renumber", QJsonDocument(body).toJson(QJsonDocument::Compact),
+			[this](const QJsonObject &result) { applyMoved(result); },
+			[this](const QString &message) { setStatus(message, true); });
+}
+
 void FrameSnedeWindow::armMove(ConfirmKind kind)
 {
 	if(jobActive || frames.isEmpty() || inputDir.isEmpty())
@@ -12567,6 +12716,8 @@ void FrameSnedeWindow::applyMoved(const QJsonObject &result)
 		return;
 	}
 	loadFrame(index);
+	if(result.contains("renamed") && !message.isEmpty())
+		heldActionStatus = message;
 }
 
 bool FrameSnedeWindow::waitForJson(const QString &method, const QString &path, const QByteArray &body,
