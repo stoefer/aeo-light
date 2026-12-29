@@ -449,6 +449,7 @@ private:
 	bool keepAudioOutputFile = true;
 	QPointer<QGroupBox> imageToneGroupBox;
 	QPointer<QGroupBox> imagePresetGroupBox;
+	QPointer<QGroupBox> imageBalanceGroupBox;
 	QPointer<QSlider> imageBrightnessSlider;
 	QPointer<QSlider> imageContrastSlider;
 	QPointer<QLabel> imageBrightnessValueLabel;
@@ -662,6 +663,9 @@ private:
 	bool AudioOutputEnabled() const;
 	void PositionTransportBarBelowTabs();
 	void SetupImageProcExtras();
+	void InstallImageBalancePanel();
+	void FitImageProcActionButtons();
+	void SetImageBalanceControlsEnabled(bool enabled);
 	void CaptureImageProcTargetFromControls(ImageProcTargetValues &values) const;
 	void ApplyImageProcTargetToControls(const ImageProcTargetValues &values);
 	ImageProcTargetValues &ActiveImageProcTarget();

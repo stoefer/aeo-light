@@ -39,8 +39,8 @@ static const Phrase kPhrases[] = {
 	{ "Reset", "", "Herstel" },
 	{ "Calibrate", "", "Kalibreren" },
 	{ "Apply Calibration", "", "Kalibratie toepassen" },
-	{ "Set In", "", "Begin zetten" },
-	{ "Set Out", "", "Einde zetten" },
+	{ "Set In", "", "Startpunt" },
+	{ "Set Out", "", "Eindpunt" },
 	{ "Rotate", "", "Draaien" },
 	{ "New Sample", "", "Nieuw fragment" },
 	{ "Auto Load Settings", "", "Instellingen automatisch laden" },
@@ -949,5 +949,6 @@ static const Phrase kPhrases[] = {
 	{ "De lijnen en beide perforatievierkanten moeten aan elkaar vastzitten. Lukt het ene gat niet, dan geldt het andere. Staat het tweede gat niet op de juiste plaats, dan volgt het de standaardafstand van het filmformaat. Sleep of vergroot het gestreepte vlak als het gat niet helemaal gedekt is. 0 wisselt alleen als een gat ontbreekt. Hoger wisselt ook bij een zwakke meting.", "The lines and both perforation boxes must stay locked together. If one hole fails, the other one counts. If the second hole is not in the right place, it follows the standard distance of the film format. Drag or enlarge the dashed box if the hole is not fully covered. 0 switches only when a hole is missing. Higher also switches on a weak measurement.", "" },
 	{ "Zet perforatie terug", "Reset perforation", "" },
 	{ "De perforatie wordt opnieuw gezocht.", "The perforation is searched again.", "" },
+	{ "Witbalans && Rotatie", "White balance && Rotation", "" },
 };
-static const int kPhraseCount = 950;
+static const int kPhraseCount = 951;

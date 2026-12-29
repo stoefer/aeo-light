@@ -1490,6 +1490,7 @@ MainWindow::MainWindow(QWidget *parent) :
 	{
 		const QRect resetRect = ui->imageResetButton->geometry();
 		QPushButton *factoryResetButton = new QPushButton(tr("Factory Reset"), ui->tab_2);
+		factoryResetButton->setObjectName("imageFactoryResetButton");
 		factoryResetButton->setGeometry(
 				resetRect.x() + resetRect.width() + 6,
 				resetRect.y(),
@@ -1580,6 +1581,7 @@ MainWindow::MainWindow(QWidget *parent) :
 	ui->tabWidget->setEnabled(false);
 	RecursivelyEnable(ui->viewOptionsLayout, false);
 	RecursivelyEnable(ui->frameNumberLayout, false);
+	SetImageBalanceControlsEnabled(false);
 	RecursivelyEnable(ui->sampleLayout, false);
     UpdateQueueWidgets();
 
@@ -3045,6 +3047,133 @@ void MainWindow::SetupImageProcExtras()
 		}
 	}
 	UpdateAutoOptimizationControls();
+	InstallImageBalancePanel();
+	FitImageProcActionButtons();
+}
+
+void MainWindow::InstallImageBalancePanel()
+{
+	if(!ui || !ui->tab_2 || imageBalanceGroupBox)
+		return;
+
+	imageBalanceGroupBox = new QGroupBox(tr("Witbalans && Rotatie"), ui->tab_2);
+	imageBalanceGroupBox->setObjectName("imageBalanceGroupBox");
+	QVBoxLayout *panelLayout = new QVBoxLayout(imageBalanceGroupBox);
+	panelLayout->setContentsMargins(10, 16, 10, 10);
+	panelLayout->setSpacing(6);
+
+	if(ui->gridLayout && imageColorPickRow)
+		ui->gridLayout->removeWidget(imageColorPickRow);
+	if(ui->gridLayout && imageColorPickStatusLabel)
+		ui->gridLayout->removeWidget(imageColorPickStatusLabel);
+	if(imageColorPickRow)
+		panelLayout->addWidget(imageColorPickRow);
+	if(imageColorPickStatusLabel)
+		panelLayout->addWidget(imageColorPickStatusLabel);
+
+	if(ui->horizontalLayoutWidget)
+	{
+		ui->horizontalLayoutWidget->setParent(imageBalanceGroupBox);
+		ui->horizontalLayoutWidget->setMinimumHeight(28);
+		ui->horizontalLayoutWidget->setMaximumHeight(QWIDGETSIZE_MAX);
+		panelLayout->addWidget(ui->horizontalLayoutWidget);
+	}
+
+	QHBoxLayout *scanRow = new QHBoxLayout();
+	scanRow->setContentsMargins(0, 0, 0, 0);
+	scanRow->setSpacing(6);
+	if(ui->label_5)
+		scanRow->addWidget(ui->label_5);
+	if(ui->frame_numberSpinBox)
+		scanRow->addWidget(ui->frame_numberSpinBox);
+	if(ui->frameNumberTimeCodeLabel)
+		scanRow->addWidget(ui->frameNumberTimeCodeLabel);
+	scanRow->addStretch(1);
+	panelLayout->addLayout(scanRow);
+
+	QHBoxLayout *rotateRow = new QHBoxLayout();
+	rotateRow->setContentsMargins(0, 0, 0, 0);
+	rotateRow->setSpacing(6);
+	if(ui->rotateCheckbox)
+		rotateRow->addWidget(ui->rotateCheckbox);
+	if(ui->degreeSpinBox)
+		rotateRow->addWidget(ui->degreeSpinBox);
+	rotateRow->addStretch(1);
+	panelLayout->addLayout(rotateRow);
+
+	if(ui->playSlider)
+	{
+		ui->playSlider->setMinimumWidth(180);
+		ui->playSlider->setMaximumWidth(QWIDGETSIZE_MAX);
+		ui->playSlider->setFixedHeight(22);
+		panelLayout->addWidget(ui->playSlider);
+	}
+
+	QHBoxLayout *markRow = new QHBoxLayout();
+	markRow->setContentsMargins(0, 0, 0, 0);
+	markRow->setSpacing(6);
+	if(ui->markinButton)
+		markRow->addWidget(ui->markinButton);
+	if(ui->markoutButton)
+		markRow->addWidget(ui->markoutButton);
+	markRow->addStretch(1);
+	panelLayout->addLayout(markRow);
+
+	if(ui->horizontalLayoutWidget_2)
+		ui->horizontalLayoutWidget_2->hide();
+	SetImageBalanceControlsEnabled(ui->tabWidget && ui->tabWidget->isEnabled());
+}
+
+void MainWindow::SetImageBalanceControlsEnabled(bool enabled)
+{
+	if(!ui)
+		return;
+	if(ui->label_5)
+		ui->label_5->setEnabled(enabled);
+	if(ui->frame_numberSpinBox)
+		ui->frame_numberSpinBox->setEnabled(enabled);
+	if(ui->frameNumberTimeCodeLabel)
+		ui->frameNumberTimeCodeLabel->setEnabled(enabled);
+	if(ui->playSlider)
+		ui->playSlider->setEnabled(enabled);
+	if(ui->markinButton)
+		ui->markinButton->setEnabled(enabled);
+	if(ui->markoutButton)
+		ui->markoutButton->setEnabled(enabled);
+	if(ui->rotateCheckbox)
+		ui->rotateCheckbox->setEnabled(enabled);
+	if(ui->degreeSpinBox)
+		ui->degreeSpinBox->setEnabled(enabled);
+}
+
+void MainWindow::FitImageProcActionButtons()
+{
+	auto fitButton = [](QPushButton *button, const char *style)
+	{
+		if(!button)
+			return;
+		const int textWidth = button->fontMetrics().horizontalAdvance(button->text()) + 28;
+		button->setMinimumWidth(textWidth);
+		button->setMaximumWidth(textWidth);
+		button->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+		button->setStyleSheet(QString::fromUtf8(style));
+	};
+	if(ui && ui->autoOptimizeAnalyzeButton)
+	{
+		fitButton(
+				ui->autoOptimizeAnalyzeButton,
+				"QPushButton { background-color: #2e7d32; color: #ffffff; border: 1px solid #1b5e20; padding: 4px 10px; }"
+				"QPushButton:disabled { background-color: #6d8f70; color: #eeeeee; }");
+	}
+	if(ui && ui->tab_2)
+	{
+		QPushButton *factoryResetButton = ui->tab_2->findChild<QPushButton *>(
+				"imageFactoryResetButton", Qt::FindDirectChildrenOnly);
+		fitButton(
+				factoryResetButton,
+				"QPushButton { background-color: #b71c1c; color: #ffffff; border: 1px solid #7f0000; padding: 4px 10px; }"
+				"QPushButton:disabled { background-color: #8d6e6e; color: #eeeeee; }");
+	}
 }
 
 void MainWindow::RefreshImagePresetCombo()
@@ -3270,11 +3399,7 @@ void MainWindow::PositionTransportBarBelowTabs()
 				ui->gridLayout->sizeHint().height(),
 				ui->gridLayoutWidget_2->minimumSizeHint().height());
 		if(imageBrightnessSlider)
-			gridHeight = std::max(gridHeight, 480);
-		if(imageColorPickRow)
-			gridHeight = std::max(gridHeight, imageColorPickRow->geometry().bottom() + 8);
-		if(imageColorPickStatusLabel)
-			gridHeight = std::max(gridHeight, imageColorPickStatusLabel->geometry().bottom() + 8);
+			gridHeight = std::max(gridHeight, 420);
 		if(ui->colorBalanceTipLabel)
 			gridHeight = std::max(gridHeight, ui->colorBalanceTipLabel->geometry().bottom() + 8);
 		if(gridHeight > 0)
@@ -3287,18 +3412,6 @@ void MainWindow::PositionTransportBarBelowTabs()
 			ui->gridLayoutWidget_2->setGeometry(gridRect);
 		}
 	}
-	if(ui->horizontalLayoutWidget && ui->gridLayoutWidget_2)
-	{
-		QRect rowRect = ui->horizontalLayoutWidget->geometry();
-		rowRect.setX(margin);
-		rowRect.setWidth(tabWidth);
-		rowRect.moveTop(ui->gridLayoutWidget_2->geometry().bottom() + 4);
-		const int rowHeight = std::max(36, ui->horizontalLayoutWidget->sizeHint().height());
-		if(rowRect.height() < rowHeight)
-			rowRect.setHeight(rowHeight);
-		ui->horizontalLayoutWidget->setGeometry(rowRect);
-	}
-
 	QPushButton *imageFactoryResetButton = nullptr;
 	const QList<QPushButton*> imageButtons = ui->tab_2->findChildren<QPushButton*>(
 			QString(), Qt::FindDirectChildrenOnly);
@@ -3317,18 +3430,42 @@ void MainWindow::PositionTransportBarBelowTabs()
 	{
 		if(!sibling || sibling == bar || sibling->isHidden()) continue;
 		if(sibling == imageToneGroupBox || sibling == imagePresetGroupBox ||
+				sibling == imageBalanceGroupBox ||
 				sibling == ui->autoOptimizeGroupBox ||
 				sibling == ui->imageDefaultsButton ||
 				sibling == ui->imageResetButton ||
-				sibling == imageFactoryResetButton)
+				sibling == imageFactoryResetButton ||
+				sibling == ui->horizontalLayoutWidget ||
+				sibling == ui->horizontalLayoutWidget_2)
 			continue;
 		contentBottom = std::max(contentBottom, sibling->geometry().bottom());
 	}
 
-	const int barY = contentBottom + gap;
-	bar->setGeometry(margin, barY, tabWidth, barHeight);
-
-	int footerY = barY + barHeight + gap;
+	int footerY = contentBottom + gap;
+	if(imageBalanceGroupBox)
+	{
+		imageBalanceGroupBox->setGeometry(
+				margin,
+				footerY,
+				tabWidth,
+				std::max(160, imageBalanceGroupBox->sizeHint().height()));
+		if(QLayout *layout = imageBalanceGroupBox->layout())
+		{
+			layout->activate();
+			const int fitted = std::max(
+					imageBalanceGroupBox->sizeHint().height(),
+					layout->sizeHint().height() + 28);
+			imageBalanceGroupBox->setGeometry(margin, footerY, tabWidth, fitted);
+		}
+		imageBalanceGroupBox->show();
+		footerY = imageBalanceGroupBox->geometry().bottom() + gap;
+	}
+	if(bar && !imageBalanceGroupBox)
+	{
+		const int barY = footerY;
+		bar->setGeometry(margin, barY, tabWidth, barHeight);
+		footerY = barY + barHeight + gap;
+	}
 	auto sectionHeight = [](QWidget *widget, int width, int minimumHeight) -> int
 	{
 		if(!widget)
@@ -3392,7 +3529,24 @@ void MainWindow::PositionTransportBarBelowTabs()
 	};
 	placeImageButton(ui->imageDefaultsButton);
 	placeImageButton(ui->imageResetButton);
-	placeImageButton(imageFactoryResetButton);
+	FitImageProcActionButtons();
+	if(imageFactoryResetButton)
+	{
+		QRect factoryRect = imageFactoryResetButton->geometry();
+		const int textWidth = imageFactoryResetButton->fontMetrics().horizontalAdvance(
+				imageFactoryResetButton->text()) + 28;
+		factoryRect.setWidth(textWidth);
+		factoryRect.setHeight(32);
+		factoryRect.moveTop(buttonTop);
+		int factoryX = margin;
+		if(ui->imageResetButton)
+			factoryX = ui->imageResetButton->geometry().right() + 6;
+		else if(ui->imageDefaultsButton)
+			factoryX = ui->imageDefaultsButton->geometry().right() + 6;
+		factoryRect.moveLeft(factoryX);
+		imageFactoryResetButton->setGeometry(factoryRect);
+		imageFactoryResetButton->show();
+	}
 	int buttonBottom = buttonTop;
 	if(ui->imageDefaultsButton)
 		buttonBottom = std::max(buttonBottom, ui->imageDefaultsButton->geometry().bottom());
@@ -3402,7 +3556,7 @@ void MainWindow::PositionTransportBarBelowTabs()
 		buttonBottom = std::max(buttonBottom, imageFactoryResetButton->geometry().bottom());
 	footerY = buttonBottom + gap;
 
-	if(ui->playSlider)
+	if(ui->playSlider && !imageBalanceGroupBox)
 	{
 		ui->playSlider->setMinimumWidth(280);
 		ui->playSlider->setMaximumWidth(420);
@@ -4182,7 +4336,7 @@ void MainWindow::FillControlPanelToWindow()
 			QRect childRect = child->geometry();
 			const bool widePanel = childRect.width() >= 200 ||
 					childRect.right() >= 360;
-			if(!widePanel)
+			if(!widePanel || qobject_cast<QPushButton *>(child))
 				continue;
 			childRect.setX(std::min(childRect.x(), margin));
 			childRect.setWidth(std::max(160, pageWidth - childRect.x() - margin));
@@ -6270,6 +6424,7 @@ bool MainWindow::NewSource(QString filename, SourceFormat ft)
 			ui->tabWidget->setEnabled(true);
 			RecursivelyEnable(ui->viewOptionsLayout, true);
 			RecursivelyEnable(ui->frameNumberLayout, true);
+			SetImageBalanceControlsEnabled(true);
 			//RecursivelyEnable(ui->sampleLayout, false);
 			ui->playSampleButton->setEnabled(true);
 			ui->autoLoadSettingsCheckBox->setEnabled(true);
@@ -15005,6 +15160,9 @@ void MainWindow::changeEvent(QEvent *event)
 		UpdateExtractOutputControls();
 		UpdateVideoExportControls();
 		UpdateAutoOptimizationControls();
+		if(imageBalanceGroupBox)
+			imageBalanceGroupBox->setTitle(tr("Witbalans && Rotatie"));
+		FitImageProcActionButtons();
 		UpdateQueueWidgets();
 		ButtonHelp::apply(this);
 		FitControlsToFont();
