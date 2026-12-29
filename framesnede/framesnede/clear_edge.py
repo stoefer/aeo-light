@@ -26,6 +26,7 @@ from .detect import (
     _matches_perf_shape,
     _perforation,
     _pitch_pairs,
+    auto_side_key,
     cover_perforation_rim,
 )
 
@@ -130,13 +131,14 @@ def _detect(
     if side != "auto":
         measured.sort(key=lambda hit: hit.score, reverse=True)
         return measured
-    best_key: tuple[int, float] | None = None
+    best_key: tuple[int, int, float] | None = None
     chosen_side = measured[0].side
+    height, width = rgb.shape[:2]
     for candidate in SIDES:
         hits = [hit for hit in measured if hit.side == candidate]
         if not hits:
             continue
-        side_key = (1 if _pitch_pairs(hits) else 0, max(hit.score for hit in hits))
+        side_key = auto_side_key(hits, width, height, fraction)
         if best_key is None or side_key > best_key:
             best_key = side_key
             chosen_side = candidate
@@ -176,6 +178,46 @@ def _weak_floor(sensitivity: float) -> float:
     return float(np.clip(26.0 - (float(sensitivity) - DEFAULT_SENSITIVITY) * 0.24, 12.0, 40.0))
 
 
+def _overlap_area(left: _Hit, right: _Hit) -> int:
+    x0 = max(left.x, right.x)
+    y0 = max(left.y, right.y)
+    x1 = min(left.x + left.w, right.x + right.w)
+    y1 = min(left.y + left.h, right.y + right.h)
+    if x1 <= x0 or y1 <= y0:
+        return 0
+    return (x1 - x0) * (y1 - y0)
+
+
+def _grow_partial_hits(previous: list[_Hit], found: list[_Hit]) -> list[_Hit]:
+    """Neem het grotere vlak over als het dezelfde perforatie is.
+
+    De strenge drempel ziet soms alleen de kern. Die kern is smal en hoog,
+    en de randmeting kan hem niet tot het hele gat uitrekken. Een lagere
+    drempel die het gat wel heel ziet, hoort het anker op de binnenrand
+    te zetten.
+    """
+
+    if not previous:
+        return list(found)
+    if not found:
+        return previous
+    grown: list[_Hit] = []
+    claimed: set[int] = set()
+    for hit in previous:
+        best = hit
+        best_index = -1
+        for index, other in enumerate(found):
+            if index in claimed or _overlap_area(hit, other) <= 0:
+                continue
+            if other.w * other.h > best.w * best.h:
+                best = other
+                best_index = index
+        if best_index >= 0:
+            claimed.add(best_index)
+        grown.append(best)
+    return grown
+
+
 def _pair_area(hits: list[_Hit]) -> int:
     paired = [hit for pair in _pitch_pairs(hits) for hit in pair]
     if not paired:
@@ -199,6 +241,10 @@ def _hits_for_pair(
     Een hoge gevoeligheid laat een lichte rand soms aan het gat vastplakken.
     Een lage drempel mist een zwakker gat. Daarom de drempels ertussen
     nalopen en het paar houden waarvan het kleinste gat het grootst is.
+    Zonder paar blijft de eerste vlek vaak alleen de heldere kern. Een
+    lagere drempel die hetzelfde gat groter ziet, neemt die kern over.
+    Anders springt het anker naar het midden van het gat en schuift de
+    uitsnede mee, terwijl het frame geen foutmelding krijgt.
     """
 
     start = clear_threshold(sensitivity)
@@ -214,6 +260,8 @@ def _hits_for_pair(
             fallback = found
         elif not fallback and found:
             fallback = found
+        elif found:
+            fallback = _grow_partial_hits(fallback, found)
         area = _pair_area(found)
         if area > best_area:
             best_area = area
