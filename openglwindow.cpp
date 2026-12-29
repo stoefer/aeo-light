@@ -126,17 +126,15 @@ bool OpenGLWindow::ensureContext()
 
 void OpenGLWindow::renderNow()
 {
-	if (!isExposed())
-		return;
-
 	if (!ensureContext())
 		return;
 
 	render();
 
-	m_context->swapBuffers(this);
+	if (isExposed())
+		m_context->swapBuffers(this);
 
-	if (m_animating)
+	if (m_animating && isExposed())
 		renderLater();
 }
 

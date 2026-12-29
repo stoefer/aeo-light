@@ -6177,7 +6177,6 @@ bool MainWindow::Load_Frame_Texture(int frame_num)
 	{
 		if(PreviewHiddenForCrop())
 		{
-			Log() << "Frame window hidden for Frame crop. Loading without raising it.\n";
 			if(!frame_window->ensureContext())
 			{
 				pendingHiddenFrameLoad = frame_num;
@@ -6248,9 +6247,8 @@ bool MainWindow::Load_Frame_Texture(int frame_num)
 	*/
 
 	traceCurrentOperation = "GL render";
-	if(frame_window->isExposed())
-		frame_window->renderNow();
-	else
+	frame_window->renderNow();
+	if(!frame_window->isExposed())
 		pendingHiddenFrameLoad = frame_num;
 	traceCurrentOperation = "";
 
