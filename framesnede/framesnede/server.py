@@ -36,6 +36,7 @@ from .detect import (
     pad_values,
 )
 from .duplicates import find_duplicate_frames, move_duplicates
+from .whiteband import find_white_bands, move_white_bands
 from .images import IMAGE_EXTENSIONS, entry_kind, list_frames, load_frame, natural_key, save_frame, to_rgb8
 from .imprint import clean_imprints
 from .watermark import clean_watermark
@@ -88,6 +89,7 @@ def _idle_job() -> dict:
         "sensitivity": None,
         "band_fraction": None,
         "duplicates": [],
+        "white_bands": [],
         "frames": None,
         "fixed": None,
         "damaged": None,
@@ -229,6 +231,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(200, _start_duplicates(payload))
             elif parsed.path == "/api/duplicates/extract":
                 self._send_json(200, _extract_duplicates(payload))
+            elif parsed.path == "/api/white-band":
+                self._send_json(200, _start_white_bands(payload))
+            elif parsed.path == "/api/white-band/extract":
+                self._send_json(200, _extract_white_bands(payload))
             elif parsed.path == "/api/frame/remove":
                 self._send_json(200, _remove_frame(payload))
             elif parsed.path == "/api/frame/fix":
@@ -449,11 +455,13 @@ def _job_payload() -> dict:
             "band_fraction": job["band_fraction"],
         }
         duplicates = list(job.get("duplicates") or [])
+        white_bands = list(job.get("white_bands") or [])
         checked = list(job.get("checked") or [])
     payload["failures"] = failures[-20:] if running else failures
     payload["completed"] = [] if running else list(job_completed)
     payload["skipped"] = [] if running else list(job_skipped)
     payload["duplicates"] = [] if running else duplicates
+    payload["white_bands"] = [] if running else white_bands
     payload["checked"] = [] if running else checked
     if not running:
         for key in ("frames", "fixed", "damaged", "order"):
@@ -1954,6 +1962,85 @@ def _start_duplicates(payload: dict) -> dict:
 
     threading.Thread(target=run, daemon=True).start()
     return {"ok": True}
+
+
+def _output_folder(payload: dict) -> Path:
+    raw = str(payload.get("output_dir") or "").strip()
+    if not raw:
+        raise ValueError("Kies een doelmap.")
+    folder = Path(raw).expanduser()
+    if not folder.is_dir():
+        raise ValueError("De doelmap bestaat niet.")
+    return folder
+
+
+def _start_white_bands(payload: dict) -> dict:
+    with STATE.lock:
+        if STATE.job["running"]:
+            raise ValueError("Er loopt al een verwerking.")
+    folder = _output_folder(payload)
+    if not list_frames(folder):
+        raise ValueError("Er staan geen uitgesneden frames in de doelmap.")
+    STATE.cancel.clear()
+    with STATE.lock:
+        STATE.job = _idle_job()
+        STATE.job["running"] = True
+        STATE.job["kind"] = "white-band"
+        STATE.job["output_dir"] = str(folder)
+
+    def on_progress(current: int, total: int, name: str) -> None:
+        with STATE.lock:
+            STATE.job["current"] = current
+            STATE.job["total"] = total
+            STATE.job["name"] = name
+
+    def run() -> None:
+        try:
+            outcome = find_white_bands(
+                folder,
+                on_progress=on_progress,
+                should_cancel=STATE.cancel.is_set,
+            )
+            with STATE.lock:
+                STATE.job["running"] = False
+                STATE.job["done"] = True
+                STATE.job["cancelled"] = outcome.cancelled
+                STATE.job["total"] = outcome.total
+                STATE.job["current"] = outcome.total
+                STATE.job["white_bands"] = [item.to_dict() for item in outcome.frames]
+                STATE.job["failed"] = len(outcome.frames)
+                STATE.job["pausing"] = False
+                STATE.held = None
+                STATE.pause_request = None
+        except Exception as error:
+            with STATE.lock:
+                STATE.job["running"] = False
+                STATE.job["done"] = True
+                STATE.job["error"] = str(error)
+                STATE.job["pausing"] = False
+            STATE.pause_request = None
+
+    threading.Thread(target=run, daemon=True).start()
+    return {"ok": True}
+
+
+def _extract_white_bands(payload: dict) -> dict:
+    with STATE.lock:
+        if STATE.job["running"]:
+            raise ValueError("Wacht tot het zoeken klaar is.")
+    folder = _output_folder(payload)
+    names = payload.get("names") or []
+    if not isinstance(names, list) or not names:
+        raise ValueError("Er zijn geen frames met een witte band om te verplaatsen.")
+    moved, destination = move_white_bands(folder, [str(name) for name in names])
+    if not moved:
+        raise ValueError("Die bestanden staan niet meer in de doelmap.")
+    remaining = list_frames(folder)
+    return {
+        "moved": moved,
+        "folder": str(destination),
+        "images": len(remaining),
+    }
 
 
 def _require_open_folder() -> Path:

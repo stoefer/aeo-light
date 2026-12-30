@@ -2858,6 +2858,11 @@ void FrameSnedeWindow::buildUi()
 	extractDupButton = i18n(new QPushButton(this), "Verplaats naar dubbel");
 	paintSearch(findDupButton);
 	paintOpen(extractDupButton);
+	findWhiteBandButton = i18n(new QPushButton(this), "Zoek witte band");
+	moveWhiteBandButton = i18n(new QPushButton(this), "Verplaats naar witte band");
+	paintSearch(findWhiteBandButton);
+	paintOpen(moveWhiteBandButton);
+	moveWhiteBandButton->setVisible(false);
 	shiftSpin = new QSpinBox(this);
 	shiftSpin->setRange(0, 4000);
 	shiftSpin->setProperty("i18nSpecial", QByteArray("automatisch")); shiftSpin->setSpecialValueText(tr("automatisch"));
@@ -2866,20 +2871,29 @@ void FrameSnedeWindow::buildUi()
 	outputCountDisplay = i18n(new QLabel(this), "Doelmap: niet gekozen");
 	faultCountDisplay = i18n(new QLabel(this), "Foute frames: 0");
 	dupCountDisplay = i18n(new QLabel(this), "Dubbele frames: 0");
+	whiteBandCountDisplay = i18n(new QLabel(this), "Witte band: 0");
 	processEta = new QLabel(this);
 	scanEta = new QLabel(this);
 	dupEta = new QLabel(this);
+	whiteBandEta = new QLabel(this);
 	statusEta = new QLabel(this);
 	dupSummary = new QLabel(this);
 	dupSummary->setWordWrap(true);
 	dupList = new QListWidget(this);
 	dupList->setMaximumHeight(96);
+	whiteBandSummary = new QLabel(this);
+	whiteBandSummary->setWordWrap(true);
+	whiteBandList = new QListWidget(this);
+	whiteBandList->setMaximumHeight(96);
+	whiteBandList->setVisible(false);
 	paintFolderDisplay(inputCountDisplay, sourceFolderInk());
 	paintFolderDisplay(outputCountDisplay, outputFolderInk());
 	paintCount(faultCountDisplay, false, "#6e2222", "#fff4f2", "#3d1212");
 	paintCount(dupCountDisplay, false, "#6e2222", "#fff4f2", "#3d1212");
+	paintCount(whiteBandCountDisplay, false, "#6e2222", "#fff4f2", "#3d1212");
 	paintEta(processEta);
 	paintEta(scanEta);
+	paintEta(whiteBandEta);
 	paintEta(dupEta);
 	paintTopEta(statusEta);
 	formatNameEdit = new QLineEdit(this);
@@ -3250,6 +3264,20 @@ void FrameSnedeWindow::buildUi()
 	paintEta(mp4Eta);
 	mp4Layout->addWidget(mp4Eta);
 	sourceLayout->addWidget(mp4Group);
+	QGroupBox *whiteBandGroup = i18nGroup(sourceTab, "Witte band");
+	QVBoxLayout *whiteBandLayout = new QVBoxLayout(whiteBandGroup);
+	QLabel *whiteBandHint = i18n(new QLabel(whiteBandGroup), "Zoek witte band zoekt in de doelmap naar uitgesneden frames met een witte verticale band links. Verplaats zet die frames in de map witte band in de doelmap.");
+	whiteBandHint->setWordWrap(true);
+	whiteBandLayout->addWidget(whiteBandHint);
+	QHBoxLayout *whiteBandSearchRow = new QHBoxLayout();
+	whiteBandSearchRow->addWidget(whiteBandCountDisplay);
+	whiteBandSearchRow->addWidget(findWhiteBandButton);
+	whiteBandLayout->addLayout(whiteBandSearchRow);
+	whiteBandLayout->addWidget(whiteBandEta);
+	whiteBandLayout->addWidget(whiteBandSummary);
+	whiteBandLayout->addWidget(whiteBandList);
+	whiteBandLayout->addWidget(moveWhiteBandButton);
+	sourceLayout->addWidget(whiteBandGroup);
 	sourceLayout->addStretch(1);
 	QGroupBox *faultSearchGroup = i18nGroup(this, "Foute frames");
 	QVBoxLayout *faultSearchLayout = new QVBoxLayout(faultSearchGroup);
@@ -3991,6 +4019,8 @@ void FrameSnedeWindow::buildUi()
 	connect(sourceRangeResumeButton, &QPushButton::clicked, this, [this]() { continuePaused(QString("scan-range")); });
 	connect(dupPauseButton, &QPushButton::clicked, this, [this]() { pauseRunningJob(); });
 	connect(dupResumeButton, &QPushButton::clicked, this, [this]() { continuePaused(QString("duplicates")); });
+	connect(findWhiteBandButton, &QPushButton::clicked, this, [this]() { armWhiteBands(); });
+	connect(moveWhiteBandButton, &QPushButton::clicked, this, [this]() { armWhiteMove(); });
 	connect(stopButton, &QPushButton::clicked, this, [this]() { cancelJob(); });
 	connect(sectionStopButton, &QPushButton::clicked, this, [this]() { cancelJob(); });
 	connect(resetInputsButton, &QPushButton::clicked, this, [this]() { resetInputs(); });
@@ -4234,6 +4264,7 @@ void FrameSnedeWindow::buildUi()
 				<< saveFixButton << placeFixButton
 				<< wipeButton << moveButton << renumberButton << prevButton << nextButton << gotoButton
 				<< findDupButton << extractDupButton << dupPauseButton << dupResumeButton
+				<< findWhiteBandButton << moveWhiteBandButton
 				<< saveFormatButton << useFormatButton << deleteFormatButton
 				<< rangeButton << sourceScanButton << sourceRescanButton << sourceRangeButton
 				<< sourceScanPauseButton << sourceScanResumeButton
@@ -5118,6 +5149,10 @@ void FrameSnedeWindow::paintButtons()
 	extractDupButton->setEnabled(!jobActive && !duplicateNames.isEmpty());
 	extractDupButton->setVisible(!duplicateNames.isEmpty());
 	dupList->setVisible(!duplicateNames.isEmpty());
+	findWhiteBandButton->setEnabled(engineReady && !jobActive && !outputDir.trimmed().isEmpty());
+	moveWhiteBandButton->setEnabled(!jobActive && !whiteBandNames.isEmpty());
+	moveWhiteBandButton->setVisible(!whiteBandNames.isEmpty());
+	whiteBandList->setVisible(!whiteBandNames.isEmpty());
 	shiftSpin->setEnabled(!jobActive && !frames.isEmpty());
 	saveProjectButton->setEnabled(engineReady && !jobActive && !inputDir.isEmpty());
 	newProjectButton->setEnabled(engineReady && !jobActive);
@@ -5301,6 +5336,16 @@ void FrameSnedeWindow::paintButtons()
 				: tr("Verplaats %1 naar dubbel").arg(duplicateNames.size()));
 	else
 		extractDupButton->setText(tr("Ja, verplaats"));
+	if(confirmKind != ConfirmWhiteBand)
+		findWhiteBandButton->setText(tr("Zoek witte band"));
+	else
+		findWhiteBandButton->setText(tr("Ja, zoek"));
+	if(confirmKind != ConfirmWhiteMove)
+		moveWhiteBandButton->setText(whiteBandNames.size() == 1
+				? tr("Verplaats naar witte band")
+				: tr("Verplaats %1 naar witte band").arg(whiteBandNames.size()));
+	else
+		moveWhiteBandButton->setText(tr("Ja, verplaats"));
 	const int keptCount = kept.size();
 	restoreButton->setText(keptCount == 1
 			? tr("Zet het vorige foute frame terug")
@@ -7247,6 +7292,8 @@ void FrameSnedeWindow::onJob(const QJsonObject &job)
 		finishScan(job);
 	else if(kind == "duplicates")
 		finishDuplicates(job);
+	else if(kind == "white-band")
+		finishWhiteBands(job);
 	else
 		finishProcess(job);
 	paintCounts();
@@ -7270,6 +7317,8 @@ void FrameSnedeWindow::showProgress(const QJsonObject &job)
 		label = (job.value("rescan").toBool() || fullRescan) ? tr("Her-scan") : tr("Scannen");
 	else if(kind == "duplicates")
 		label = tr("Identieke frames");
+	else if(kind == "white-band")
+		label = tr("Witte band");
 	else if(kind == "process")
 		label = tr("Uitsnijden");
 	jobKind = kind;
@@ -7292,6 +7341,11 @@ void FrameSnedeWindow::showProgress(const QJsonObject &job)
 	{
 		dupSummary->setText(text);
 		dupEta->setText(eta);
+	}
+	else if(kind == "white-band")
+	{
+		whiteBandSummary->setText(text);
+		whiteBandEta->setText(eta);
 	}
 	else
 	{
@@ -7597,6 +7651,7 @@ void FrameSnedeWindow::resetEta()
 	processEta->setText(idle);
 	scanEta->setText(idle);
 	dupEta->setText(idle);
+	whiteBandEta->setText(idle);
 	showTopEta(idle);
 	jobStartedMs = 0;
 }
@@ -7623,8 +7678,12 @@ void FrameSnedeWindow::paintCounts()
 	dupCountDisplay->setText(duplicateNames.size() == 1
 			? tr("Dubbele frames: 1")
 			: tr("Dubbele frames: %1").arg(duplicateNames.size()));
+	whiteBandCountDisplay->setText(whiteBandNames.size() == 1
+			? tr("Witte band: 1")
+			: tr("Witte band: %1").arg(whiteBandNames.size()));
 	faultCountDisplay->updateGeometry();
 	dupCountDisplay->updateGeometry();
+	whiteBandCountDisplay->updateGeometry();
 }
 
 void FrameSnedeWindow::collectSkipped()
@@ -7858,6 +7917,144 @@ void FrameSnedeWindow::extractDuplicates()
 		}
 		applyMoved(moved);
 		dupSummary->setText(message);
+	},
+			[this](const QString &message) { setStatus(message, true); });
+}
+
+void FrameSnedeWindow::armWhiteBands()
+{
+	if(!engineReady || jobActive || outputDir.trimmed().isEmpty())
+	{
+		setStatus(tr("Kies een doelmap."), true);
+		return;
+	}
+	if(confirmKind != ConfirmWhiteBand)
+	{
+		confirmKind = ConfirmWhiteBand;
+		armTimer->start(5000);
+		paintButtons();
+		setStatus(tr("Het zoeken kan even duren. Klik nogmaals om frames met een witte band te zoeken."), false);
+		return;
+	}
+	confirmKind = ConfirmNone;
+	armTimer->stop();
+	paintButtons();
+	startWhiteBands();
+}
+
+void FrameSnedeWindow::startWhiteBands()
+{
+	if(!engineReady || jobActive || outputDir.trimmed().isEmpty())
+	{
+		setStatus(tr("Kies een doelmap."), true);
+		return;
+	}
+	whiteBandNames.clear();
+	whiteBandMessages.clear();
+	whiteBandList->clear();
+	activeTask = QString("white-band");
+	QJsonObject body;
+	body.insert("output_dir", outputDir);
+	jobKind = QString("white-band");
+	whiteBandSummary->setText(tr("Witte band zoeken..."));
+	whiteBandEta->setText(tr("Resterende tijd: berekenen..."));
+	showTopEta(whiteBandEta->text());
+	setStatus(whiteBandSummary->text(), false);
+	send("POST", "/api/white-band", QJsonDocument(body).toJson(QJsonDocument::Compact),
+			[this](const QJsonObject &) {
+		pausedTask.clear();
+		resuming = false;
+		beginJob();
+	},
+			[this](const QString &message) {
+		whiteBandSummary->setText(message);
+		setStatus(message, true);
+		resetEta();
+	});
+}
+
+void FrameSnedeWindow::finishWhiteBands(const QJsonObject &job)
+{
+	const QString error = job.value("error").toString();
+	if(!error.isEmpty())
+	{
+		whiteBandSummary->setText(error);
+		setStatus(error, true);
+		return;
+	}
+	whiteBandNames.clear();
+	whiteBandMessages.clear();
+	const QJsonArray found = job.value("white_bands").toArray();
+	for(int i = 0; i < found.size(); ++i)
+	{
+		const QJsonObject item = found.at(i).toObject();
+		const QString name = item.value("name").toString();
+		if(name.isEmpty() || whiteBandNames.contains(name))
+			continue;
+		whiteBandNames.append(name);
+		const QString message = item.value("message").toString();
+		whiteBandMessages.append(message.isEmpty() ? name : message);
+	}
+	whiteBandList->clear();
+	for(int i = 0; i < whiteBandMessages.size(); ++i)
+		whiteBandList->addItem(whiteBandMessages.at(i));
+	const QString stopped = job.value("cancelled").toBool() ? tr("Gestopt. ") : QString();
+	if(whiteBandNames.isEmpty())
+		whiteBandSummary->setText(stopped + tr("Geen frames met een witte band gevonden."));
+	else if(whiteBandNames.size() == 1)
+		whiteBandSummary->setText(stopped + tr("1 frame met een witte band. Verplaats het naar de map witte band."));
+	else
+		whiteBandSummary->setText(stopped + tr("%1 frames met een witte band. Verplaats ze naar de map witte band.").arg(whiteBandNames.size()));
+	setStatus(whiteBandSummary->text(), false);
+	paintCounts();
+}
+
+void FrameSnedeWindow::armWhiteMove()
+{
+	if(jobActive || whiteBandNames.isEmpty())
+	{
+		setStatus(tr("Er zijn geen frames met een witte band om te verplaatsen."), true);
+		return;
+	}
+	if(confirmKind != ConfirmWhiteMove)
+	{
+		confirmKind = ConfirmWhiteMove;
+		armTimer->start(5000);
+		paintButtons();
+		setStatus(tr("De frames met een witte band verhuizen naar de map witte band in de doelmap. Klik nogmaals om te verplaatsen."), false);
+		return;
+	}
+	confirmKind = ConfirmNone;
+	armTimer->stop();
+	paintButtons();
+	extractWhiteBands();
+}
+
+void FrameSnedeWindow::extractWhiteBands()
+{
+	if(whiteBandNames.isEmpty() || jobActive)
+		return;
+	QJsonArray names;
+	for(int i = 0; i < whiteBandNames.size(); ++i)
+		names.append(whiteBandNames.at(i));
+	QJsonObject body;
+	body.insert("output_dir", outputDir);
+	body.insert("names", names);
+	send("POST", "/api/white-band/extract", QJsonDocument(body).toJson(QJsonDocument::Compact),
+			[this](const QJsonObject &result) {
+		const int moved = result.value("moved").toArray().size();
+		const QString message = moved == 1
+				? tr("1 frame staat nu in de map witte band.")
+				: tr("%1 frames staan nu in de map witte band.").arg(moved);
+		whiteBandNames.clear();
+		whiteBandMessages.clear();
+		whiteBandList->clear();
+		whiteBandSummary->setText(message);
+		setStatus(message, false);
+		outputImages = result.value("images").toInt();
+		outputExists = true;
+		paintCounts();
+		paintButtons();
 	},
 			[this](const QString &message) { setStatus(message, true); });
 }
