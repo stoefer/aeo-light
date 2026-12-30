@@ -170,6 +170,7 @@ class Handler(BaseHTTPRequestHandler):
                 second = query.get("second", [""])[0]
                 manual = query.get("manual", ["0"])[0] == "1"
                 film_format = query.get("format", ["16mm"])[0]
+                auto_crop = query.get("auto", ["0"])[0] == "1"
                 self._send_json(
                     200,
                     _frame(
@@ -183,6 +184,7 @@ class Handler(BaseHTTPRequestHandler):
                         _hole_from_query(query),
                         manual,
                         film_format,
+                        auto_crop,
                     ),
                 )
             elif path == "/api/fixed-preview":
@@ -589,8 +591,11 @@ def _frame(
     placed: tuple[int, int, int, int] | None = None,
     manual: bool = False,
     film_format: str = "16mm",
+    auto_crop: bool = False,
 ) -> dict:
-    record = _record(index, side, band, sensitivity, edge, pair, second, placed, manual, film_format)
+    record = _record(
+        index, side, band, sensitivity, edge, pair, second, placed, manual, film_format, auto_crop
+    )
     return {key: value for key, value in record.items() if key != "preview_bytes"}
 
 
@@ -609,6 +614,7 @@ def _record(
     placed: tuple[int, int, int, int] | None = None,
     manual: bool = False,
     film_format: str = "16mm",
+    auto_crop: bool = False,
 ) -> dict:
     if side not in ("auto",) + SIDES:
         raise ValueError("Onbekende kant.")
@@ -646,12 +652,13 @@ def _record(
         placed,
         bool(manual),
         film_format,
+        bool(auto_crop),
     )
     with STATE.lock:
         cached = STATE.cache.get(key)
     if cached is None:
         cached = _inspect(
-            path, side, band, sensitivity, edge, token, index, pair, second, placed, manual, film_format
+            path, side, band, sensitivity, edge, token, index, pair, second, placed, manual, film_format, auto_crop
         )
         with STATE.lock:
             if len(STATE.cache) > 32:
@@ -673,6 +680,7 @@ def _inspect(
     placed: tuple[int, int, int, int] | None = None,
     manual: bool = False,
     film_format: str = "16mm",
+    auto_crop: bool = False,
 ) -> dict:
     from .film_format import set_film_format
 
@@ -681,6 +689,19 @@ def _inspect(
     width, height = image.size
     preview_bytes, preview_width, preview_height = _jpeg_preview(image)
     rgb = to_rgb8(image)
+    choice = None
+    if auto_crop:
+        from .autocrop import choose_frame
+
+        choice = choose_frame(
+            rgb, side=side, band=band, sensitivity=sensitivity, edge=edge
+        )
+        if choice is not None:
+            edge = choice.edge
+            sensitivity = choice.sensitivity
+            side = choice.side
+            placed = None
+            manual = False
     asked = edge
     if edge == "auto":
         from .detect import resolve_edge
@@ -716,6 +737,10 @@ def _inspect(
         perforation, role = choose_reference(holes, pair, width, height)
     else:
         perforation = holes[0] if holes else None
+    if perforation is None and choice is not None and choice.holes:
+        holes = choice.holes
+        perforation = holes[0]
+        partner = pitch_partner(perforation, holes)
     suggestion = None
     soundtrack = None
     attached_suggestion = None
@@ -768,6 +793,8 @@ def _inspect(
             )
         box = separate_picture_from_soundtrack(picture, soundtrack_box, perforation)
         box = clamp_box(box, width, height)
+        if choice is not None:
+            box = choice.box
         attached = clamp_box(
             attach_picture_to_soundtrack(box, soundtrack_box, perforation),
             width,
@@ -1036,7 +1063,8 @@ def _run_selection_batches(
             fixed=_fixed_reference(batch),
             range_names=names,
             filters=clean_filters(batch.get("filters")),
-            watermark=clean_watermark(batch.get("watermark")),
+                    watermark=clean_watermark(batch.get("watermark")),
+                    auto_crop=bool(batch.get("auto_crop", payload.get("auto_crop"))),
         )
         results.extend(outcome.frames)
         succeeded += outcome.succeeded
@@ -1461,7 +1489,8 @@ def _start_job(payload: dict) -> dict:
         raise ValueError("Kies een doelmap.")
     output_dir = Path(output_raw).expanduser()
     side = payload.get("side")
-    if side not in SIDES:
+    auto_crop = bool(payload.get("auto_crop"))
+    if side not in SIDES and not (auto_crop and side == "auto"):
         raise ValueError("Zet eerst de kant van de perforatie vast.")
     offsets = CropOffsets.from_dict(payload.get("offsets") or {}).normalized()
     if offsets.right - offsets.left < 8:
@@ -1547,6 +1576,7 @@ def _start_job(payload: dict) -> dict:
         ),
         "pair": clean_pair(payload.get("pair")),
         "film_format": str(payload.get("film_format") or "16mm"),
+        "auto_crop": auto_crop,
     }
     if "faults" in payload:
         resume_settings["faults"] = payload.get("faults")
@@ -1657,6 +1687,7 @@ def _start_job(payload: dict) -> dict:
                     range_names=range_names,
                     filters=clean_filters(payload.get("filters")),
                     watermark=clean_watermark(payload.get("watermark")),
+                    auto_crop=auto_crop,
                 )
             with STATE.lock:
                 pause_payload = STATE.pause_request
@@ -1758,7 +1789,8 @@ def _start_scan(payload: dict) -> dict:
         if input_dir is None:
             raise ValueError("Open eerst een bronmap.")
     side = payload.get("side")
-    if side not in SIDES:
+    auto_crop = bool(payload.get("auto_crop"))
+    if side not in SIDES and not (auto_crop and side == "auto"):
         raise ValueError("Zet eerst de kant van de perforatie vast.")
     offsets = CropOffsets.from_dict(payload.get("offsets") or {}).normalized()
     if offsets.right - offsets.left < 8:
@@ -1831,6 +1863,7 @@ def _start_scan(payload: dict) -> dict:
                 skip_names=skip_names or None,
                 pair=clean_pair(payload.get("pair")),
                 fixed=fixed,
+                auto_crop=auto_crop,
             )
             prior = [name for name in (payload.get("skip") or []) if isinstance(name, str)]
             checked = list(dict.fromkeys([*prior, *outcome.checked]))

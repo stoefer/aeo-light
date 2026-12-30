@@ -3216,6 +3216,11 @@ void FrameSnedeWindow::buildUi()
 	cropLayout->addWidget(referenceHint);
 	selectionBox = i18n(new QCheckBox(cropGroup), "Alleen de selecties");
 	cropLayout->addWidget(selectionBox);
+	autoCropBox = i18n(new QCheckBox(cropGroup), "Automatische uitsnede");
+	cropLayout->addWidget(autoCropBox);
+	QLabel *autoCropHint = i18n(new QLabel(cropGroup), "Automatische uitsnede kiest per frame de rand, de kant en de gevoeligheid. Het kader valt op het filmbeeld, zonder de filmrand links.");
+	autoCropHint->setWordWrap(true);
+	cropLayout->addWidget(autoCropHint);
 	QLabel *selectionHint = i18n(new QLabel(cropGroup), "Voeg een bereik of dit frame toe. Elke selectie bewaart de instellingen, het frame en de perforatie van dat moment. De lijst toont de filters als afkorting. Met Alleen de selecties snijdt Uitsnijden alle selecties in één run uit.");
 	selectionHint->setWordWrap(true);
 	cropLayout->addWidget(selectionHint);
@@ -4361,6 +4366,11 @@ void FrameSnedeWindow::buildUi()
 	});
 	connect(skippedBox, &QCheckBox::toggled, this, [this](bool checked) { applyBrowse(checked); });
 	connect(faultBrowseBox, &QCheckBox::toggled, this, [this](bool checked) { applyBrowse(checked); });
+	connect(autoCropBox, &QCheckBox::toggled, this, [this](bool) {
+		if(!applying && !frames.isEmpty())
+			loadFrame(index);
+		paintButtons();
+	});
 	connect(edgeBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
 			this, [this](int) {
 		if(!applying && !restoringHistory)
@@ -5581,6 +5591,8 @@ void FrameSnedeWindow::applyInfo(const QJsonObject &info)
 	const QString message = info.value("message").toString();
 	const QString anchorText = info.value("anchor_text").toString();
 	perfLabel->setText(anchorText.isEmpty() ? message : message + "\n" + anchorText);
+	if(autoCropBox && autoCropBox->isChecked() && info.value("perforation").isObject() && !message.isEmpty())
+		setStatus(message, false);
 
 	realPerf = info.value("perforation").isObject();
 	haveManual = info.value("manual_perforation").isObject();
@@ -5685,7 +5697,8 @@ void FrameSnedeWindow::applyInfo(const QJsonObject &info)
 		setStatus(tr("Geen tweede perforatie op de gekozen kant."), true);
 
 	const QJsonObject suggestion = info.value("suggestion").toObject();
-	if(realPerf && boxOk(suggestion) && (fallback || !haveOffsets))
+	const bool autoCrop = autoCropBox && autoCropBox->isChecked();
+	if(realPerf && boxOk(suggestion) && (fallback || !haveOffsets || autoCrop))
 	{
 		const bool prevHole = anchorModeHole;
 		const bool prevFallback = fallback;
@@ -5792,6 +5805,7 @@ void FrameSnedeWindow::loadFrame(int nextIndex)
 			.arg(sensitivity)
 			.arg(edgeName())
 			+ QString("&format=") + (filmFormat.isEmpty() ? QString("16mm") : filmFormat)
+			+ (autoCropBox && autoCropBox->isChecked() ? QString("&auto=1") : QString())
 			+ pairQuery() + secondQuery() + holeQuery();
 	send("GET", path, QByteArray(),
 			[this, token](const QJsonObject &info) {
@@ -6125,6 +6139,9 @@ QJsonObject FrameSnedeWindow::jobBody(bool subset) const
 	else
 		body.insert("second_side", QString());
 	body.insert("manual_window", manualWindow || haveOffsets);
+	body.insert("auto_crop", autoCropBox && autoCropBox->isChecked());
+	if(autoCropBox && autoCropBox->isChecked())
+		body.insert("side", sideBox->currentData().toString());
 	body.insert("offsets", offsets);
 	if(refW > 0 && refH > 0)
 	{
@@ -8150,6 +8167,7 @@ void FrameSnedeWindow::saveFormat()
 	stored.insert("sensitivity", sensitivity);
 	stored.insert("band", band);
 	stored.insert("edge", edgeName());
+	stored.insert("auto_crop", autoCropBox && autoCropBox->isChecked());
 	stored.insert("film_format", filmFormat);
 	stored.insert("pad_left", padLeft);
 	stored.insert("pad_top", padTop);
@@ -8234,6 +8252,11 @@ void FrameSnedeWindow::useFormat()
 			QSignalBlocker block(filmFormatBox);
 			filmFormatBox->setCurrentIndex(formatIndex);
 			filmFormat = filmFormatBox->currentData().toString();
+		}
+		if(autoCropBox)
+		{
+			QSignalBlocker block(autoCropBox);
+			autoCropBox->setChecked(stored.value("auto_crop").toBool());
 		}
 		const int edgeIndex = edgeBox->findData(stored.value("edge").toString("dark"));
 		if(edgeIndex >= 0)

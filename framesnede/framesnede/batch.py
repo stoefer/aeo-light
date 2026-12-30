@@ -141,11 +141,12 @@ def process_folder(
     filters: list | None = None,
     watermark: dict | None = None,
     film_format: str = "16mm",
+    auto_crop: bool = False,
 ) -> BatchResult:
     from .film_format import set_film_format
 
     set_film_format(film_format)
-    if side == "auto":
+    if side == "auto" and not auto_crop:
         raise ValueError("Zet de kant vast voordat de map verwerkt wordt.")
     input_dir = input_dir.resolve()
     output_dir = output_dir.resolve()
@@ -217,6 +218,7 @@ def process_folder(
             fixed=_fix_for(path.name, fixes, fixed),
             filters=looks,
             watermark=mark,
+            auto_crop=auto_crop,
         )
         results.append(outcome)
         if on_result:
@@ -403,10 +405,11 @@ def scan_folder(
     pair: dict | None = None,
     fixed: dict | None = None,
     fixes: dict | None = None,
+    auto_crop: bool = False,
 ) -> ScanResult:
     """Zelfde oordeel als de verwerking, zonder beelden weg te schrijven."""
 
-    if side == "auto":
+    if side == "auto" and not auto_crop:
         raise ValueError("Zet de kant vast voordat de map verwerkt wordt.")
     input_dir = input_dir.resolve()
     if not input_dir.is_dir():
@@ -454,6 +457,7 @@ def scan_folder(
             second_pad=second_pad,
             pair=pair,
             fixed=_fix_for(path.name, fixes, fixed),
+            auto_crop=auto_crop,
         )
         checked.append(path.name)
         if outcome.ok:
@@ -762,6 +766,7 @@ def _process_one(
     fixed: dict | None = None,
     filters: list | None = None,
     watermark: dict | None = None,
+    auto_crop: bool = False,
 ) -> FrameResult:
     try:
         image = load_frame(source)
@@ -769,6 +774,22 @@ def _process_one(
         return FrameResult(source.name, False, f"Kan het beeld niet openen: {error}")
 
     width, height = image.size
+    if auto_crop:
+        from .autocrop import choose_frame
+
+        choice = choose_frame(
+            to_rgb8(image),
+            side=side,
+            band=band_fraction,
+            sensitivity=sensitivity,
+            edge=edge,
+            offsets=offsets,
+        )
+        if choice is not None:
+            edge = choice.edge
+            sensitivity = choice.sensitivity
+            side = choice.side
+            offsets = choice.offsets
     if reference_size and (width, height) != reference_size:
         return FrameResult(
             source.name,

@@ -75,6 +75,7 @@ const HelpRow kHelp[] = {
 	{ "Close project", "Sluit het project. De mappen blijven tot je een nieuwe bron kiest." },
 	{ "Zoek identieke frames", "Zoek frames die op elkaar lijken." },
 	{ "Verplaats naar dubbel", "Zet de gevonden dubbele frames apart." },
+	{ "Automatische uitsnede", "Kies per frame zelf de instelling en de uitsnede." },
 	{ "Zoek witte band", "Zoek uitgesneden frames met een witte verticale band links." },
 	{ "Verplaats naar witte band", "Zet de gevonden frames in de map witte band." },
 	{ "Bewaar formaat", "Bewaar de huidige maat en perforatie onder een naam." },
