@@ -442,6 +442,7 @@ private:
 	QSpinBox *referenceFrom = 0;
 	QSpinBox *referenceTo = 0;
 	QCheckBox *selectionBox = 0;
+	QCheckBox *autoCropBox = 0;
 	QSpinBox *selectionFrom = 0;
 	QSpinBox *selectionTo = 0;
 	QPushButton *selectionAddButton = 0;

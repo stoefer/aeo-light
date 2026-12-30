@@ -976,5 +976,7 @@ static const Phrase kPhrases[] = {
 	{ "De frames met een witte band verhuizen naar de map witte band in de doelmap. Klik nogmaals om te verplaatsen.", "The frames with a white band move to the white band folder in the output folder. Click again to move them.", "" },
 	{ "1 frame staat nu in de map witte band.", "1 frame is now in the white band folder.", "" },
 	{ "%1 frames staan nu in de map witte band.", "%1 frames are now in the white band folder.", "" },
+	{ "Automatische uitsnede", "Automatic crop", "" },
+	{ "Automatische uitsnede kiest per frame de rand, de kant en de gevoeligheid. Het kader valt op het filmbeeld, zonder de filmrand links.", "Automatic crop chooses the edge, the side and the sensitivity for each frame. The crop falls on the film picture, without the film margin on the left.", "" },
 };
-static const int kPhraseCount = 977;
+static const int kPhraseCount = 979;
