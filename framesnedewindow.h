@@ -112,6 +112,8 @@ private:
 		ConfirmMove,
 		ConfirmDuplicates,
 		ConfirmExtract,
+		ConfirmWhiteBand,
+		ConfirmWhiteMove,
 		ConfirmRange,
 		ConfirmTween,
 		ConfirmRenumber,
@@ -276,6 +278,11 @@ private:
 	void extractDuplicates();
 	void armDuplicates();
 	void armExtract();
+	void finishWhiteBands(const QJsonObject &job);
+	void startWhiteBands();
+	void extractWhiteBands();
+	void armWhiteBands();
+	void armWhiteMove();
 	void paintCounts();
 	void refreshOutputCount();
 	void collectSkipped();
@@ -365,6 +372,8 @@ private:
 	QString shownFrame;
 	QString heldActionStatus;
 	QStringList duplicateNames;
+	QStringList whiteBandNames;
+	QStringList whiteBandMessages;
 	QStringList duplicateMessages;
 	QJsonArray imprints;
 	QHash<QString, QString> faults;
@@ -404,9 +413,11 @@ private:
 	QLabel *outputCountDisplay = 0;
 	QLabel *faultCountDisplay = 0;
 	QLabel *dupCountDisplay = 0;
+	QLabel *whiteBandCountDisplay = 0;
 	QLabel *processEta = 0;
 	QLabel *scanEta = 0;
 	QLabel *dupEta = 0;
+	QLabel *whiteBandEta = 0;
 	QLabel *statusEta = 0;
 	QShortcut *nextTabKey = 0;
 	QShortcut *prevTabKey = 0;
@@ -414,6 +425,7 @@ private:
 	QShortcut *redoKeys = 0;
 	QShortcut *renumberKeys = 0;
 	QLabel *dupSummary = 0;
+	QLabel *whiteBandSummary = 0;
 	QLabel *frameLabel = 0;
 	QLabel *statusLabel = 0;
 	QString statusFullText;
@@ -489,8 +501,11 @@ private:
 	int renumberCount = -1;
 	QPushButton *findDupButton = 0;
 	QPushButton *extractDupButton = 0;
+	QPushButton *findWhiteBandButton = 0;
+	QPushButton *moveWhiteBandButton = 0;
 	QSpinBox *shiftSpin = 0;
 	QListWidget *dupList = 0;
+	QListWidget *whiteBandList = 0;
 	QLineEdit *formatNameEdit = 0;
 	QListWidget *formatList = 0;
 	QPushButton *saveFormatButton = 0;

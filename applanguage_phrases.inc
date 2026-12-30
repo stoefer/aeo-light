@@ -959,5 +959,22 @@ static const Phrase kPhrases[] = {
 	{ "Het audiobestand kon niet worden geopend:\n%1", "The audio file could not be opened:\n%1", "" },
 	{ "Frame %1 kon niet worden gelezen.", "Frame %1 could not be read.", "" },
 	{ "Er zijn geen audioframes opgenomen.", "No audio frames were recorded.", "" },
+	{ "Witte band: 0", "White band: 0", "" },
+	{ "Witte band: 1", "White band: 1", "" },
+	{ "Witte band: %1", "White band: %1", "" },
+	{ "Zoek witte band", "Find white band", "" },
+	{ "Verplaats naar witte band", "Move to the white band folder", "" },
+	{ "Verplaats %1 naar witte band", "Move %1 to the white band folder", "" },
+	{ "Witte band", "White band", "" },
+	{ "Zoek witte band zoekt in de doelmap naar uitgesneden frames met een witte verticale band links. Verplaats zet die frames in de map witte band in de doelmap.", "Find white band looks in the output folder for cropped frames with a white vertical band on the left. Move puts those frames in the white band folder inside the output folder.", "" },
+	{ "Het zoeken kan even duren. Klik nogmaals om frames met een witte band te zoeken.", "The search can take a while. Click again to look for frames with a white band.", "" },
+	{ "Witte band zoeken...", "Looking for a white band...", "" },
+	{ "Geen frames met een witte band gevonden.", "No frames with a white band were found.", "" },
+	{ "1 frame met een witte band. Verplaats het naar de map witte band.", "1 frame with a white band. Move it to the white band folder.", "" },
+	{ "%1 frames met een witte band. Verplaats ze naar de map witte band.", "%1 frames with a white band. Move them to the white band folder.", "" },
+	{ "Er zijn geen frames met een witte band om te verplaatsen.", "There are no frames with a white band to move.", "" },
+	{ "De frames met een witte band verhuizen naar de map witte band in de doelmap. Klik nogmaals om te verplaatsen.", "The frames with a white band move to the white band folder in the output folder. Click again to move them.", "" },
+	{ "1 frame staat nu in de map witte band.", "1 frame is now in the white band folder.", "" },
+	{ "%1 frames staan nu in de map witte band.", "%1 frames are now in the white band folder.", "" },
 };
-static const int kPhraseCount = 960;
+static const int kPhraseCount = 977;
